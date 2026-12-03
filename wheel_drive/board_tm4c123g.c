@@ -3,7 +3,7 @@
  *
  * 依赖：TI TivaWare for C Series driverlib
  * 电机 PWM：PWM0 Gen0/Gen1，20kHz，PB6/PB7/PB4/PB5 → L298N IN1/IN2/IN3/IN4
- * 时基：SysTick 1ms 中断；micros() 由 SysTick 计数值换算，不另开 1us 中断
+ * 时基：SysTick 1ms 中断；micros() 读取独立运行的 64 位宽定时器
  */
 #include <stdint.h>
 #include <stdbool.h>
@@ -14,6 +14,7 @@
 #include "driverlib/pin_map.h"
 #include "driverlib/pwm.h"
 #include "driverlib/systick.h"
+#include "driverlib/timer.h"
 #include "driverlib/interrupt.h"
 #include "driverlib/uart.h"
 #include "clib_common.h"
@@ -23,7 +24,6 @@
 #define SYS_CLK_HZ        80000000UL
 #define MOTOR_PWM_HZ      20000UL
 #define MOTOR_PERIOD      (SYS_CLK_HZ / MOTOR_PWM_HZ)          /* 4000 计数 = 20kHz */
-#define SYSTICK_PER_MS    (SYS_CLK_HZ / 1000UL)                 /* 80000 计数 = 1ms */
 #define US_PER_TICK_DIV   (SYS_CLK_HZ / 1000000UL)              /* 80 计数 = 1us */
 
 /* 逻辑引脚 → 物理管脚（与 ../library/ports/tm4c123g/README.md 一致）。
@@ -51,15 +51,10 @@ static void systick_isr(void) { s_ms++; }
 /* ---------------- 时基 ---------------- */
 static uint32_t board_millis(void) { return s_ms; }
 
-/* 重读 s_ms 直到两次一致，避免「刚跨过 1ms 边界」时算错微秒 */
+/* The free-running counter advances even while SysTick's handler is pending. */
 static uint32_t board_micros(void)
 {
-    uint32_t ms, frac;
-    do {
-        ms   = s_ms;
-        frac = (SYSTICK_PER_MS - SysTickValueGet()) / US_PER_TICK_DIV;
-    } while (ms != s_ms);
-    return ms * 1000u + frac;
+    return (uint32_t)(TimerValueGet64(WTIMER0_BASE) / US_PER_TICK_DIV);
 }
 
 static void board_delay_us(uint32_t us)
@@ -204,7 +199,13 @@ void Board_Init(void)
     PWMGenEnable(PWM0_BASE, PWM_GEN_0);
     PWMGenEnable(PWM0_BASE, PWM_GEN_1);
 
-    /* 7) SysTick 1ms；IntRegister 会动态注册向量，不用改 startup_ccs.c */
+    /* 7) Wide Timer 0 supplies micros() without a timer interrupt. */
+    enable_periph(SYSCTL_PERIPH_WTIMER0);
+    TimerConfigure(WTIMER0_BASE, TIMER_CFG_PERIODIC_UP);
+    TimerLoadSet64(WTIMER0_BASE, UINT64_MAX);
+    TimerEnable(WTIMER0_BASE, TIMER_A);
+
+    /* SysTick continues to supply the millisecond control loop. */
     SysTickPeriodSet(SysCtlClockGet() / 1000UL);   /* 80000 计数 = 1ms */
     IntRegister(FAULT_SYSTICK, systick_isr);
     SysTickIntEnable();

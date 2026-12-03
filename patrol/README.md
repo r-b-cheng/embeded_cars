@@ -55,6 +55,7 @@ make personal
 
 ```sh
 make test
+make sensors-test TIVAWARE=/path/to/TivaWare_C_Series-2.2.0.295
 make renode-test
 make TIVAWARE=/path/to/TivaWare_C_Series-2.2.0.295
 ./android/build.sh
@@ -65,6 +66,8 @@ python3 tests/simulator.py --bind 0.0.0.0
 手机与电脑连同一个 Wi-Fi，把连接地址改为电脑局域网 IP（TCP 7070）。Android 模拟器填写 `10.0.2.2`。仅在电脑本机试验时，模拟器服务默认监听 `127.0.0.1`。应用和真车、模拟车共用[指令 API](API.md)。
 
 ## 离线验证与现场验收
+
+IMU 总线恢复和右轮码盘滤波的验证见 [12 月 3 日记录](bench/2026-12-03.md)。右轮手转十圈实测 200 脉冲，地面定距仍需尺量校准。
 
 双轮版 0.3 的 Renode 堵塞测试、日志压力测试和手机智能控制验证见[11 月 27 日测试记录](bench/2026-11-27.md)。
 

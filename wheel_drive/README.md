@@ -10,7 +10,7 @@
 | 文件 | 作用 |
 |---|---|
 | `wheel.h` / `wheel.c` | 双轮驱动 API：`Wheel_Set(left, right)` / `Wheel_Stop()` / `Wheel_Brake()`。**芯片无关** |
-| `board_tm4c123g.c` / `.h` | 唯一和芯片有关的文件：80MHz 时钟、4 路 20kHz PWM、SysTick 时基、UART0 调试口，`clib_port_t` 实现 |
+| `board_tm4c123g.c` / `.h` | 唯一和芯片有关的文件：80MHz 时钟、4 路 20kHz PWM、SysTick 毫秒时基、WTIMER0 微秒时基、UART0 调试口，`clib_port_t` 实现 |
 | `main.c` | 演示：前进 → 后退 → 左右转 → 原地旋转 → 停，循环播放，串口打印动作 |
 | `test_wheel.c` / `Makefile` | PC 端逻辑自测，**不需要开发板** |
 | `README.md` | 本文（接线 + 编译 + 验收） |

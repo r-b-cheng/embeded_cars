@@ -80,6 +80,17 @@ static void scan(uint32_t now) {
     static unsigned index;
     static uint32_t changed;
     static bool waiting;
+    /* Keep sampling ahead without shaking the IMU during stationary calibration. */
+    bool hold_at_center = !car.imu_ready && car.imu_stamp &&
+        now - car.imu_stamp <= 1500;
+    if (hold_at_center && index != 0) {
+        waiting = false;
+        echo_phase = DISARMED;
+        index = 0;
+        car.scan_sector = FRONT;
+        TimerMatchSet(WTIMER1_BASE, TIMER_B, (20000 - pulses[FRONT]) * ticks_us - 1);
+        changed = now;
+    }
     if (!waiting && now - changed >= 140) {
         waiting = true;
         changed = now;
@@ -96,7 +107,7 @@ static void scan(uint32_t now) {
         }
         echo_phase = DISARMED;
         car_measure(&car, order[index], mm, now);
-        index = (index + 1) % 4;
+        if (!hold_at_center) index = (index + 1) % 4;
         car.scan_sector = order[index];
         TimerMatchSet(WTIMER1_BASE, TIMER_B, (20000 - pulses[order[index]]) * ticks_us - 1);
         changed = now;

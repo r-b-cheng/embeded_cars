@@ -1,6 +1,6 @@
 #ifndef PATROL_CALIBRATION_H
 #define PATROL_CALIBRATION_H
-/* Each wheel, one rising edge per slot. Measure on the assembled chassis. */
+/* Each wheel, one qualified pulse per slot. Measure on the assembled chassis. */
 #define WHEEL_CIRCUMFERENCE_MM 204.2
 #define PULSES_PER_WHEEL_REV 20
 #define RIGHT_WHEEL_CIRCUMFERENCE_MM 204.2
