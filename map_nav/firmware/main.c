@@ -96,6 +96,9 @@ static void sonar(uint32_t now) {
 }
 static void outputs(void) {
     static int left,right;
+    /* Serialize bounded register writes with the watchdog ISR: an ISR stop
+       must never be followed by the remainder of an old Wheel_Set call. */
+    bool was_masked=IntMasterDisable();
     if(watchdog_tripped)nav_output_fault(&map_nav_vehicle);
     Nav *n=&map_nav_vehicle;
     if(left!=n->pwm[0] || right!=n->pwm[1]){
@@ -107,6 +110,12 @@ static void outputs(void) {
             Wheel_Stop();if(GPIOPinRead(GPIO_PORTB_BASE,p))nav_output_fault(n);
         }
     }
+    if(!was_masked)IntMasterEnable();
+}
+static void watchdog_feed(void) {
+    bool was_masked=IntMasterDisable();
+    if(!watchdog_tripped)WatchdogIntClear(WATCHDOG0_BASE);
+    if(!was_masked)IntMasterEnable();
 }
 int main(void) {
     FPUEnable();Board_Init();Wheel_Init(&g_board_port);Wheel_Stop();
@@ -136,6 +145,6 @@ int main(void) {
         }
         uint32_t elapsed=clib_micros()-start;
         if(elapsed>map_nav_max_loop_us)map_nav_max_loop_us=elapsed;
-        if(!watchdog_tripped)WatchdogIntClear(WATCHDOG0_BASE);
+        watchdog_feed();
     }
 }
