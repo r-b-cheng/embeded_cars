@@ -70,7 +70,18 @@ public final class Navigator {
             awaitRecovery=false;blockedScan=false;
             return issue('Q',0,f);
         }
-        if(!f.imuReady){status="保持停车，等待 IMU 有效样本与校准";if(Wire.age(f.now,started)>20000)stop("IMU 尚未就绪");return "S";}
+        if(!f.imuReady){
+            // DONE/IDLE can lose IMU freshness without entering the MCU active-task
+            // fault path. Sending S cancels the old action, so never renew that ID.
+            if(taskActive){
+                awaitRecovery=true;recoveryStart=f.now;recoveries++;
+                taskActive=false;action='S';
+                if(recoveries>3)stop("反馈反复失效，请检查硬件");
+            }
+            status="保持停车，等待 IMU 有效样本与校准";
+            if(!awaitRecovery && Wire.age(f.now,started)>20000)stop("IMU 尚未就绪");
+            return "S";
+        }
         if(f.state==Wire.BLOCKED){
             if(++blockedCount>4){stop("重复遇障，停止自动重试");return "S";}
             blockedScan=true;taskActive=false;action='S';return "S";
