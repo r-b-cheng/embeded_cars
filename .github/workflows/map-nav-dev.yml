@@ -1,0 +1,38 @@
+name: map-nav validation
+on:
+  push:
+    branches: [main, feature/map-nav-v0.1]
+    paths:
+      - .github/workflows/map-nav-dev.yml
+      - map_nav/tools/ci.sh
+  pull_request:
+    paths: ['map_nav/**', 'patrol/**', 'wheel_drive/**', 'envs/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: map-nav-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  validate:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.5'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build firmware and APK; validate faults and 10x5 navigation matrices
+        run: bash map_nav/tools/ci.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: map-nav-delivery
+          path: artifacts/
+          retention-days: 30

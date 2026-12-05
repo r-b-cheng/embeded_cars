@@ -1,0 +1,11 @@
+build/
+android/build/
+__pycache__/
+*.pyc
+*.su
+reports/nominal*/
+reports/noisy*/
+reports/fault*/
+reports/*.jsonl.gz
+
+.venv/

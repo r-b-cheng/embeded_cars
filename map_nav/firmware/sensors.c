@@ -1,0 +1,233 @@
+/* Adapted from patrol sensors at aac64c2; bounded bus recovery retained. */
+#include "sensors.h"
+#include "calibration.h"
+#include "inc/hw_i2c.h"
+#include "inc/hw_memmap.h"
+#include "driverlib/gpio.h"
+#include "driverlib/i2c.h"
+#include "driverlib/pin_map.h"
+#include "driverlib/sysctl.h"
+#include "clib_port.h"
+#include <stdlib.h>
+#include "../core/imu_filter.h"
+
+enum {
+    MPU_I2C_ADDRESS = 0x68, MPU6050_ID = 0x68, MPU6500_ID = 0x70,
+    MPU_INT_PIN_CFG = 0x37, MPU_INT_ENABLE = 0x38, MPU_INT_STATUS = 0x3a,
+    MPU_DATA_START = 0x3b, MPU_DATA_READY = 1,
+    I2C_STEP_TIMEOUT_US = 1800, I2C_TRANSACTION_TIMEOUT_US = 4000,
+    I2C_STOP_TIMEOUT_US = 250, I2C_STUCK_BUS_MS = 100,
+    IMU_POLL_MS = 10, IMU_SETTLE_MS = 100, IMU_MAX_AGE_MS = 100,
+    IMU_CALIBRATION_SAMPLES = 100
+};
+enum { ENCODER_MIN_LEVEL_US = 1000, ENCODER_MIN_PERIOD_US = 3000 };
+typedef struct {
+    uint32_t level_since, last_high_start;
+    bool high, stable_high, stable_known, have_high;
+} EncoderInput;
+
+static volatile uint32_t edges[WHEELS];
+static EncoderInput encoder[WHEELS];
+static const uint8_t pins[WHEELS] = {GPIO_PIN_5, GPIO_PIN_4};
+
+static void encoder_edge(void) {
+    const uint32_t pending = GPIOIntStatus(GPIO_PORTA_BASE, true) & (GPIO_PIN_4 | GPIO_PIN_5);
+    GPIOIntClear(GPIO_PORTA_BASE, pending);
+    const uint32_t levels = GPIOPinRead(GPIO_PORTA_BASE, GPIO_PIN_4 | GPIO_PIN_5);
+    const uint32_t now = clib_micros();
+    for (unsigned i = 0; i < WHEELS; ++i) {
+        EncoderInput *input = &encoder[i];
+        const bool high = (levels & pins[i]) != 0;
+        if (!(pending & pins[i]) || high == input->high)
+            continue;
+
+        /* Commit the preceding level only after it lasted long enough.
+           A short dip does not re-arm a high phase that already counted. */
+        if (now - input->level_since >= ENCODER_MIN_LEVEL_US &&
+            (!input->stable_known || input->high != input->stable_high)) {
+            if (input->high && input->stable_known) {
+                if (!input->have_high ||
+                    input->level_since - input->last_high_start >= ENCODER_MIN_PERIOD_US)
+                    ++edges[i];
+                input->last_high_start = input->level_since;
+                input->have_high = true;
+            }
+            input->stable_high = input->high;
+            input->stable_known = true;
+        }
+        input->high = high;
+        input->level_since = now;
+    }
+}
+
+void sensors_init(void) {
+    GPIOPinTypeGPIOInput(GPIO_PORTA_BASE, (GPIO_PIN_4 | GPIO_PIN_5));
+    GPIOPadConfigSet(GPIO_PORTA_BASE, (GPIO_PIN_4 | GPIO_PIN_5), GPIO_STRENGTH_2MA, GPIO_PIN_TYPE_STD_WPU);
+    GPIOIntTypeSet(GPIO_PORTA_BASE, (GPIO_PIN_4 | GPIO_PIN_5), GPIO_BOTH_EDGES);
+    GPIOIntRegister(GPIO_PORTA_BASE, encoder_edge);
+    GPIOIntClear(GPIO_PORTA_BASE, (GPIO_PIN_4 | GPIO_PIN_5));
+    const uint32_t levels = GPIOPinRead(GPIO_PORTA_BASE, GPIO_PIN_4 | GPIO_PIN_5);
+    const uint32_t now = clib_micros();
+    for (unsigned i = 0; i < WHEELS; ++i)
+        encoder[i] = (EncoderInput){.level_since = now, .high = (levels & pins[i]) != 0};
+    GPIOIntEnable(GPIO_PORTA_BASE, (GPIO_PIN_4 | GPIO_PIN_5));
+    SysCtlPeripheralEnable(SYSCTL_PERIPH_I2C1);
+    while (!SysCtlPeripheralReady(SYSCTL_PERIPH_I2C1)) {}
+    GPIOPinConfigure(GPIO_PA6_I2C1SCL);
+    GPIOPinConfigure(GPIO_PA7_I2C1SDA);
+    GPIOPinTypeI2CSCL(GPIO_PORTA_BASE, GPIO_PIN_6);
+    GPIOPinTypeI2C(GPIO_PORTA_BASE, GPIO_PIN_7);
+    SysCtlPeripheralReset(SYSCTL_PERIPH_I2C1);
+    while (!SysCtlPeripheralReady(SYSCTL_PERIPH_I2C1)) {}
+    I2CMasterInitExpClk(I2C1_BASE, SysCtlClockGet(), false);
+}
+
+static bool finish_pending_transfer(void) {
+    if (I2CMasterBusy(I2C1_BASE))
+        return false;
+    if (!I2CMasterBusBusy(I2C1_BASE))
+        return true;
+    I2CMasterControl(I2C1_BASE, I2C_MASTER_CMD_BURST_SEND_ERROR_STOP);
+    const uint32_t started = clib_micros();
+    while (I2CMasterBusy(I2C1_BASE) || I2CMasterBusBusy(I2C1_BASE))
+        if (clib_micros() - started >= I2C_STOP_TIMEOUT_US)
+            return false;
+    return true;
+}
+
+static bool imu_bus_ready(uint32_t now) {
+    static bool awaiting_reset, tracking_stall;
+    static uint32_t stalled_since;
+    if (awaiting_reset) {
+        if (!SysCtlPeripheralReady(SYSCTL_PERIPH_I2C1))
+            return false;
+        I2CMasterInitExpClk(I2C1_BASE, SysCtlClockGet(), false);
+        awaiting_reset = false;
+    }
+
+    const bool ready = finish_pending_transfer();
+    const uint32_t both_high = I2C_MBMON_SDA | I2C_MBMON_SCL;
+    if (ready || I2CMasterBusy(I2C1_BASE) || !I2CMasterBusBusy(I2C1_BASE) ||
+        (I2CMasterLineStateGet(I2C1_BASE) & both_high) != both_high) {
+        tracking_stall = false;
+    } else if (!tracking_stall) {
+        tracking_stall = true;
+        stalled_since = now;
+    } else if (now - stalled_since >= I2C_STUCK_BUS_MS) {
+        // STOP can be ignored with the master idle and BUSBSY still set.
+        SysCtlPeripheralReset(SYSCTL_PERIPH_I2C1);
+        awaiting_reset = true;
+        tracking_stall = false;
+    }
+    return ready;
+}
+
+static bool transfer(uint32_t command, uint32_t transaction_start) {
+    const uint32_t step_start = clib_micros();
+    if (step_start - transaction_start >= I2C_TRANSACTION_TIMEOUT_US)
+        return false;
+    I2CMasterIntClear(I2C1_BASE);
+    I2CMasterControl(I2C1_BASE, command);
+    while (!I2CMasterIntStatus(I2C1_BASE, false)) {
+        const uint32_t now = clib_micros();
+        if (now - step_start >= I2C_STEP_TIMEOUT_US ||
+            now - transaction_start >= I2C_TRANSACTION_TIMEOUT_US)
+            return false;
+    }
+    return I2CMasterErr(I2C1_BASE) == I2C_MASTER_ERR_NONE;
+}
+
+static bool select_register(uint8_t reg, uint32_t started) {
+    I2CMasterSlaveAddrSet(I2C1_BASE, MPU_I2C_ADDRESS, false);
+    I2CMasterDataPut(I2C1_BASE, reg);
+    return transfer(I2C_MASTER_CMD_BURST_SEND_START, started);
+}
+
+static bool write_register(uint8_t reg, uint8_t value, uint32_t started) {
+    if (!select_register(reg, started))
+        return false;
+    I2CMasterDataPut(I2C1_BASE, value);
+    return transfer(I2C_MASTER_CMD_BURST_SEND_FINISH, started);
+}
+
+static bool read_registers(uint8_t reg, uint8_t *bytes, unsigned length, uint32_t started) {
+    if (!select_register(reg, started))
+        return false;
+    I2CMasterSlaveAddrSet(I2C1_BASE, MPU_I2C_ADDRESS, true);
+    for (unsigned i = 0; i < length; ++i) {
+        uint32_t command = I2C_MASTER_CMD_BURST_RECEIVE_CONT;
+        if (length == 1) command = I2C_MASTER_CMD_SINGLE_RECEIVE;
+        else if (!i) command = I2C_MASTER_CMD_BURST_RECEIVE_START;
+        else if (i + 1 == length) command = I2C_MASTER_CMD_BURST_RECEIVE_FINISH;
+        if (!transfer(command, started))
+            return false;
+        bytes[i] = (uint8_t)I2CMasterDataGet(I2C1_BASE);
+    }
+    return true;
+}
+
+static bool imu_configure(uint32_t started) {
+    uint8_t id;
+    return read_registers(0x75, &id, 1, started) &&
+        (id == MPU6050_ID || id == MPU6500_ID) &&
+        write_register(0x6b, 1, started) && write_register(0x1a, 3, started) &&
+        write_register(0x1b, 0, started) && write_register(0x1c, 0, started) &&
+        write_register(MPU_INT_PIN_CFG, 0, started) &&
+        write_register(MPU_INT_ENABLE, MPU_DATA_READY, started);
+}
+
+enum ImuSample { IMU_ERROR, IMU_WAITING, IMU_FRAME };
+static enum ImuSample imu_read_frame(uint8_t *bytes, unsigned length, uint32_t started) {
+    uint8_t status;
+    if (!read_registers(MPU_INT_STATUS, &status, 1, started))
+        return IMU_ERROR;
+    if (!(status & MPU_DATA_READY))
+        return IMU_WAITING;
+    return read_registers(MPU_DATA_START, bytes, length, started) ? IMU_FRAME : IMU_ERROR;
+}
+
+void sensors_sample(Car *car, uint32_t now) {
+    static bool configured;
+    static uint32_t next, calibration_edges, configured_at;
+    static unsigned failures;
+    static ImuFilter filter;
+    uint8_t bytes[14];
+    float yaw = 0.0f;
+    imu_filter_missing(&filter, now);
+    if ((int32_t)(now - next) >= 0) {
+        next = now + IMU_POLL_MS;
+        enum ImuSample result = IMU_WAITING;
+        if (imu_bus_ready(now)) {
+            const uint32_t started = clib_micros();
+            if (configured) result = imu_read_frame(bytes, sizeof bytes, started);
+            else if (imu_configure(started)) {
+                configured = true; configured_at = now;
+                next = now + IMU_SETTLE_MS;
+            } else result = IMU_ERROR;
+        }
+        if (result == IMU_ERROR) {
+            finish_pending_transfer();
+            if (++failures >= 5u) { configured = false; failures = 0; next = now + 100; }
+        }
+        if (result == IMU_FRAME) {
+            failures = 0;
+            for (int i = 0; i < 6; i++) {
+                int j = 2 * (i + (i >= 3));
+                car->imu[i] = (int16_t)((bytes[j] << 8) | bytes[j + 1]);
+            }
+            bool still = !car->left && !car->right && edges[0] + edges[1] == calibration_edges;
+            int16_t raw[6];
+            for (int i = 0; i < 6; i++) raw[i] = (int16_t)car->imu[i];
+            yaw = (float)GYRO_Z_SIGN * imu_filter_sample(&filter, now, raw, still);
+            calibration_edges = edges[0] + edges[1];
+        } else if (configured && now - configured_at > 1000u &&
+                   (!filter.have_stamp || now - filter.stamp > 1000u)) {
+            /* Sensor power-cycle can lose DATA_READY configuration while bus works. */
+            configured = false;
+            next = now + 100;
+        }
+    }
+    car->imu_ready = filter.ready;
+    car->imu_stamp = filter.stamp;
+    car_feedback(car, edges[0], edges[1], (double)(yaw * 57.29577951308232f), now);
+}
