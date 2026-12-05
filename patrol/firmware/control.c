@@ -26,6 +26,7 @@
 #define TURN_MOVING_DUTY 50
 #define TURN_QUIET_RATE 4.0
 #define TURN_QUIET_MS 120u
+#define DISTANCE_QUIET_MS 120u
 
 static const int bearing[SECTORS] = {0, 35, -35}; /* measure on fitted horn */
 
@@ -64,7 +65,10 @@ void car_feedback(Car *car, uint32_t left_edges, uint32_t right_edges,
         delta[i] = edges * circumference[i] / ppr[i];
         w->mm += delta[i];
         w->pulses = counts[i];
-        if (edges) w->silent_ms = 0;
+        if (edges) {
+            w->silent_ms = 0;
+            car->last_encoder_motion = now;
+        }
         if (duty[i]) {
             w->sign = duty[i] > 0 ? 1 : -1;
             w->driven_at = now;
@@ -111,6 +115,7 @@ bool car_task(Car *car, char action, int id, int target, uint32_t now) {
     car->task_start = now;
     car->task_ended = false;
     car->turn_quiet = false;
+    car->distance_cut = false;
     return true;
 }
 
@@ -161,6 +166,7 @@ bool car_command(Car *car, char command, uint32_t now) {
             car->task_origin = car->center_mm;
             car->task_start = now;
             car->task_ended = false;
+            car->distance_cut = false;
         }
     }
     car->command = command;
@@ -228,6 +234,22 @@ static int turn_duty(int limit, double remaining, double rate_toward_target) {
     return (int)lround(fmin(limit, fmax(minimum, requested)));
 }
 
+static bool settle_distance(Car *car, double remaining, uint32_t now) {
+    if (!car->distance_cut) {
+        if (remaining > 0)
+            return false;
+        car->distance_cut = true;
+        car->distance_cut_at = now;
+    }
+    car->state = DRIVING;
+    if (now - car->distance_cut_at >= DISTANCE_QUIET_MS &&
+        now - car->last_encoder_motion >= DISTANCE_QUIET_MS) {
+        car->state = DONE;
+        car->task_ended = true;
+    }
+    return true;
+}
+
 void car_tick(Car *car, uint32_t now, bool button) {
     car->button_held = button;
     uint32_t elapsed = now - car->last_tick;
@@ -281,8 +303,7 @@ void car_tick(Car *car, uint32_t now, bool button) {
         if (turn && target < 0)
             progress = -progress;
         const double remaining = fabs((double)target) - progress;
-        if (car->task_ended || (!turn && remaining <= 0)) {
-            car->task_ended = true;
+        if (car->task_ended) {
             car->state = DONE;
             return;
         }
@@ -297,7 +318,8 @@ void car_tick(Car *car, uint32_t now, bool button) {
             if (settle_turn(car, remaining, target, now))
                 return;
             turn_remaining = remaining;
-        }
+        } else if (settle_distance(car, remaining, now))
+            return;
         motion = turn ? (target > 0 ? 'L' : 'R') : reverse ? 'B' : 'F';
     }
     if (motion == 'G') {

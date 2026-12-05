@@ -45,6 +45,16 @@ public final class NavigationTest {
         }
         corner.accept(frame(300, 200, 0, 1, 2850, 1550, -1));
         assert corner.fix.equals("超声双向校正") && corner.x < 300 && corner.y < 200;
+
+        Grid crossing = new Grid();
+        crossing.accept(frame(0, 0, 0, 1, -1, -1, -1));
+        for (int y = -5; y <= 5; y++) crossing.evidence[Grid.cell(1000, y * 200)] = 8;
+        int predicted = Grid.cell(400, 0);
+        crossing.evidence[predicted] = 8;
+        crossing.accept(frame(315, 0, 0, 2, 790, -1, -1));
+        assert Grid.cell(crossing.x, crossing.y) == Grid.cell(200, 0);
+        assert crossing.visited[Grid.cell(200, 0)] && !crossing.visited[predicted];
+        assert crossing.evidence[predicted] >= 2;
     }
     static void paths() {
         Grid g = new Grid();
@@ -82,7 +92,12 @@ public final class NavigationTest {
         legacy[1] = "42";
         legacy[46] = "S";
         String line = String.join(" ", legacy);
-        assert !Frame.parse(line, 42).peripherals;
+        assert !Frame.parse(line, 42).peripherals && Frame.parse(line, 42).parked();
+        legacy[44] = "30";
+        assert !Frame.parse(String.join(" ", legacy), 42).parked();
+        legacy[44] = "0";
+        legacy[46] = "D";
+        assert !Frame.parse(String.join(" ", legacy), 42).parked();
         Frame fixed = Frame.parse(line + " 2 1 20", 42);
         assert fixed.peripherals && fixed.sonarEnabled && fixed.servoMode == 2 && fixed.scanEpoch == 20;
         Frame off = Frame.parse(line + " 4 0 21", 42);

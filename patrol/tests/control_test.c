@@ -300,30 +300,37 @@ static void heading_and_reverse(void) {
         if (i == 1)
             assert(c.left == -45 && c.right == -55);
     }
-    assert(c.state == DONE && !c.left && !c.right && c.x < -100 && c.center_mm > 100);
+    assert(c.state == DRIVING && !c.left && !c.right && c.x < -100 && c.center_mm > 100);
     assert(parse_request("4 U D 2 900 100 0", &r));
     apply_request(&c, &r, 245);
     assert(c.target == -100 && c.last_command == 240 && c.motion_pwm == 55);
-
-    assert(parse_request("5 U B 55 1", &r));
-    apply_request(&c, &r, 250);
-    car_tick(&c, 250, false);
-    assert(c.left == -55 && c.right == -55);
-    car_feedback(&c, 42, 42, 0, 300);
-    apply_request(&c, &r, 300);
-    car_tick(&c, 300, false);
+    car_tick(&c, 360, false);
     assert(c.state == DONE && !c.left && !c.right);
 
-    car_command(&c, 'S', 310);
-    apply_request(&c, &r, 320);
-    car_tick(&c, 320, false);
+    assert(parse_request("5 U B 55 1", &r));
+    apply_request(&c, &r, 400);
+    car_tick(&c, 400, false);
+    assert(c.left == -55 && c.right == -55);
+    car_feedback(&c, 42, 42, 0, 450);
+    apply_request(&c, &r, 450);
+    car_tick(&c, 450, false);
+    assert(c.state == DRIVING && !c.left && !c.right);
+    car_feedback(&c, 43, 43, 0, 500);
+    car_tick(&c, 569, false);
+    assert(c.state == DRIVING && !c.left && !c.right);
+    car_tick(&c, 620, false);
+    assert(c.state == DONE && !c.left && !c.right);
+
+    car_command(&c, 'S', 630);
+    apply_request(&c, &r, 640);
+    car_tick(&c, 640, false);
     assert(c.state == DRIVING && c.left == -55 && c.right == -55);
-    car_tick(&c, 971, false);
+    car_tick(&c, 1291, false);
     assert(c.state == LINK_LOST && !c.left && !c.right);
-    car_command(&c, 'S', 980);
-    apply_request(&c, &r, 990);
+    car_command(&c, 'S', 1300);
+    apply_request(&c, &r, 1310);
     c.imu_ready = false;
-    car_tick(&c, 990, false);
+    car_tick(&c, 1310, false);
     assert(c.state == FEEDBACK_FAULT && c.fault == 1 && !c.left && !c.right);
 }
 
@@ -410,7 +417,9 @@ static void at_server(void) {
     assert(strstr(out, "AT+CIPSEND=4,"));
     bytes("OK\r\n> ", 7521);
     assert(strstr(out, "T 1 "));
-    bytes("SEND OK\r\n+IPD,4,6:2 V F\nWIFI DISCONNECT\r\n", 7530);
+    bytes("+IPD,4,6:2 V F\n+IPD,4,9:invalid!\nSEND OK\r\n", 7530);
+    assert(c.command == 'S');
+    bytes("+IPD,4,6:3 V F\nWIFI DISCONNECT\r\n", 7540);
     assert(c.command == 'S' && c.disconnects == 1);
     return;
 #endif
@@ -428,9 +437,11 @@ static void at_server(void) {
     assert(c.command == 'F');
     bytes("OK\r\n> ", 1640);
     assert(strstr(out, "T 2 "));
-    bytes("SEND OK\r\n+IPD,0,9:invalid!\n", 1650);
+    bytes("+IPD,0,4:3 R\n+IPD,0,9:invalid!\n", 1650);
     assert(c.command == 'S');
-    bytes("+IPD,0,4:3 L\n", 1700);
+    bytes("SEND OK\r\n", 1651);
+    assert(c.command == 'S');
+    bytes("+IPD,0,4:4 L\n", 1700);
     assert(c.command == 'L');
     bytes("0,CLOSED\r\n", 1701);
     assert(c.command == 'S');
@@ -478,8 +489,14 @@ static void measured_motion(void) {
         car_feedback(&c, i, i, 0, now);
         ranges(&c, now, 900, 900, 900);
         car_tick(&c, now, false);
-        assert(c.state == (i >= 10 ? DONE : DRIVING));
+        assert(c.state == DRIVING);
+        if (i >= 10)
+            assert(!c.left && !c.right);
     }
+    car_tick(&c, 1319, false);
+    assert(c.state == DRIVING && !c.left && !c.right);
+    car_tick(&c, 1320, false);
+    assert(c.state == DONE && !c.left && !c.right);
     assert(c.wheels[0].speed_mm_s >= 100 && c.wheels[0].speed_mm_s < 105 && c.left == 0);
     assert(parse_request("2 V A 2 -90", &r));
     for (unsigned i = 0; i <= 10; ++i) {

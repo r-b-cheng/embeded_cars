@@ -46,7 +46,7 @@ public final class MainActivity extends Activity {
     String address;
     Frame last, latestImuEvent;
     AtomicFile file;
-    long saved, noRangeSince;
+    long saved, noRangeSince, initialStopSince;
     int dp(int n) {
         return Math.round(getResources().getDisplayMetrics().density * n);
     }
@@ -489,8 +489,7 @@ public final class MainActivity extends Activity {
     }
     String nextCommand() {
         if (pendingPeripheral != null) {
-            boolean parked = last != null && last.state == 0 && "S".equals(last.applied) &&
-                last.pwmL == 0 && last.pwmR == 0;
+            boolean parked = last != null && last.parked();
             return parked ? pendingPeripheral : "S";
         }
         if (task != null) return task;
@@ -502,7 +501,8 @@ public final class MainActivity extends Activity {
     void exchange(int generation, InputStream in, OutputStream out, boolean first, boolean reuse) {
         if (generation != session || !online)
             return;
-        final String prefix = first ? "I " : wirePrefix;
+        final boolean negotiate = first && initialStopSince == 0;
+        final String prefix = negotiate ? "I " : wirePrefix;
         final Frame before = last;
         final String action = first ? "S" : nextCommand();
         final int id = seq = (seq + 1) & 65535;
@@ -516,7 +516,7 @@ public final class MainActivity extends Activity {
                         line = request(in, out, id, command);
                         break;
                     } catch (SocketTimeoutException e) {
-                        if (!first) throw e;
+                        if (!negotiate) throw e;
                         switch (command) {
                             case "I S": command = "H S"; break;
                             case "H S": command = "U S"; break;
@@ -537,6 +537,19 @@ public final class MainActivity extends Activity {
                         return;
                     if (first) {
                         wirePrefix = accepted.substring(0, accepted.length() - 1);
+                        if (!f.parked()) {
+                            long now = SystemClock.elapsedRealtime();
+                            if (initialStopSince == 0) initialStopSince = now;
+                            if (f.state == 8 || now - initialStopSince >= 2500) {
+                                disconnect("车端未确认停车 · 地图已保留");
+                                return;
+                            }
+                            pilot.status = "等待车端确认停车";
+                            render();
+                            ui.postDelayed(() -> exchange(generation, in, out, true, reuse), 100);
+                            return;
+                        }
+                        initialStopSince = 0;
                         resetMap(reuse);
                         latestImuEvent = null;
                         pilot.status = "已连接";
@@ -612,6 +625,7 @@ public final class MainActivity extends Activity {
             save();
         last = null;
         wirePrefix = "";
+        initialStopSince = 0;
         halt(why);
     }
     void render() {

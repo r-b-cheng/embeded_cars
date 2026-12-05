@@ -26,6 +26,10 @@ final class Frame {
     int speed, taskId;
     long pulses, travel;
 
+    boolean parked() {
+        return state == 0 && (!full || ("S".equals(applied) && pwmL == 0 && pwmR == 0 && fault == 0));
+    }
+
     static Frame parse(String line, int seq) {
         String[] t = line.split(" ", -1);
         if ((t.length != 21 && t.length != 37 && t.length != 64 && t.length != 67 && t.length != 70) ||

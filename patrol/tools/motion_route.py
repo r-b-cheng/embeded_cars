@@ -48,6 +48,10 @@ class Frame:
     def parked(self):
         return self.state == 0 and self.action == 'S' and self.pwm == (0, 0) and not self.fault
 
+    def continuous_after(self, earlier):
+        return all(((new - old) & 0xffffffff) < 0x80000000
+                   for new, old in zip((self.now, *self.pulses), (earlier.now, *earlier.pulses)))
+
 
 class Link:
     def __init__(self, receiver, send):
@@ -76,7 +80,8 @@ class Link:
         for _ in range(5):
             try:
                 frame = self.request('S')
-                if frame.parked() and previous and frame.pulses == previous.pulses:
+                if (frame.parked() and previous and frame.pulses == previous.pulses and
+                        frame.now != previous.now and frame.continuous_after(previous)):
                     return frame
                 previous = frame if frame.parked() else None
             except (OSError, ValueError):
@@ -145,15 +150,17 @@ class Route:
         if self.recoveries > 3:
             raise RuntimeError('IMU interruptions exceeded the route retry limit')
         before = self.frame
+        previous = before
         deadline = time.monotonic() + 10
         good = 0
         emit(event='waiting_for_imu', attempt=self.recoveries)
         while time.monotonic() < deadline:
             frame = self.link.request('S')
-            restarted = ((frame.now - before.now) & 0xffffffff) >= 0x80000000
-            if not frame.parked() or frame.pulses != before.pulses or restarted:
+            if not frame.parked() or frame.pulses != before.pulses or not frame.continuous_after(previous):
                 raise RuntimeError('vehicle moved or reset while waiting for the IMU')
-            good = good + 1 if frame.fresh() else 0
+            if frame.now != previous.now:
+                good = good + 1 if frame.fresh() else 0
+            previous = frame
             if good == 3:
                 self.frame = frame
                 emit(event='imu_recovered', attempt=self.recoveries)
@@ -180,7 +187,10 @@ class Route:
         frame = before
         try:
             while time.monotonic() < deadline:
+                previous = frame
                 frame = self.link.request(command)
+                if not frame.continuous_after(previous):
+                    raise RuntimeError('vehicle clock or wheel counters reset during the route')
                 if frame.fault not in (0, 1) or frame.state in (4, 5, 8):
                     raise RuntimeError(f'motion feedback unavailable (state {frame.state}, fault {frame.fault})')
                 if not frame.fresh() or frame.fault == 1:
@@ -202,13 +212,15 @@ class Route:
                 raise RuntimeError('segment timed out')
         finally:
             self.frame = self.link.stop()
+            if not self.frame.continuous_after(frame):
+                raise RuntimeError('vehicle clock or wheel counters reset while parking')
             emit(event='segment', action=action, target=target, task=self.task, state=frame.state,
                  distance_mm=self.frame.center - before.center,
                  angle_deg=angle_delta(self.frame.heading, before.heading), pwm=self.frame.pwm)
         if not self.frame.fresh():
             raise ImuInterrupted('IMU unavailable after stopping')
         expected_both_wheels = target >= 40 if action == 'D' else abs(target) >= 20
-        if expected_both_wheels and any(end <= start for start, end in zip(before.pulses, self.frame.pulses)):
+        if expected_both_wheels and any(end == start for start, end in zip(before.pulses, self.frame.pulses)):
             raise RuntimeError('both wheel encoders did not confirm motion')
 
     def run(self, legs):

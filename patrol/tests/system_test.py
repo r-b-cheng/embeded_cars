@@ -80,6 +80,44 @@ assert 1195 <= stopped.center <= 1225 and 85 <= stopped.heading <= 100
 assert sim.sim_contacts() == 0
 
 
+class ResetRouteSimLink(RouteSimLink):
+    injected = True
+
+    def __init__(self, reset_while_parking):
+        self.reset_while_parking = reset_while_parking
+        self.drive_done = False
+        self.reset_at = None
+        self.drive_after_reset = False
+
+    def request(self, action):
+        frame = super().request(action)
+        if action.startswith("D "):
+            self.drive_after_reset |= self.reset_at is not None
+            self.drive_done = frame.state == 6
+            if not self.reset_while_parking and frame.center >= 100 and self.reset_at is None:
+                self.reset_at = frame.now
+        elif self.reset_while_parking and self.drive_done and self.reset_at is None:
+            self.reset_at = frame.now
+        if self.reset_at is not None:
+            return replace(frame, now=frame.now - self.reset_at + 10, pulses=(0, 0), center=0)
+        return frame
+
+
+for reset_while_parking in (False, True):
+    sim.sim_reset()
+    link = ResetRouteSimLink(reset_while_parking)
+    with patch.object(motion_route.time, "sleep"), patch.object(motion_route, "emit"):
+        route = motion_route.Route(link, 55, True)
+        try:
+            route.run([("D", 900)])
+        except RuntimeError as error:
+            expected = "while parking" if reset_while_parking else "during the route"
+            assert expected in str(error), error
+        else:
+            raise AssertionError("route accepted reset counters")
+    assert link.reset_at is not None and not link.drive_after_reset and link.stop().parked()
+
+
 class OffsetRouteSimLink(RouteSimLink):
     injected = True
 

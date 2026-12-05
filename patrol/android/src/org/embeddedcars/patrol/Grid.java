@@ -52,16 +52,12 @@ final class Grid {
         heading = wrap(f.angle + Math.toDegrees(rotation));
         x = tx(f.x, f.y);
         y = ty(f.x, f.y);
-        int here = cell(x, y);
-        if (here >= 0) {
-            visited[here] = true;
-            evidence[here] = -8;
-        }
-        // Match a complete set to the previous map before inserting any of it.
+        boolean complete = true;
         for (int i = 0; i < 3; i++)
             if (f.rays[i].stamp == seen[i])
-                return;
-        if (Math.hypot(x - keyX, y - keyY) >= 180 || Math.abs(wrap(heading - keyAngle)) >= 18) {
+                complete = false;
+        // Match the scan against the previous map, before marking the current position.
+        if (complete && (Math.hypot(x - keyX, y - keyY) >= 180 || Math.abs(wrap(heading - keyAngle)) >= 18)) {
             correct(f);
             x = tx(f.x, f.y);
             y = ty(f.x, f.y);
@@ -69,10 +65,15 @@ final class Grid {
             keyY = y;
             keyAngle = heading;
         }
+        int here = cell(x, y);
+        if (here >= 0) {
+            visited[here] = true;
+            evidence[here] = -8;
+        }
+        if (!complete)
+            return;
         for (int i = 0; i < 3; ++i) {
             Frame.Ray r = f.rays[i];
-            if (r.stamp == seen[i])
-                continue;
             seen[i] = r.stamp;
             if (r.mm < 20 || r.mm > 4000)
                 continue;

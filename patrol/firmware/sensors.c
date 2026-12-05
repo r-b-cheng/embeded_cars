@@ -7,6 +7,7 @@
 #include "driverlib/pin_map.h"
 #include "driverlib/sysctl.h"
 #include "clib_port.h"
+#include <math.h>
 #include <stdlib.h>
 
 enum {
@@ -18,7 +19,8 @@ enum {
     IMU_POLL_MS = 10, IMU_SETTLE_MS = 100, IMU_MAX_AGE_MS = 100,
     IMU_RECONFIGURE_AGE_MS = 300, IMU_RETRY_MS = 500,
     IMU_RATE_FILTER_MS = 25,
-    IMU_CALIBRATION_SAMPLES = 100
+    IMU_CALIBRATION_SAMPLES = 100, IMU_GYRO_LSB_PER_DEG_S = 131,
+    IMU_IDLE_MAX_RESIDUAL = IMU_GYRO_LSB_PER_DEG_S
 };
 enum { ENCODER_MIN_LEVEL_US = 1000, ENCODER_MIN_PERIOD_US = 3000 };
 typedef struct {
@@ -208,8 +210,7 @@ void sensors_sample(Car *car, uint32_t now) {
     if (age > IMU_MAX_AGE_MS) {
         car->imu_ready = false;
         car->imu_yaw_rate = 0;
-        if (!calibrated)
-            sum = samples = 0;
+        sum = samples = 0;
     }
     if ((int32_t)(now - next) >= 0) {
         next = now + IMU_POLL_MS;
@@ -245,21 +246,26 @@ void sensors_sample(Car *car, uint32_t now) {
                 int j = 2 * (i + (i >= 3)); /* skip temperature */
                 car->imu[i] = (int16_t)((bytes[j] << 8) | bytes[j + 1]);
             }
-            if (!calibrated) {
-                bool still = !car->left && !car->right && edges[0] + edges[1] == calibration_edges &&
-                    abs(car->imu[3]) < 655 && abs(car->imu[4]) < 655 && abs(car->imu[5]) < 655;
-                if (still) {
-                    sum += car->imu[5];
-                    if (++samples == IMU_CALIBRATION_SAMPLES) {
-                        bias = sum / (double)IMU_CALIBRATION_SAMPLES;
-                        calibrated = true;
-                    }
-                } else {
+            const uint32_t counts = edges[0] + edges[1];
+            const bool still = !car->left && !car->right && counts == calibration_edges &&
+                abs(car->imu[3]) < 655 && abs(car->imu[4]) < 655 && abs(car->imu[5]) < 655;
+            // Refresh an existing bias only in stop mode. A turn or a pause
+            // within a motion task must keep its existing heading reference.
+            const bool update_bias = still && (!calibrated || (car->command == 'S' &&
+                fabs(car->imu[5] - bias) <= IMU_IDLE_MAX_RESIDUAL));
+            if (update_bias) {
+                sum += car->imu[5];
+                if (++samples == IMU_CALIBRATION_SAMPLES) {
+                    bias = sum / (double)IMU_CALIBRATION_SAMPLES;
+                    calibrated = true;
                     sum = samples = 0;
                 }
-                calibration_edges = edges[0] + edges[1];
-            } else if (age <= IMU_MAX_AGE_MS) {
-                const double rate = GYRO_Z_SIGN * (car->imu[5] - bias) / 131.0;
+            } else {
+                sum = samples = 0;
+            }
+            calibration_edges = counts;
+            if (calibrated && age <= IMU_MAX_AGE_MS) {
+                const double rate = GYRO_Z_SIGN * (car->imu[5] - bias) / IMU_GYRO_LSB_PER_DEG_S;
                 yaw = rate * age / 1000;
                 car->imu_yaw_rate += (rate - car->imu_yaw_rate) * age / (age + IMU_RATE_FILTER_MS);
             }

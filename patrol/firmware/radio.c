@@ -126,6 +126,8 @@ static void command_byte(char c, uint32_t now) {
     Request r = {0};
     bool valid = !discard && parse_request(request, &r);
     if (!valid) {
+        /* The failsafe stop supersedes any unsent motion command. */
+        has_deferred = false;
         ++vehicle->invalid_requests;
         car_trace(vehicle, now, TR_INVALID, size, source);
         r.action = 'S';

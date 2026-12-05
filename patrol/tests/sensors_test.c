@@ -319,5 +319,27 @@ int main(void) {
         sample(&car, now, true);
     assert(resets == resets_before_hang + 1 && !car.imu_ready && car.imu_yaw_rate == 0 &&
         (car.imu_diag & 0xff) == IMU_ISSUE_LINES_LOW);
-    puts("IMU reconfiguration, bounded bus recovery, stale-feedback stop, and encoder filtering passed");
+
+    line_state = I2C_MBMON_SDA | I2C_MBMON_SCL;
+    registers[FRAME + 12] = 0;
+    registers[FRAME + 13] = 76; /* A residual of roughly 0.58 degrees per second. */
+    car.command = 'D';
+    const double before_task = car.yaw_deg;
+    for (uint32_t now = 3450; now <= 5450; now += 10)
+        sample(&car, now, true);
+    assert(car.imu_ready && car.yaw_deg - before_task > 1.1);
+
+    car.command = 'S';
+    for (uint32_t now = 5460; now <= 6550; now += 10)
+        sample(&car, now, true);
+    const double after_rebias = car.yaw_deg;
+    for (uint32_t now = 6560; now <= 8550; now += 10)
+        sample(&car, now, true);
+    assert(car.imu_ready && car.yaw_deg == after_rebias && car.imu_yaw_rate < .01);
+
+    registers[FRAME + 13] = 250;
+    for (uint32_t now = 8560; now <= 10550; now += 10)
+        sample(&car, now, true);
+    assert(car.yaw_deg - after_rebias > 2.5);
+    puts("IMU reconfiguration, parked bias refresh, stale-feedback stop, and encoder filtering passed");
 }
