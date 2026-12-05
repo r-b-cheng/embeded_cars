@@ -89,10 +89,29 @@ assert ordinary.parked() and not ordinary.encoder_rises
 assert encoder.parked() and encoder.encoder_rises == (0, 0) and encoder.encoder_same_level_irqs == (0, 0)
 assert incident.parked() and incident.link_incident == (0, 0, 0, 0)
 
+# A 0.47 degree error from rounding the reference yields about 20 mm over 2.4 m.
+receiver, sender = os.pipe()
+sent.clear()
+try:
+    fields = sim.sim_line(b"1 P S", 40).split()
+    fields[5] = b"-74530"
+    os.write(sender, b" ".join(fields) + b"\n")
+    start = motion_route.Link(receiver, sent.append, precise_heading=True).request("S")
+    assert start.heading == -74.53 and sent == [b"1 P S\n"]
+    direction = math.radians(start.heading)
+    end = replace(start, x=round(2400*math.cos(direction)), y=round(2400*math.sin(direction)))
+    precise = motion_route.StraightLeg(0, 0, start.heading, 2400)
+    coarse = motion_route.StraightLeg(0, 0, round(start.heading), 2400)
+    assert abs(precise.project(end)[1]) < 1 and abs(coarse.project(end)[1]) > 19
+finally:
+    os.close(receiver)
+    os.close(sender)
+
 
 class RouteSimLink:
     sequence = now = 0
     injected = False
+    precise_heading = False
     stop = motion_route.Link.stop
 
     def request(self, action):
@@ -100,23 +119,27 @@ class RouteSimLink:
         self.now += 100
         for tick in range(self.now - 90, self.now + 1, 10):
             sim.sim_tick(tick)
-        request = f"{self.sequence} I {action}".encode()
-        frame = motion_route.Frame.parse(sim.sim_line(request, self.now), self.sequence)
+        version = "P" if self.precise_heading else "I"
+        request = f"{self.sequence} {version} {action}".encode()
+        frame = motion_route.Frame.parse(sim.sim_line(request, self.now), self.sequence,
+                                         precise_heading=self.precise_heading)
         if not self.injected and action.startswith("D ") and frame.center >= 550 and frame.state == 1:
             self.injected = True
             return replace(frame, state=7, fault=1, imu_ready=False)
         return frame
 
 
-sim.sim_reset()
-link = RouteSimLink()
-with patch.object(motion_route.time, "sleep"):
-    route = motion_route.Route(link, 55, True)
-    route.run([("D", 900), ("A", 90), ("D", 300)])
-    stopped = link.stop()
-assert link.injected and route.recoveries == 1 and stopped.parked()
-assert 1195 <= stopped.center <= 1225 and 85 <= stopped.heading <= 100
-assert sim.sim_contacts() == 0
+for precise_heading in (False, True):
+    sim.sim_reset()
+    link = RouteSimLink()
+    link.precise_heading = precise_heading
+    with patch.object(motion_route.time, "sleep"):
+        route = motion_route.Route(link, 55, True)
+        route.run([("D", 900), ("A", 90), ("D", 300)])
+        stopped = link.stop()
+    assert link.injected and route.recoveries == 1 and stopped.parked()
+    assert 1195 <= stopped.center <= 1225 and 85 <= stopped.heading <= 100
+    assert sim.sim_contacts() == 0
 
 
 class ResetRouteSimLink(RouteSimLink):
@@ -157,14 +180,14 @@ for reset_while_parking in (False, True):
     assert link.reset_at is not None and not link.drive_after_reset and link.stop().parked()
 
 
-for endpoint_heading in (-4, 2, 18):
+for endpoint_heading in (-4, 2, 2.3, 18):
     sim.sim_reset()
     with patch.object(motion_route.time, "sleep"):
         route = motion_route.Route(RouteSimLink(), 55, True)
         route.frame = replace(route.frame, x=1806, y=-4, heading=endpoint_heading)
 
         def finish_pivot(action, target, reference):
-            assert action == "A" and target == -endpoint_heading and reference == endpoint_heading
+            assert action == "A" and target == round(-endpoint_heading) and reference == endpoint_heading
             route.frame = replace(route.frame, heading=0)
             return True
 
@@ -173,7 +196,7 @@ for endpoint_heading in (-4, 2, 18):
         if endpoint_heading == 2:
             motion.assert_not_called()
         else:
-            motion.assert_called_once_with("A", -endpoint_heading, endpoint_heading)
+            motion.assert_called_once_with("A", round(-endpoint_heading), endpoint_heading)
         assert (route.frame.x, route.frame.y) == (1806, -4)
         assert abs(route.frame.heading) <= 2
 

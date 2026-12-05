@@ -64,5 +64,6 @@ bool car_command(Car *car, char command, uint32_t now);
 void car_tick(Car *car, uint32_t now, bool button);
 void car_measure(Car *car, int sector, int mm, uint32_t now);
 int car_bearing(int sector);
+double car_heading(const Car *car);
 int car_degrees(const Car *car);
 #endif

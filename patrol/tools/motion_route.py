@@ -22,7 +22,7 @@ class Frame:
     state: int
     x: int
     y: int
-    heading: int
+    heading: float
     now: int
     task: int
     imu_ready: bool
@@ -38,7 +38,7 @@ class Frame:
     link_incident: tuple = ()
 
     @classmethod
-    def parse(cls, line, sequence, encoder_diagnostics=False, link_diagnostics=False):
+    def parse(cls, line, sequence, encoder_diagnostics=False, link_diagnostics=False, precise_heading=False):
         fields = line.decode('ascii').split()
         expected_fields = 74 if encoder_diagnostics or link_diagnostics else 70
         if len(fields) != expected_fields or fields[:2] != ['T', str(sequence)]:
@@ -47,7 +47,8 @@ class Frame:
         rises = (get(70), get(71)) if encoder_diagnostics else ()
         same_level = (get(72), get(73)) if encoder_diagnostics else ()
         incident = tuple(int(field) for field in fields[70:74]) if link_diagnostics else ()
-        return cls(get(2), get(3), get(4), get(5), get(21), get(26), get(25) == 1, get(48), get(43),
+        heading = get(5) / 1000 if precise_heading else get(5)
+        return cls(get(2), get(3), get(4), heading, get(21), get(26), get(25) == 1, get(48), get(43),
                    (get(22), get(37)), (get(44), get(45)), fields[46], get(47), get(53), rises, same_level, incident)
 
     def fresh(self):
@@ -62,12 +63,13 @@ class Frame:
 
 
 class Link:
-    def __init__(self, receiver, send):
+    def __init__(self, receiver, send, precise_heading=False):
         self.receiver, self.send = receiver, send
         self.sequence, self.pending = 0, b''
         self.expired = deque(maxlen=8)
         self.link_diagnostics = False
         self.last_link_reply = None
+        self.precise_heading = precise_heading
 
     def report_link_error(self, reason, action, sent_ms):
         if self.link_diagnostics:
@@ -79,7 +81,8 @@ class Link:
         self.sequence = (self.sequence + 1) & 65535
         sent_ms = time.time_ns() // 1000000 if self.link_diagnostics else None
         try:
-            self.send(f'{self.sequence} I {action}\n'.encode('ascii'))
+            version = 'P' if self.precise_heading else 'I'
+            self.send(f'{self.sequence} {version} {action}\n'.encode('ascii'))
         except OSError:
             self.report_link_error('send_failed', action, sent_ms)
             raise
@@ -97,7 +100,7 @@ class Link:
                     self.expired.remove(head[1])
                     continue
                 frame = Frame.parse(line, self.sequence, encoder_diagnostics=action == 'E',
-                                    link_diagnostics=action == 'N')
+                                    link_diagnostics=action == 'N', precise_heading=self.precise_heading)
                 if self.link_diagnostics:
                     fields = line.split()
                     self.last_link_reply = dict(host_ms=time.time_ns() // 1000000, board_ms=frame.now,
@@ -160,15 +163,15 @@ class StraightLeg:
 
 
 @contextmanager
-def connect(host, port, through_phone):
+def connect(host, port, through_phone, precise_heading=False):
     if not through_phone:
         with socket.create_connection((host, port), 3) as peer:
-            yield Link(peer.fileno(), peer.sendall)
+            yield Link(peer.fileno(), peer.sendall, precise_heading)
         return
     process = subprocess.Popen(['adb', '-d', 'shell', '-T', 'toybox', 'nc', '-w', '3', '-W', '3', host, str(port)],
                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
     try:
-        yield Link(process.stdout.fileno(), process.stdin.write)
+        yield Link(process.stdout.fileno(), process.stdin.write, precise_heading)
     finally:
         process.terminate()
         try:
@@ -261,7 +264,7 @@ class Route:
                 raise RuntimeError('vehicle clock or wheel counters reset while parking')
             emit(event='segment', action=action, target=target, task=self.task, state=frame.state,
                  distance_mm=self.frame.center - before.center,
-                 angle_deg=angle_delta(self.frame.heading, before.heading), pwm=self.frame.pwm)
+                 angle_deg=round(angle_delta(self.frame.heading, before.heading), 3), pwm=self.frame.pwm)
         if not self.frame.fresh():
             raise ImuInterrupted('IMU unavailable after stopping')
         expected_both_wheels = target >= 40 if action == 'D' else abs(target) >= 20
@@ -274,7 +277,7 @@ class Route:
             if action == 'A':
                 target_heading = start.heading + value
                 remaining = value
-                while not self.perform('A', max(-90, min(90, remaining)), self.frame.heading):
+                while not self.perform('A', round(max(-90, min(90, remaining))), self.frame.heading):
                     remaining = angle_delta(target_heading, self.frame.heading)
                     if abs(remaining) <= 3:
                         break
@@ -288,7 +291,7 @@ class Route:
                     if abs(error) >= 12:
                         raise RuntimeError('drive stopped outside the route heading limit')
                     if abs(error) >= 5:
-                        if not self.perform('A', -error, self.frame.heading):
+                        if not self.perform('A', round(-error), self.frame.heading):
                             continue
                         if abs(angle_delta(self.frame.heading, start.heading)) > 7:
                             raise RuntimeError('heading correction did not converge')
@@ -297,14 +300,14 @@ class Route:
                 self.align(start.heading, self.FINAL_HEADING_TOLERANCE_DEG)
             emit(event='leg_done', leg=index, action=action, target=value,
                  distance_mm=self.frame.center - start.center,
-                 angle_deg=angle_delta(self.frame.heading, start.heading))
+                 angle_deg=round(angle_delta(self.frame.heading, start.heading), 3))
 
     def align(self, heading, tolerance=4):
         for _ in range(3):
-            error = round(angle_delta(heading, self.frame.heading))
+            error = angle_delta(heading, self.frame.heading)
             if abs(error) <= tolerance:
                 return
-            self.perform('A', max(-90, min(90, error)), self.frame.heading)
+            self.perform('A', round(max(-90, min(90, error))), self.frame.heading)
         if abs(angle_delta(heading, self.frame.heading)) > tolerance:
             raise RuntimeError('car did not settle at the planned heading')
 
@@ -351,7 +354,7 @@ class Route:
             emit(event='waypoint_done', leg=index, action=action, target=value,
                  goal_mm=[round(x), round(y)], position_mm=[self.frame.x, self.frame.y],
                  lateral_mm=None if cross is None else round(cross, 1),
-                 heading_error_deg=angle_delta(self.frame.heading, heading))
+                 heading_error_deg=round(angle_delta(self.frame.heading, heading), 3))
 
 
 def emit(**message):
@@ -386,6 +389,7 @@ def main():
     parser.add_argument('--pwm', type=int, default=55)
     parser.add_argument('--bypass-sonar', action='store_true', help='supervised route only, with the entire track clear')
     parser.add_argument('--track-path', action='store_true', help='correct lateral error relative to the original route coordinates')
+    parser.add_argument('--precise-heading', action='store_true', help='use fractional heading telemetry on compatible firmware')
     parser.add_argument('--encoder-diagnostics', action='store_true', help='log raw and qualified encoder counts at the route endpoints')
     parser.add_argument('--link-diagnostics', action='store_true', help='log link faults, or read the last link incident without a route')
     args = parser.parse_args()
@@ -394,7 +398,7 @@ def main():
     if not 1 <= args.pwm <= (60 if args.bypass_sonar else 100):
         parser.error('PWM is out of range for this route')
     try:
-        with connect(args.host, args.port, args.adb) as link:
+        with connect(args.host, args.port, args.adb, args.precise_heading) as link:
             link.link_diagnostics = args.link_diagnostics
             if not args.legs:
                 link.stop()

@@ -438,6 +438,7 @@ static void heading_integral(void) {
 
 static void encoder_diagnostics(void) {
     Car car = {.command='F', .last_command=120};
+    car_feedback(&car, 0, 0, -74.53, 120);
     Request request;
     assert(!parse_request("1 H E", &request));
     assert(parse_request("1 I E", &request) && request.diagnostics);
@@ -450,11 +451,19 @@ static void encoder_diagnostics(void) {
     char line[REPLY_SIZE];
     uint32_t cursor = 0;
     const int len = telemetry(line, &car, &request, (Event){0}, false, &cursor);
+    assert(strstr(line, "T 1 0 0 0 -75 ") == line);
     const char tail[] = " 81 92 3 4\n";
     assert(len > (int)strlen(tail) && strcmp(line + len - strlen(tail), tail) == 0);
     unsigned separators = 0;
     for (int i = 0; i < len; ++i) separators += line[i] == ' ';
     assert(separators == 73);
+    assert(parse_request("1 P E", &request) && request.diagnostics && request.precise_heading);
+    apply_request(&car, &request, 185);
+    assert(car.command == 'F' && car.last_command == 120);
+    const int precise_len = telemetry(line, &car, &request, (Event){0}, false, &cursor);
+    assert(strstr(line, "T 1 0 0 0 -74530 ") == line);
+    assert(precise_len > (int)strlen(tail) && strcmp(line + precise_len - strlen(tail), tail) == 0);
+    assert(parse_request("3 P D 7 2400 55 0", &request) && request.precise_heading && !request.sonar_bypass);
 
     assert(!parse_request("2 H N", &request));
     assert(parse_request("2 I N", &request) && request.diagnostics);

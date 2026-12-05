@@ -1,3 +1,4 @@
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -40,7 +41,8 @@ bool parse_request(const char *line, Request *r) {
     if (!integer(&line, 0, 65535, &seq) || *line++ != ' ')
         return false;
     *r = (Request){.seq = (unsigned)seq};
-    r->diagnostics = strncmp(line, "I ", 2) == 0;
+    r->precise_heading = strncmp(line, "P ", 2) == 0;
+    r->diagnostics = r->precise_heading || strncmp(line, "I ", 2) == 0;
     r->peripherals = r->diagnostics || strncmp(line, "H ", 2) == 0;
     const bool reverse_supported = r->peripherals || strncmp(line, "U ", 2) == 0;
     const bool profiles = reverse_supported || strncmp(line, "Y ", 2) == 0;
@@ -106,8 +108,8 @@ int telemetry(char reply[REPLY_SIZE], const Car *v, const Request *request, Even
     _Static_assert(REPLY_SIZE >= 74 * 12 + 2, "74 bounded ASCII fields");
     int state = v->state;
     if (!request->extended && state > BUTTON) state = state == DONE ? IDLE : NO_RANGE;
-    int n = snprintf(reply, REPLY_SIZE, "T %u %d %d %d %d", request->seq, state, (int)v->x, (int)v->y,
-                     car_degrees(v));
+    const int heading = request->precise_heading ? (int)lround(car_heading(v) * 1000) : car_degrees(v);
+    int n = snprintf(reply, REPLY_SIZE, "T %u %d %d %d %d", request->seq, state, (int)v->x, (int)v->y, heading);
     for (int i = 0; i < SECTORS; ++i) {
         const Ray *r = &v->rays[i];
         n += snprintf(reply + n, REPLY_SIZE - (size_t)n, " %lu %d %d %d %d",

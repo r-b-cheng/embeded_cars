@@ -36,7 +36,9 @@ static const int bearing[SECTORS] = {0, 35, -35}; /* measure on fitted horn */
 
 int car_bearing(int sector) { return bearing[sector]; }
 
-int car_degrees(const Car *car) { return (int)lround(car->angle * 180 / PI); }
+double car_heading(const Car *car) { return car->angle * 180 / PI; }
+
+int car_degrees(const Car *car) { return (int)lround(car_heading(car)); }
 
 void car_trace(Car *car, uint32_t now, int kind, int a, int b) {
     car->trace[car->trace_count++ % TRACE_CAPACITY] = (Trace){now, kind, a, b};
