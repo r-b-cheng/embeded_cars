@@ -17,6 +17,7 @@ enum {
     I2C_STOP_TIMEOUT_US = 250, I2C_STUCK_BUS_MS = 100,
     IMU_POLL_MS = 10, IMU_SETTLE_MS = 100, IMU_MAX_AGE_MS = 100,
     IMU_RECONFIGURE_AGE_MS = 300, IMU_RETRY_MS = 500,
+    IMU_RATE_FILTER_MS = 25,
     IMU_CALIBRATION_SAMPLES = 100
 };
 enum { ENCODER_MIN_LEVEL_US = 1000, ENCODER_MIN_PERIOD_US = 3000 };
@@ -206,6 +207,7 @@ void sensors_sample(Car *car, uint32_t now) {
     const uint32_t age = now - car->imu_stamp;
     if (age > IMU_MAX_AGE_MS) {
         car->imu_ready = false;
+        car->imu_yaw_rate = 0;
         if (!calibrated)
             sum = samples = 0;
     }
@@ -257,7 +259,9 @@ void sensors_sample(Car *car, uint32_t now) {
                 }
                 calibration_edges = edges[0] + edges[1];
             } else if (age <= IMU_MAX_AGE_MS) {
-                yaw = GYRO_Z_SIGN * (car->imu[5] - bias) / 131.0 * age / 1000;
+                const double rate = GYRO_Z_SIGN * (car->imu[5] - bias) / 131.0;
+                yaw = rate * age / 1000;
+                car->imu_yaw_rate += (rate - car->imu_yaw_rate) * age / (age + IMU_RATE_FILTER_MS);
             }
             car->imu_ready = calibrated;
             car->imu_stamp = now;

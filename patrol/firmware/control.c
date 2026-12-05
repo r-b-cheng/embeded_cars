@@ -17,6 +17,13 @@
 #define HEADING_GAIN 1.25
 #define HEADING_MAX_TRIM 12
 #define HEADING_MIN_DUTY 20
+#define TURN_POSITION_GAIN 2.5
+#define TURN_RATE_DAMPING 0.22
+#define TURN_COAST_SECONDS 0.060
+#define TURN_START_DUTY 46
+#define TURN_MOVING_DUTY 32
+#define TURN_QUIET_RATE 4.0
+#define TURN_QUIET_MS 120u
 
 static const int bearing[SECTORS] = {0, 35, -35}; /* measure on fitted horn */
 
@@ -101,6 +108,7 @@ bool car_task(Car *car, char action, int id, int target, uint32_t now) {
     car->motion_heading = car->yaw_deg;
     car->task_start = now;
     car->task_ended = false;
+    car->turn_quiet = false;
     return true;
 }
 
@@ -191,6 +199,33 @@ static void hold_heading(Car *car, int direction, int duty) {
     *wheel -= direction * (trim < headroom ? trim : headroom);
 }
 
+static bool settle_turn(Car *car, double remaining, int target, uint32_t now) {
+    const double tolerance = fmin(1.0, fabs((double)target) / 2.0);
+    if (remaining > tolerance) {
+        car->turn_quiet = false;
+        return false;
+    }
+    car->state = DRIVING;
+    if (fabs(car->imu_yaw_rate) > TURN_QUIET_RATE) {
+        car->turn_quiet = false;
+    } else if (!car->turn_quiet) {
+        car->turn_quiet_since = now;
+        car->turn_quiet = true;
+    } else if (now - car->turn_quiet_since >= TURN_QUIET_MS) {
+        car->state = DONE;
+        car->task_ended = true;
+    }
+    return true;
+}
+
+static int turn_duty(int limit, double remaining, double rate_toward_target) {
+    if (rate_toward_target > TURN_QUIET_RATE && remaining <= rate_toward_target * TURN_COAST_SECONDS)
+        return 0;
+    const int minimum = fabs(rate_toward_target) <= TURN_QUIET_RATE ? TURN_START_DUTY : TURN_MOVING_DUTY;
+    const double requested = TURN_POSITION_GAIN * remaining - TURN_RATE_DAMPING * rate_toward_target;
+    return (int)lround(fmin(limit, fmax(minimum, requested)));
+}
+
 void car_tick(Car *car, uint32_t now, bool button) {
     car->button_held = button;
     uint32_t elapsed = now - car->last_tick;
@@ -219,6 +254,7 @@ void car_tick(Car *car, uint32_t now, bool button) {
     if (car->state == BUTTON || car->state == LINK_LOST || car->state == FEEDBACK_FAULT)
         return;
     char motion = car->command;
+    double turn_remaining = 0;
     bool testing = motion == 'J';
     const bool reverse = motion == 'B' || (motion == 'D' && car->target < 0);
     if (motion != 'S' && (car->feedback || testing || reverse || car->sonar_bypass)) {
@@ -242,7 +278,8 @@ void car_tick(Car *car, uint32_t now, bool button) {
         double progress = (turn ? car->yaw_deg : car->center_mm) - car->task_origin;
         if (turn && target < 0)
             progress = -progress;
-        if (car->task_ended || progress >= fabs((double)target)) {
+        const double remaining = fabs((double)target) - progress;
+        if (car->task_ended || (!turn && remaining <= 0)) {
             car->task_ended = true;
             car->state = DONE;
             return;
@@ -253,6 +290,11 @@ void car_tick(Car *car, uint32_t now, bool button) {
             car->fault = progress < -12 ? 5 : 4;
             car->state = FEEDBACK_FAULT;
             return;
+        }
+        if (turn) {
+            if (settle_turn(car, remaining, target, now))
+                return;
+            turn_remaining = remaining;
         }
         motion = turn ? (target > 0 ? 'L' : 'R') : reverse ? 'B' : 'F';
     }
@@ -284,7 +326,9 @@ void car_tick(Car *car, uint32_t now, bool button) {
             return;
         }
     }
-    const int duty = car->motion_pwm ? car->motion_pwm : DUTY;
+    int duty = car->motion_pwm ? car->motion_pwm : DUTY;
+    if (car->command == 'A')
+        duty = turn_duty(duty, turn_remaining, motion == 'L' ? car->imu_yaw_rate : -car->imu_yaw_rate);
     car->state = DRIVING;
     car->left = motion == 'L' || reverse ? -duty : duty;
     car->right = motion == 'R' || reverse ? -duty : duty;

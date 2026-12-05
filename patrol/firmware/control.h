@@ -45,6 +45,9 @@ typedef struct {
     int servo_mode;
     bool sonar_disabled;
     uint32_t imu_diag, imu_reconfigs, imu_bus_resets;
+    double imu_yaw_rate;
+    uint32_t turn_quiet_since;
+    bool turn_quiet;
 } Car;
 void car_trace(Car *car, uint32_t now, int kind, int a, int b);
 void car_feedback(Car *car, uint32_t left_edges, uint32_t right_edges, double delta_yaw_deg, uint32_t now);

@@ -174,10 +174,12 @@ static void motion_profiles(void) {
     car.yaw_deg = origin - 45;
     apply_request(&car, &r, 170);
     car_tick(&car, 170, false);
+    assert(car.state == DRIVING && !car.left && !car.right);
+    car_tick(&car, 290, false);
     assert(car.state == DONE && !car.left && !car.right);
-    car_command(&car, 'S', 180);
+    car_command(&car, 'S', 300);
     assert(parse_request("6 Y Z", &r));
-    apply_request(&car, &r, 180);
+    apply_request(&car, &r, 300);
     assert(car.x == 0 && car.y == 0 && car.yaw_deg == 0 && !car.rays[FRONT].measured);
 
     assert(parse_request("7 Y A 10 90 55 1", &r));
@@ -200,6 +202,50 @@ static void motion_profiles(void) {
     assert(car.state == DRIVING && car.left == 35 && car.right == 35);
     car_tick(&car, 6760, false);
     assert(car.state == LINK_LOST && !car.left && !car.right && !car.sonar_bypass);
+}
+
+static void damped_turn(void) {
+    Car c = {.command='S', .feedback=true, .imu_ready=true};
+    Request r;
+    assert(parse_request("1 I A 1 90 55 1", &r));
+    apply_request(&c, &r, 100);
+    car_tick(&c, 110, false);
+    assert(c.state == DRIVING && c.left == -55 && c.right == 55);
+
+    c.yaw_deg = 73;
+    c.imu_yaw_rate = 60;
+    car_tick(&c, 120, false);
+    assert(c.state == DRIVING && c.right > 0 && c.right < 55 && c.left == -c.right);
+
+    c.yaw_deg = 86;
+    c.imu_yaw_rate = 80;
+    car_tick(&c, 130, false);
+    assert(c.state == DRIVING && !c.left && !c.right);
+    c.imu_yaw_rate = 2;
+    car_tick(&c, 140, false);
+    assert(c.state == DRIVING && c.right > 0);
+
+    c.yaw_deg = 90;
+    c.imu_yaw_rate = 20;
+    car_tick(&c, 150, false);
+    assert(c.state == DRIVING && !c.left && !c.right);
+    c.imu_yaw_rate = 2;
+    car_tick(&c, 160, false);
+    car_tick(&c, 279, false);
+    assert(c.state == DRIVING && !c.left && !c.right);
+    car_tick(&c, 280, false);
+    assert(c.state == DONE && !c.left && !c.right);
+    apply_request(&c, &r, 290);
+    car_tick(&c, 290, false);
+    assert(c.state == DONE && !c.left && !c.right);
+
+    assert(parse_request("2 I A 2 -9 55 1", &r));
+    apply_request(&c, &r, 300);
+    car_tick(&c, 310, false);
+    assert(c.state == DRIVING && c.left > 0 && c.left < 55 && c.right == -c.left);
+    c.imu_ready = false;
+    car_tick(&c, 320, false);
+    assert(c.state == FEEDBACK_FAULT && c.fault == 1 && !c.left && !c.right);
 }
 
 static void heading_and_reverse(void) {
@@ -426,23 +472,27 @@ static void measured_motion(void) {
     for (unsigned i = 0; i <= 10; ++i) {
         uint32_t now = 2000 + 10 * i;
         apply_request(&c, &r, now);
-        car_feedback(&c, 12 + i, 12 + i, i ? -10 : 0, now);
+        car_feedback(&c, 12 + i, 12 + i, i && i <= 9 ? -10 : 0, now);
         ranges(&c, now, 900, 900, 900);
         car_tick(&c, now, false);
-        assert(c.state == (i >= 9 ? DONE : DRIVING));
+        assert(c.state == DRIVING);
+        if (i >= 9)
+            assert(!c.left && !c.right);
     }
-    car_command(&c, 'S', 2150);
-    for (unsigned now = 2200; now <= 3400; now += 100) {
+    car_tick(&c, 2210, false);
+    assert(c.state == DONE);
+    car_command(&c, 'S', 2220);
+    for (unsigned now = 2300; now <= 3500; now += 100) {
         car_command(&c, 'F', now);
         ranges(&c, now, 900, 900, 900);
         car_feedback(&c, c.wheels[0].pulses + 1, c.wheels[1].pulses, 0, now);
         car_tick(&c, now, false);
     }
     assert(c.state == FEEDBACK_FAULT && c.fault == 3 && !c.left);
-    car_command(&c, 'S', 3500);
+    car_command(&c, 'S', 3600);
     c.imu_ready = false;
-    car_command(&c, 'R', 3500);
-    car_tick(&c, 3500, false);
+    car_command(&c, 'R', 3600);
+    car_tick(&c, 3600, false);
     assert(c.state == FEEDBACK_FAULT && !c.right);
     c.command = 'D';
     car_task(&c, 'D', 33, 100, 4000);
@@ -474,6 +524,7 @@ int main(void) {
     api();
     test_forward();
     motion_profiles();
+    damped_turn();
     heading_and_reverse();
     peripherals();
     at_server();

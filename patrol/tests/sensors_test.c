@@ -310,9 +310,14 @@ int main(void) {
         (car.imu_diag & 0xff) == IMU_ISSUE_BUS_BUSY);
     sample(&car, 3250, true);
     assert(car.imu_ready && car.imu_stamp == 3250 && id_reads == 2);
+    registers[0x47] = 5;
+    registers[0x48] = 30; /* 1310 LSB = 10 deg/s in the configured range. */
+    sample(&car, 3260, true);
+    assert(car.imu_yaw_rate > 2 && car.imu_yaw_rate < 4);
     line_state = 0;
-    for (uint32_t now = 3260; now <= 3440; now += 10)
+    for (uint32_t now = 3270; now <= 3440; now += 10)
         sample(&car, now, true);
-    assert(resets == resets_before_hang + 1 && !car.imu_ready && (car.imu_diag & 0xff) == IMU_ISSUE_LINES_LOW);
+    assert(resets == resets_before_hang + 1 && !car.imu_ready && car.imu_yaw_rate == 0 &&
+        (car.imu_diag & 0xff) == IMU_ISSUE_LINES_LOW);
     puts("IMU reconfiguration, bounded bus recovery, stale-feedback stop, and encoder filtering passed");
 }
