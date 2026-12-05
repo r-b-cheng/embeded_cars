@@ -24,7 +24,7 @@ public final class MainActivity extends Activity {
     Pilot pilot = new Pilot();
     MapView map;
     TextView info, ranges;
-    Button link;
+    Button link, pwmControl, reverseHold, reverseDistance;
     final Handler ui = new Handler(Looper.getMainLooper());
     final ExecutorService worker = Executors.newSingleThreadExecutor();
     static final ThreadPoolExecutor mapWrites = new ThreadPoolExecutor(1,1,0,TimeUnit.SECONDS,
@@ -38,9 +38,10 @@ public final class MainActivity extends Activity {
     SmartPilot smart;
     TextView details;
     long received;
-    String sent = "S";
+    String sent = "S", wirePrefix = "";
     static final int EXPORT_LOG = 7;
     boolean online, connecting;
+    int motionPwm = 40;
     char manual = 'S', desired = 'S';
     String address;
     Frame last;
@@ -102,14 +103,18 @@ public final class MainActivity extends Activity {
         hold(drive, "左转", 'L');
         hold(drive, "前进", 'F');
         hold(drive, "右转", 'R');
+        reverseHold = hold(drive, "按住倒车", 'B');
+        reverseHold.setContentDescription("按住倒车，松手停车。操作前确认车尾空旷");
+        pwmControl = button(drive, "PWM", this::pwmDialog);
         LinearLayout moves = row(page);
         button(moves, "持续前进", () -> {
             if (last == null) { halt("请先连接小车"); return; }
             halt("持续前进中 · 点停车结束");
             desired = manual = 'F';
         });
-        button(moves, "定距前进", () -> targetDialog(false));
-        button(moves, "定角转弯", () -> targetDialog(true));
+        button(moves, "定距前进", () -> targetDialog('F'));
+        reverseDistance = button(moves, "定距倒车", () -> targetDialog('B'));
+        button(moves, "定角转弯", () -> targetDialog('A'));
         button(moves, "导出日志", this::exportLog);
         LinearLayout actions = row(page);
         button(actions, "清路线", () -> {
@@ -141,45 +146,96 @@ public final class MainActivity extends Activity {
         b.setOnClickListener(v -> action.run());
         return b;
     }
-    void hold(LinearLayout row, String name, char motion) {
+    Button hold(LinearLayout row, String name, char motion) {
         Button b = button(row, name, () -> {});
         b.setOnTouchListener((v, e) -> {
-            if (e.getActionMasked() == MotionEvent.ACTION_DOWN && online && last != null) {
-                halt("手动 · 松手停车");
+            int action = e.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN && online && last != null) {
+                if (motion == 'B' && (!reverseMotion() || !last.imuReady)) return true;
+                halt(motion == 'B' ? "倒车 · 留意车尾 · 松手停车" : "手动 · 松手停车");
                 manual = desired = motion;
                 render();
                 return true;
             }
-            if (e.getActionMasked() == MotionEvent.ACTION_UP
-                || e.getActionMasked() == MotionEvent.ACTION_CANCEL) {
-                manual = desired = 'S';
-                return true;
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL ||
+                action == MotionEvent.ACTION_POINTER_DOWN ||
+                (action == MotionEvent.ACTION_MOVE &&
+                 (e.getX() < 0 || e.getX() >= v.getWidth() || e.getY() < 0 || e.getY() >= v.getHeight()))) {
+                if (manual == motion) manual = desired = 'S';
             }
             return true;
         });
+        return b;
     }
-    void targetDialog(boolean turn) {
+    boolean motionProfiles() {
+        return reverseMotion() || "Y ".equals(wirePrefix);
+    }
+    boolean reverseMotion() {
+        return "U ".equals(wirePrefix);
+    }
+    void pwmDialog() {
+        if (!motionProfiles()) return;
+        halt("停车设置 PWM");
+        EditText input = new EditText(this);
+        input.setSingleLine();
+        input.setInputType(InputType.TYPE_CLASS_NUMBER);
+        input.setText(Integer.toString(motionPwm));
+        input.selectAll();
+        new AlertDialog.Builder(this).setTitle("手动和定量运动 PWM（%）")
+            .setMessage("输入 1 至 100。路线和自主探索使用默认值。")
+            .setView(input).setNegativeButton("取消", null).setPositiveButton("保存", (d, w) -> {
+                try {
+                    int value = Integer.parseInt(input.getText().toString().trim());
+                    if (value < 1 || value > 100) throw new NumberFormatException();
+                    motionPwm = value;
+                    halt("PWM 已设为 " + motionPwm + "%");
+                } catch (NumberFormatException e) { halt("PWM 应为 1 至 100"); }
+                render();
+            }).show();
+    }
+    void targetDialog(char motion) {
+        final boolean turn = motion == 'A';
+        final boolean reverse = motion == 'B';
         halt("停车设置目标");
-        if (last == null || !last.extended || !last.imuReady) {
+        if (last == null || !last.extended || !last.imuReady || (reverse && !reverseMotion())) {
             halt("定量运动需要新版固件和就绪的 IMU");
             return;
         }
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(20), 0, dp(20), 0);
         EditText input = new EditText(this);
         input.setSingleLine();
         input.setInputType(InputType.TYPE_CLASS_NUMBER | (turn ? InputType.TYPE_NUMBER_FLAG_SIGNED : 0));
-        input.setText(turn ? "90" : "50");
+        input.setText(turn ? "90" : reverse ? "30" : "50");
         input.selectAll();
-        new AlertDialog.Builder(this).setTitle(turn ? "相对转角（度）" : "前进距离（厘米）")
-            .setMessage(turn ? "左转为正，右转为负，最多一圈。" : "输入 1 至 1000 厘米。")
-            .setView(input).setNegativeButton("取消", null).setPositiveButton("开始", (d, w) -> {
+        form.addView(input);
+        CheckBox bypass = new CheckBox(this);
+        bypass.setText("本次旁路超声波，保留 IMU");
+        if (motionProfiles() && !reverse) form.addView(bypass);
+        new AlertDialog.Builder(this).setTitle(turn ? "相对转角（度）" : reverse ? "倒车距离（厘米）" : "前进距离（厘米）")
+            .setMessage(turn ? "左转为正，右转为负，最多一圈。" : reverse ?
+                "车尾没有测距。确认后方空旷，输入 1 至 30 厘米，PWM 最高 60%。" : "输入 1 至 1000 厘米。")
+            .setView(form).setNegativeButton("取消", null).setPositiveButton("开始", (d, w) -> {
                 try {
                     int value = Integer.parseInt(input.getText().toString().trim());
-                    if (value == 0 || value < (turn ? -360 : 1) || value > (turn ? 360 : 1000))
+                    if (value == 0 || value < (turn ? -360 : 1) || value > (turn ? 360 : reverse ? 30 : 1000))
                         throw new NumberFormatException();
-                    if (!online || last == null) { halt("连接已中断"); return; }
+                    if (!online || last == null || !last.imuReady || (reverse && !reverseMotion())) {
+                        halt("需要连接小车并等待 IMU 就绪");
+                        return;
+                    }
+                    boolean profile = motionProfiles();
+                    boolean skip = reverse || (profile && bypass.isChecked());
+                    if (!reverse && skip && (motionPwm > 60 || Math.abs(value) > (turn ? 90 : 30))) {
+                        halt(turn ? "旁路时最多转 90°，PWM 不超过 60%" : "旁路时最多前进 30 cm，PWM 不超过 60%");
+                        return;
+                    }
                     taskId = taskId % 65535 + 1;
-                    task = (turn ? "A " : "D ") + taskId + " " + (turn ? value : value * 10);
-                    pilot.status = turn ? "转动 " + value + "°" : "前进 " + value + " cm";
+                    task = (turn ? "A " : "D ") + taskId + " " + (turn ? value : value * (reverse ? -10 : 10));
+                    if (profile) task += " " + (reverse ? Math.min(motionPwm,60) : motionPwm) + " " + (skip ? 1 : 0);
+                    pilot.status = (turn ? "转动 " + value + "°" : (reverse ? "倒车 " : "前进 ") + value + " cm")
+                        + (skip ? " · 本次旁路超声波" : "");
                     render();
                 } catch (NumberFormatException e) { halt("数值超出范围"); }
             }).show();
@@ -357,24 +413,31 @@ public final class MainActivity extends Activity {
     void exchange(int generation, InputStream in, OutputStream out, boolean first, boolean reuse) {
         if (generation != session || !online)
             return;
-        final String prefix = first || last.full ? "W " : last.extended ? "V " : "";
-        final String action = first ? "S" : task != null ? task : pilot.wireCommand(grid, desired);
+        final String prefix = first ? "U " : wirePrefix;
+        final String action = first ? "S" : task != null ? task :
+            manual == 'B' && reverseMotion() ? "B " + Math.min(motionPwm,60) + " 1" :
+            manual != 'S' && motionProfiles() ? manual + " " + motionPwm + " 0" :
+                pilot.wireCommand(grid, desired);
         final int id = seq = (seq + 1) & 65535;
         worker.execute(() -> {
             try {
                 String command = prefix + action;
                 String line;
-                log.append(id,"#TX",command);
-                try {
-                    line = request(in, out, id, command);
-                } catch (SocketTimeoutException e) {
-                    if (!first) throw e;
-                    command = "V S";
+                for (;;) {
                     log.append(id,"#TX",command);
-                    try { line = request(in,out,id,command); }
-                    catch (SocketTimeoutException old) {
-                        command = "S"; log.append(id,"#TX",command);
-                        line = request(in,out,id,command);
+                    try {
+                        line = request(in, out, id, command);
+                        break;
+                    } catch (SocketTimeoutException e) {
+                        if (!first) throw e;
+                        switch (command) {
+                            case "U S": command = "Y S"; break;
+                            case "Y S": command = "X S"; break;
+                            case "X S": command = "W S"; break;
+                            case "W S": command = "V S"; break;
+                            case "V S": command = "S"; break;
+                            default: throw e;
+                        }
                     }
                 }
                 final String accepted = command;
@@ -384,6 +447,7 @@ public final class MainActivity extends Activity {
                     if (generation != session)
                         return;
                     if (first) {
+                        wirePrefix = accepted.substring(0, accepted.length() - 1);
                         Grid next = new Grid();
                         if (reuse)
                             System.arraycopy(grid.evidence, 0, next.evidence, 0, next.evidence.length);
@@ -407,6 +471,8 @@ public final class MainActivity extends Activity {
                         halt(f.state == 7 ? "反馈异常停车 · 检查 IMU 和码盘" : "车端已停车，需重新操作");
                     else if (task != null && f.taskId == taskId && f.state == 6)
                         { if (smart.mode == SmartPilot.Mode.OFF) halt("目标已完成"); else smart.completed(); }
+                    else if (manual == 'B' && "B".equals(f.applied) && f.state == 6)
+                        halt("已到单次倒车距离上限");
                     else if ((task != null || manual != 'S') && (f.state == 2 || (f.state == 3 && now - noRangeSince > 1800)))
                         halt(f.state == 2 ? "遇障停车" : "回波无效，已停车");
                     smart.tick();
@@ -458,12 +524,18 @@ public final class MainActivity extends Activity {
         if (last != null)
             save();
         last = null;
+        wirePrefix = "";
         halt(why);
     }
     void render() {
         if (info == null)
             return;
         link.setText(online ? "断开" : connecting ? "取消" : "连接");
+        pwmControl.setEnabled(online && last != null && motionProfiles());
+        pwmControl.setText("PWM " + motionPwm + "%");
+        final boolean allowReverse = online && last != null && last.imuReady && reverseMotion();
+        reverseHold.setEnabled(allowReverse);
+        reverseDistance.setEnabled(allowReverse);
         info.setText((online ? "在线" : "离线") + "  ·  " + pilot.status + "  ·  " + grid.fix);
         String text = "灰色 未知　白色 可通行　深色 障碍";
         if (last != null) {

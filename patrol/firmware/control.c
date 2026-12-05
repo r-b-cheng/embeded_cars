@@ -1,5 +1,6 @@
 #include "control.h"
 #include <math.h>
+#include <stdlib.h>
 #include "calibration.h"
 
 /* Open-loop estimates: calibrate under load on the actual floor. */
@@ -10,6 +11,12 @@
 #define LEASE_MS 650u
 #define FRONT_MAX_AGE 450u
 #define SIDE_MAX_AGE 850u
+#define TEST_ECHO_MAX_AGE 750u
+#define TEST_STOP_MM 100
+#define BYPASS_TASK_LIMIT_MS 5000u
+#define HEADING_GAIN 1.25
+#define HEADING_MAX_TRIM 12
+#define HEADING_MIN_DUTY 20
 
 static const int bearing[SECTORS] = {0, 35, -35}; /* measure on fitted horn */
 
@@ -21,10 +28,16 @@ void car_trace(Car *car, uint32_t now, int kind, int a, int b) {
     car->trace[car->trace_count++ % TRACE_CAPACITY] = (Trace){now, kind, a, b};
 }
 
+static bool valid_range(int mm) {
+    return mm >= 20 && mm <= 4000;
+}
+
 void car_measure(Car *car, int sector, int mm, uint32_t now) {
     car->rays[sector] = (Ray){
         mm,  (int)lround(car->x), (int)lround(car->y), car_degrees(car) + bearing[sector], now,
         true};
+    if (valid_range(mm))
+        car->last_valid_rays[sector] = car->rays[sector];
 }
 
 void car_feedback(Car *car, uint32_t left_edges, uint32_t right_edges,
@@ -73,16 +86,32 @@ void car_feedback(Car *car, uint32_t left_edges, uint32_t right_edges,
     car->angle = remainder(car->angle + rotation, 2 * PI);
 }
 
-void car_task(Car *car, char action, int id, int target, uint32_t now) {
+bool car_task(Car *car, char action, int id, int target, uint32_t now) {
     bool same = car->command == action && car->task_id == id;
-    if (!car_command(car, action, now) || same)
-        return;
+    if (same && car->target != target)
+        return false;
+    if (!car_command(car, action, now))
+        return false;
+    if (same)
+        return true;
     car->state = IDLE;
     car->task_id = id;
     car->target = target;
     car->task_origin = action == 'D' ? car->center_mm : car->yaw_deg;
+    car->motion_heading = car->yaw_deg;
     car->task_start = now;
     car->task_ended = false;
+    return true;
+}
+
+void car_zero_pose(Car *car) {
+    if (car->command != 'S' || car->state != IDLE || car->left || car->right)
+        return;
+    car->x = car->y = car->angle = car->yaw_deg = 0;
+    for (int sector = FRONT; sector < SECTORS; ++sector) {
+        car->rays[sector].measured = false;
+        car->last_valid_rays[sector].measured = false;
+    }
 }
 
 bool car_command(Car *car, char command, uint32_t now) {
@@ -94,21 +123,52 @@ bool car_command(Car *car, char command, uint32_t now) {
         car->wheels[0].silent_ms = car->wheels[1].silent_ms = 0;
         car->fault = 0;
     }
-    if (command != car->command)
+    if (command != car->command) {
         car_trace(car, now, TR_COMMAND, command, 0);
+        if (command == 'F' || command == 'B')
+            car->motion_heading = car->yaw_deg;
+        if (command == 'B') {
+            car->task_origin = car->center_mm;
+            car->task_start = now;
+            car->task_ended = false;
+        }
+    }
     car->command = command;
     car->last_command = now;
+    car->motion_pwm = 0;
+    car->sonar_bypass = false;
     return true;
 }
 
-static bool fresh(const Car *car, int sector, uint32_t now, unsigned limit) {
-    const Ray *ray = &car->rays[sector];
+static bool fresh(const Car *car, const Ray *ray, int sector, uint32_t now, unsigned limit) {
     int angle = car_degrees(car) + bearing[sector] - ray->heading;
     double delta = remainder(angle, 360);
     if (fabs(delta) > (sector == FRONT ? 14 : 25) || fabs(car->x - ray->x) > 100 ||
         fabs(car->y - ray->y) > 100)
         return false;
-    return ray->measured && ray->mm >= 20 && ray->mm <= 4000 && now - ray->stamp <= limit;
+    return ray->measured && valid_range(ray->mm) && now - ray->stamp <= limit;
+}
+
+static void test_forward(Car *car, uint32_t now) {
+    if (car->state == BLOCKED)
+        return; /* Release the button before retrying after a close echo. */
+    for (int i = FRONT; i < SECTORS; ++i) {
+        const Ray *ray = &car->last_valid_rays[i];
+        if (ray->mm < TEST_STOP_MM && fresh(car, ray, i, now, TEST_ECHO_MAX_AGE)) {
+            car->state = BLOCKED;
+            return;
+        }
+    }
+    car->state = DRIVING;
+    car->left = car->right = DUTY;
+}
+
+static void hold_heading(Car *car, int direction, int duty) {
+    const double error = remainder(car->yaw_deg - car->motion_heading, 360.0);
+    const int trim = (int)lround(fmin(HEADING_MAX_TRIM, fabs(error) * HEADING_GAIN));
+    const int headroom = duty > HEADING_MIN_DUTY ? duty - HEADING_MIN_DUTY : 0;
+    int *wheel = error * direction > 0 ? &car->right : &car->left;
+    *wheel -= direction * (trim < headroom ? trim : headroom);
 }
 
 void car_tick(Car *car, uint32_t now, bool button) {
@@ -132,13 +192,19 @@ void car_tick(Car *car, uint32_t now, bool button) {
     if (button || (car->command != 'S' && now - car->last_command > LEASE_MS)) {
         car->state = button ? BUTTON : LINK_LOST;
         car->command = 'S';
+        car->motion_pwm = 0;
+        car->sonar_bypass = false;
         return;
     }
     if (car->state == BUTTON || car->state == LINK_LOST || car->state == FEEDBACK_FAULT)
         return;
     char motion = car->command;
-    if (motion != 'S' && car->feedback) {
-        if (!car->imu_ready) car->fault = 1;
+    bool testing = motion == 'J';
+    const bool reverse = motion == 'B' || (motion == 'D' && car->target < 0);
+    if (motion != 'S' && (car->feedback || testing || reverse || car->sonar_bypass)) {
+        if (!car->feedback) car->fault = 4;
+        else if (!testing && !car->imu_ready) car->fault = 1;
+        else if (reverse && (!car->sonar_bypass || car->motion_pwm > REVERSE_MAX_PWM)) car->fault = 4;
         else if (car->wheels[0].silent_ms > 1000) car->fault = 2;
         else if (car->wheels[1].silent_ms > 1000) car->fault = 3;
         if (car->fault) {
@@ -146,22 +212,29 @@ void car_tick(Car *car, uint32_t now, bool button) {
             return;
         }
     }
-    if (motion == 'D' || motion == 'A') {
-        double progress = (motion == 'D' ? car->center_mm : car->yaw_deg) - car->task_origin;
-        if (car->target < 0)
+    if (testing) {
+        test_forward(car, now);
+        return;
+    }
+    if (motion == 'D' || motion == 'A' || motion == 'B') {
+        const bool turn = motion == 'A';
+        const int target = motion == 'B' ? REVERSE_LIMIT_MM : car->target;
+        double progress = (turn ? car->yaw_deg : car->center_mm) - car->task_origin;
+        if (turn && target < 0)
             progress = -progress;
-        if (car->task_ended || progress >= fabs((double)car->target)) {
+        if (car->task_ended || progress >= fabs((double)target)) {
             car->task_ended = true;
             car->state = DONE;
             return;
         }
-        uint32_t limit = motion == 'A' ? 15000u : 5000u + (uint32_t)car->target * 50u;
+        uint32_t limit = turn ? 15000u : 5000u + (uint32_t)fabs((double)target) * 50u;
+        if (car->sonar_bypass) limit = BYPASS_TASK_LIMIT_MS;
         if (!car->feedback || now - car->task_start > limit || progress < -12) {
             car->fault = progress < -12 ? 5 : 4;
             car->state = FEEDBACK_FAULT;
             return;
         }
-        motion = motion == 'D' ? 'F' : (car->target > 0 ? 'L' : 'R');
+        motion = turn ? (target > 0 ? 'L' : 'R') : reverse ? 'B' : 'F';
     }
     if (motion == 'G') {
         double gx = car->goal_x - car->x, gy = car->goal_y - car->y;
@@ -172,27 +245,37 @@ void car_tick(Car *car, uint32_t now, bool button) {
             motion = fabs(error) > 17 * PI / 180 ? (error > 0 ? 'L' : 'R') : 'F';
         }
     }
-    if (motion != 'F' && motion != 'L' && motion != 'R') {
+    if (motion != 'F' && motion != 'B' && motion != 'L' && motion != 'R') {
         car->state = IDLE;
         return;
     }
     const Ray *r = car->rays;
-    if (!fresh(car, FRONT, now, FRONT_MAX_AGE) || !fresh(car, LEFT, now, SIDE_MAX_AGE) ||
-        !fresh(car, RIGHT, now, SIDE_MAX_AGE)) {
-        car->state = NO_RANGE;
-        return;
+    const bool forward = motion == 'F';
+    if (!car->sonar_bypass) {
+        if (!fresh(car, &r[FRONT], FRONT, now, FRONT_MAX_AGE) ||
+            !fresh(car, &r[LEFT], LEFT, now, SIDE_MAX_AGE) ||
+            !fresh(car, &r[RIGHT], RIGHT, now, SIDE_MAX_AGE)) {
+            car->state = NO_RANGE;
+            return;
+        }
+        if (r[FRONT].mm < (forward ? 400 : 180) || r[LEFT].mm < 160 || r[RIGHT].mm < 160 ||
+            (!forward && r[motion == 'L' ? LEFT : RIGHT].mm < 300)) {
+            car->state = BLOCKED;
+            return;
+        }
     }
-    bool forward = motion == 'F';
-    if (r[FRONT].mm < (forward ? 400 : 180) || r[LEFT].mm < 160 || r[RIGHT].mm < 160 ||
-        (!forward && r[motion == 'L' ? LEFT : RIGHT].mm < 300)) {
-        car->state = BLOCKED;
-        return;
-    }
+    const int duty = car->motion_pwm ? car->motion_pwm : DUTY;
     car->state = DRIVING;
-    car->left = motion == 'L' ? -DUTY : DUTY;
-    car->right = motion == 'R' ? -DUTY : DUTY;
-    if (forward && r[LEFT].mm < 350 && r[LEFT].mm + 80 < r[RIGHT].mm)
-        car->right -= 10;
-    if (forward && r[RIGHT].mm < 350 && r[RIGHT].mm + 80 < r[LEFT].mm)
-        car->left -= 10;
+    car->left = motion == 'L' || reverse ? -duty : duty;
+    car->right = motion == 'R' || reverse ? -duty : duty;
+    if (forward && !car->sonar_bypass) {
+        const int reduction = duty > 10 ? 10 : duty - 1;
+        if (r[LEFT].mm < 350 && r[LEFT].mm + 80 < r[RIGHT].mm)
+            car->right -= reduction;
+        if (r[RIGHT].mm < 350 && r[RIGHT].mm + 80 < r[LEFT].mm)
+            car->left -= reduction;
+    }
+    if (car->feedback && (car->command == 'F' || car->command == 'D' || car->command == 'B') &&
+        abs(car->left) == duty && abs(car->right) == duty)
+        hold_heading(car, reverse ? -1 : 1, duty);
 }

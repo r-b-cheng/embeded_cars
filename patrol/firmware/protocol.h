@@ -7,6 +7,8 @@ typedef struct {
     unsigned seq;
     char action;
     int x, y;
+    int pwm;
+    bool sonar_bypass;
     bool extended, full;
 } Request;
 bool parse_request(const char *line, Request *request);

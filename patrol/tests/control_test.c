@@ -76,6 +76,198 @@ static void api(void) {
     assert(c.state == NO_RANGE && !c.left);
 }
 
+static void test_forward(void) {
+    Request r = {0};
+    assert(!parse_request("3 J", &r));
+    assert(!parse_request("3 V J", &r));
+    assert(!parse_request("3 W J", &r));
+    assert(parse_request("3 X J", &r) && r.extended && r.full && r.action == 'J');
+    Car c = {.command = 'S'};
+    car_feedback(&c, 0, 0, 0, 100);
+    apply_request(&c, &r, 100);
+    car_tick(&c, 110, false);
+    assert(c.state == DRIVING && c.left > 0 && c.left == c.right && !c.imu_ready);
+
+    ranges(&c, 200, 650, -1, -1);
+    ranges(&c, 210, -1, -1, -1);
+    car_feedback(&c, 1, 1, 0, 500);
+    apply_request(&c, &r, 500);
+    car_tick(&c, 510, false);
+    assert(c.state == DRIVING);
+    car_feedback(&c, 2, 2, 0, 960);
+    apply_request(&c, &r, 960);
+    car_tick(&c, 970, false);
+    assert(c.state == DRIVING && c.left == c.right);
+
+    ranges(&c, 980, 100, -1, -1);
+    car_tick(&c, 980, false);
+    assert(c.state == DRIVING);
+    ranges(&c, 990, 99, -1, -1);
+    car_tick(&c, 990, false);
+    assert(c.state == BLOCKED && !c.left && !c.right);
+    ranges(&c, 1000, -1, -1, -1);
+    apply_request(&c, &r, 1000);
+    car_tick(&c, 1010, false);
+    assert(c.state == BLOCKED && !c.left);
+
+    assert(car_command(&c, 'S', 1020));
+    car_tick(&c, 1020, false);
+    assert(c.state == IDLE && !c.left && !c.right);
+    ranges(&c, 1030, 650, -1, 99);
+    apply_request(&c, &r, 1030);
+    car_tick(&c, 1030, false);
+    assert(c.state == BLOCKED && !c.left);
+    car_command(&c, 'S', 1040);
+    ranges(&c, 1050, -1, -1, 650);
+    apply_request(&c, &r, 1050);
+    car_tick(&c, 1050, false);
+    assert(c.state == DRIVING);
+    car_tick(&c, 1710, false);
+    assert(c.state == LINK_LOST && !c.left && !c.right);
+
+    car_command(&c, 'S', 1720);
+    car_command(&c, 'F', 1730);
+    car_tick(&c, 1730, false);
+    assert(c.state == FEEDBACK_FAULT && c.fault == 1);
+}
+
+static void motion_profiles(void) {
+    const char *bad[] = {
+        "1 W F 55 0", "1 Y F 0 0", "1 Y F 101 0", "1 Y F 55 1",
+        "1 Y S 55 0", "1 Y G 200 300 55 1", "1 Y D 1 301 55 1",
+        "1 Y A 1 -91 55 1", "1 Y A 1 90 61 1", "1 Y J", "1 X Z"
+    };
+    Request r;
+    for (unsigned i = 0; i < sizeof bad / sizeof *bad; ++i)
+        assert(!parse_request(bad[i], &r));
+
+    Car car = {.feedback=true, .imu_ready=true, .command='S'};
+    ranges(&car, 100, 900, 900, 900);
+    assert(parse_request("1 Y F 55 0", &r) && r.full);
+    apply_request(&car, &r, 100);
+    car_tick(&car, 110, false);
+    assert(car.state == DRIVING && car.left == 55 && car.right == 55);
+    assert(parse_request("2 Y Z", &r));
+    car.x = 50;
+    apply_request(&car, &r, 115);
+    assert(car.x == 50);
+    ranges(&car, 120, 300, 900, 900);
+    car_tick(&car, 120, false);
+    assert(car.state == BLOCKED && !car.left && !car.right);
+
+    assert(parse_request("3 Y D 7 100 55 1", &r) && r.sonar_bypass);
+    apply_request(&car, &r, 130);
+    car_tick(&car, 130, false);
+    assert(car.state == DRIVING && car.left == 55 && car.right == 55);
+    car.imu_ready = false;
+    car_tick(&car, 140, false);
+    assert(car.state == FEEDBACK_FAULT && car.fault == 1 && !car.left && !car.right);
+
+    assert(parse_request("4 Y S", &r) && !r.pwm && !r.sonar_bypass);
+    apply_request(&car, &r, 150);
+    car.imu_ready = true;
+    assert(parse_request("5 Y A 9 -45 50 1", &r));
+    const double origin = car.yaw_deg;
+    apply_request(&car, &r, 150);
+    car_tick(&car, 160, false);
+    assert(car.state == DRIVING && car.left == 50 && car.right == -50);
+    car.yaw_deg = origin - 45;
+    apply_request(&car, &r, 170);
+    car_tick(&car, 170, false);
+    assert(car.state == DONE && !car.left && !car.right);
+    car_command(&car, 'S', 180);
+    assert(parse_request("6 Y Z", &r));
+    apply_request(&car, &r, 180);
+    assert(car.x == 0 && car.y == 0 && car.yaw_deg == 0 && !car.rays[FRONT].measured);
+
+    assert(parse_request("7 Y A 10 90 55 1", &r));
+    for (unsigned i = 0; i <= 10; ++i) {
+        uint32_t now = 1000 + 500 * i;
+        apply_request(&car, &r, now);
+        car_feedback(&car, i, i, 0, now);
+        car_tick(&car, now, false);
+        assert(car.state == DRIVING);
+    }
+    apply_request(&car, &r, 6001);
+    car_tick(&car, 6001, false);
+    assert(car.state == FEEDBACK_FAULT && car.fault == 4 && !car.left && !car.right);
+
+    car_command(&car, 'S', 6100);
+    assert(parse_request("8 Y G 600 0 35 0", &r));
+    apply_request(&car, &r, 6100);
+    ranges(&car, 6100, 900, 900, 900);
+    car_tick(&car, 6110, false);
+    assert(car.state == DRIVING && car.left == 35 && car.right == 35);
+    car_tick(&car, 6760, false);
+    assert(car.state == LINK_LOST && !car.left && !car.right && !car.sonar_bypass);
+}
+
+static void heading_and_reverse(void) {
+    Request r;
+    const char *bad[] = {"1 Y B 55 1", "1 W D 1 -100", "1 U D 1 -100",
+        "1 U D 1 -9 55 1", "1 U D 1 -301 55 1", "1 U D 1 -100 55 0",
+        "1 U B", "1 U B 61 1", "1 U B 55 0"};
+    for (unsigned i = 0; i < sizeof bad / sizeof *bad; ++i)
+        assert(!parse_request(bad[i], &r));
+    assert(parse_request("1 U S", &r) && r.full);
+
+    Car c = {.command='S', .imu_ready=true};
+    car_feedback(&c, 0, 0, 179, 100);
+    assert(parse_request("2 U D 1 300 55 1", &r));
+    apply_request(&c, &r, 100);
+    car_tick(&c, 100, false);
+    assert(c.left == 55 && c.right == 55);
+    car_feedback(&c, 1, 1, 8, 110);
+    apply_request(&c, &r, 110);
+    car_tick(&c, 110, false);
+    assert(car_degrees(&c) == -173 && c.left == 55 && c.right == 45);
+    car_feedback(&c, 2, 2, -30, 120);
+    car_tick(&c, 120, false);
+    assert(c.left == 43 && c.right == 55);
+
+    assert(parse_request("3 U D 2 -100 55 1", &r));
+    apply_request(&c, &r, 130);
+    car_tick(&c, 130, false);
+    assert(c.command == 'S' && !c.left && !c.right);
+    c.x = c.y = c.angle = c.yaw_deg = 0;
+    apply_request(&c, &r, 140);
+    car_tick(&c, 140, false);
+    assert(c.left == -55 && c.right == -55);
+    for (unsigned i = 1; i <= 10; ++i) {
+        const uint32_t now = 140 + 10 * i;
+        car_feedback(&c, 2 + i, 2 + i, i == 1 ? 8 : 0, now);
+        apply_request(&c, &r, now);
+        car_tick(&c, now, false);
+        if (i == 1)
+            assert(c.left == -45 && c.right == -55);
+    }
+    assert(c.state == DONE && !c.left && !c.right && c.x < -100 && c.center_mm > 100);
+    assert(parse_request("4 U D 2 900 100 0", &r));
+    apply_request(&c, &r, 245);
+    assert(c.target == -100 && c.last_command == 240 && c.motion_pwm == 55);
+
+    assert(parse_request("5 U B 55 1", &r));
+    apply_request(&c, &r, 250);
+    car_tick(&c, 250, false);
+    assert(c.left == -55 && c.right == -55);
+    car_feedback(&c, 42, 42, 0, 300);
+    apply_request(&c, &r, 300);
+    car_tick(&c, 300, false);
+    assert(c.state == DONE && !c.left && !c.right);
+
+    car_command(&c, 'S', 310);
+    apply_request(&c, &r, 320);
+    car_tick(&c, 320, false);
+    assert(c.state == DRIVING && c.left == -55 && c.right == -55);
+    car_tick(&c, 971, false);
+    assert(c.state == LINK_LOST && !c.left && !c.right);
+    car_command(&c, 'S', 980);
+    apply_request(&c, &r, 990);
+    c.imu_ready = false;
+    car_tick(&c, 990, false);
+    assert(c.state == FEEDBACK_FAULT && c.fault == 1 && !c.left && !c.right);
+}
+
 static void at_server(void) {
     Car c = {.command = 'S'};
     radio_init(&c, NULL);
@@ -215,6 +407,9 @@ static void dual_wheels(void) {
 int main(void) {
     safety();
     api();
+    test_forward();
+    motion_profiles();
+    heading_and_reverse();
     at_server();
     persistence();
     measured_motion();

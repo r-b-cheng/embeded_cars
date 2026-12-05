@@ -17,6 +17,7 @@ typedef struct {
     int speed_mm_s, rpm10, sign;
 } WheelReading;
 enum { TRACE_CAPACITY = 128 };
+enum { REVERSE_LIMIT_MM = 300, REVERSE_MAX_PWM = 60 };
 enum { TR_COMMAND = 1, TR_CONTROL, TR_IMU, TR_RADIO_RESET, TR_INVALID, TR_UART, TR_LINK };
 typedef struct { uint32_t ms; int kind, a, b; } Trace;
 typedef struct {
@@ -34,10 +35,15 @@ typedef struct {
     uint32_t last_command, last_tick;
     char command;
     int state, left, right, goal_x, goal_y;
+    Ray last_valid_rays[SECTORS];
+    int motion_pwm;
+    bool sonar_bypass;
+    double motion_heading;
 } Car;
 void car_trace(Car *car, uint32_t now, int kind, int a, int b);
 void car_feedback(Car *car, uint32_t left_edges, uint32_t right_edges, double delta_yaw_deg, uint32_t now);
-void car_task(Car *car, char action, int id, int target, uint32_t now);
+bool car_task(Car *car, char action, int id, int target, uint32_t now);
+void car_zero_pose(Car *car);
 bool car_command(Car *car, char command, uint32_t now);
 void car_tick(Car *car, uint32_t now, bool button);
 void car_measure(Car *car, int sector, int mm, uint32_t now);

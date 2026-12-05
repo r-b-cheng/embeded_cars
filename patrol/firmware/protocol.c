@@ -18,38 +18,76 @@ static bool integer(const char **at, long low, long high, int *out) {
     return true;
 }
 
+static bool motion_options(const char *line, Request *r, bool profiles) {
+    const bool reverse = r->action == 'B' || (r->action == 'D' && r->y < 0);
+    if (!*line)
+        return !reverse;
+    int bypass;
+    if (!profiles || *line++ != ' ' || !integer(&line, 1, 100, &r->pwm) ||
+        *line++ != ' ' || !integer(&line, 0, 1, &bypass) || *line)
+        return false;
+    r->sonar_bypass = bypass != 0;
+    if (reverse)
+        return r->sonar_bypass && r->pwm <= REVERSE_MAX_PWM;
+    if (!r->sonar_bypass)
+        return true;
+    return r->pwm <= 60 && ((r->action == 'D' && r->y <= 300) ||
+                            (r->action == 'A' && abs(r->y) <= 90));
+}
+
 bool parse_request(const char *line, Request *r) {
     int seq;
     if (!integer(&line, 0, 65535, &seq) || *line++ != ' ')
         return false;
-    r->seq = (unsigned)seq;
-    r->full = strncmp(line, "W ", 2) == 0;
+    *r = (Request){.seq = (unsigned)seq};
+    const bool reverse_supported = strncmp(line, "U ", 2) == 0;
+    const bool profiles = reverse_supported || strncmp(line, "Y ", 2) == 0;
+    const bool test_protocol = strncmp(line, "X ", 2) == 0;
+    r->full = profiles || test_protocol || strncmp(line, "W ", 2) == 0;
     r->extended = r->full || strncmp(line, "V ", 2) == 0;
     if (r->extended) line += 2;
     r->action = *line++;
     if (r->extended && (r->action == 'D' || r->action == 'A')) {
         bool distance = r->action == 'D';
+        const int low = distance ? (reverse_supported ? -REVERSE_LIMIT_MM : 10) : -360;
         return *line++ == ' ' && integer(&line, 1, 65535, &r->x) &&
-            *line++ == ' ' && integer(&line, distance ? 10 : -360, distance ? 10000 : 360, &r->y) &&
-            r->y != 0 && *line == 0;
+            *line++ == ' ' && integer(&line, low, distance ? 10000 : 360, &r->y) &&
+            abs(r->y) >= (distance ? 10 : 1) && motion_options(line, r, profiles);
     }
     if (r->action == 'G') {
         return *line++ == ' ' && integer(&line, -1000000, 1000000, &r->x) && *line++ == ' ' &&
-               integer(&line, -1000000, 1000000, &r->y) && *line == 0;
+            integer(&line, -1000000, 1000000, &r->y) && motion_options(line, r, profiles);
     }
-    return r->action && strchr("SFLR", r->action) && *line == 0;
+    if ((r->action && strchr("FLR", r->action)) || (reverse_supported && r->action == 'B'))
+        return motion_options(line, r, profiles);
+    return (r->action == 'S' || (test_protocol && r->action == 'J') ||
+            (profiles && r->action == 'Z')) && *line == 0;
 }
 
 void apply_request(Car *car, const Request *r, uint32_t now) {
-    if (r->action == 'D' || r->action == 'A') {
-        car_task(car, r->action, r->x, r->y, now);
+    if (r->action == 'Z') {
+        car_zero_pose(car);
         return;
     }
-    if (r->action == 'G') {
-        car->goal_x = r->x;
-        car->goal_y = r->y;
+    const bool reverse = r->action == 'B' || (r->action == 'D' && r->y < 0);
+    const bool new_action = car->command != r->action || (r->action == 'D' && car->task_id != r->x);
+    if (reverse && new_action && (car->left || car->right)) {
+        car_command(car, 'S', now);
+        return;
     }
-    car_command(car, r->action, now);
+    if (r->action == 'D' || r->action == 'A') {
+        if (!car_task(car, r->action, r->x, r->y, now))
+            return;
+    } else {
+        if (!car_command(car, r->action, now))
+            return;
+        if (r->action == 'G') {
+            car->goal_x = r->x;
+            car->goal_y = r->y;
+        }
+    }
+    car->motion_pwm = r->pwm;
+    car->sonar_bypass = r->sonar_bypass;
 }
 
 int telemetry(char reply[REPLY_SIZE], const Car *v, const Request *request, Event e, bool log_failed, uint32_t *trace_cursor) {

@@ -81,7 +81,7 @@ static void scan(uint32_t now) {
     static uint32_t changed;
     static bool waiting;
     /* Keep sampling ahead without shaking the IMU during stationary calibration. */
-    bool hold_at_center = !car.imu_ready && car.imu_stamp &&
+    bool hold_at_center = car.command != 'J' && !car.imu_ready && car.imu_stamp &&
         now - car.imu_stamp <= 1500;
     if (hold_at_center && index != 0) {
         waiting = false;
