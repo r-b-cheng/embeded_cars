@@ -2,7 +2,10 @@
 import ctypes as ct
 import math
 import subprocess
+import sys
+from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 root = Path(__file__).resolve().parents[1]
 sim = ct.CDLL(str(root / "build/sim_car.so"))
@@ -43,3 +46,35 @@ for mission in ("route", "explore", "detour"):
     finally:
         app.stdin.close()
         assert app.wait(timeout=5)==0
+
+sys.path.insert(0, str(root / "tools"))
+import motion_route
+
+
+class RouteSimLink:
+    sequence = now = 0
+    injected = False
+    stop = motion_route.Link.stop
+
+    def request(self, action):
+        self.sequence += 1
+        self.now += 100
+        for tick in range(self.now - 90, self.now + 1, 10):
+            sim.sim_tick(tick)
+        request = f"{self.sequence} I {action}".encode()
+        frame = motion_route.Frame.parse(sim.sim_line(request, self.now), self.sequence)
+        if not self.injected and action.startswith("D ") and frame.center >= 550 and frame.state == 1:
+            self.injected = True
+            return replace(frame, state=7, fault=1, imu_ready=False)
+        return frame
+
+
+sim.sim_reset()
+link = RouteSimLink()
+with patch.object(motion_route.time, "sleep"):
+    route = motion_route.Route(link, 55, True)
+    route.run([("D", 900), ("A", 90), ("D", 300)])
+    stopped = link.stop()
+assert link.injected and route.recoveries == 1 and stopped.parked()
+assert 1195 <= stopped.center <= 1225 and 85 <= stopped.heading <= 100
+assert sim.sim_contacts() == 0
