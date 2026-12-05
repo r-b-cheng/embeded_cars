@@ -40,6 +40,15 @@ static uint32_t deferred_at;
 static bool discard, handshaken;
 static uint32_t payload_at;
 
+static void record_link_fault(uint32_t now, enum RadioFault reason, unsigned detail) {
+    if (!handshaken)
+        return;
+    ++vehicle->link_fault_id;
+    vehicle->link_fault_ms = now;
+    vehicle->link_fault_reason = reason;
+    vehicle->link_fault_detail = (unsigned)phase | ((unsigned)step << 8) | (detail << 16);
+}
+
 static void release(void) {
     if (handshaken) ++vehicle->disconnects;
     cursor = trace_cursor = 0;
@@ -51,9 +60,10 @@ static void release(void) {
     discard = false;
 }
 
-void radio_reset(uint32_t now) {
+static void radio_reset(uint32_t now, enum RadioFault reason, unsigned detail) {
+    record_link_fault(now, reason, detail);
     radio_flush_tx();
-    car_trace(vehicle, now, TR_RADIO_RESET, phase, step);
+    car_trace(vehicle, now, TR_RADIO_RESET, phase, (reason << 8) | step);
     ++vehicle->radio_resets;
     release();
     used = remaining = 0;
@@ -61,11 +71,21 @@ void radio_reset(uint32_t now) {
     started = now;
 }
 
+void radio_uart_fault(uint32_t now, unsigned flags) {
+    if (phase == RETRY) {
+        /* The vehicle is already stopped. Preserve the first fault and retry deadline. */
+        used = remaining = 0;
+        return;
+    }
+    car_trace(vehicle, now, TR_UART, (int)flags, 0);
+    radio_reset(now, RADIO_UART, flags);
+}
+
 void radio_init(Car *car, Journal *log) {
     vehicle = car;
     journal = log;
     handshaken = false;
-    radio_reset(0);
+    radio_reset(0, RADIO_BOOT, 0);
 }
 
 static void configure(uint32_t now) {
@@ -83,10 +103,10 @@ void radio_tick(uint32_t now) {
         phase = DIAL;
         radio_write(command);
     } else if (phase == DIAL && now - started > 12000)
-        radio_reset(now);
+        radio_reset(now, RADIO_AT_TIMEOUT, 0);
 #endif
     if (remaining && now - payload_at > 500)
-        radio_reset(now);
+        radio_reset(now, RADIO_BAD_INPUT, 1);
     if (phase == RETRY && now - started >= 1000) {
 #ifdef PATROL_PERSONAL
         gateway[0] = 0;
@@ -95,7 +115,7 @@ void radio_tick(uint32_t now) {
         configure(now);
     } else if ((phase == SETUP || phase == PROMPT || phase == SENDING) &&
                now - started > (phase == SETUP ? 30000u : 1000u)) {
-        radio_reset(now);
+        radio_reset(now, RADIO_AT_TIMEOUT, 0);
     }
 }
 
@@ -137,7 +157,7 @@ static void command_byte(char c, uint32_t now) {
     /* A phone can receive the frame before ESP emits its SEND OK.
        Keep one conforming stop-and-wait request across that boundary. */
     if (phase == SENDING && valid && handshaken) {
-        if (has_deferred) { radio_reset(now); return; }
+        if (has_deferred) { radio_reset(now, RADIO_DEFERRED_REQUEST, 1); return; }
         if (r.action == 'S') apply_request(vehicle, &r, now);
         deferred = r;
         deferred_at = now;
@@ -166,7 +186,7 @@ static void event(uint32_t now) {
         return;
     }
     if (!strcmp(line, "WIFI DISCONNECT") && (phase != SETUP || step > 4)) {
-        radio_reset(now);
+        radio_reset(now, RADIO_WIFI_DISCONNECTED, 0);
         return;
     }
     /* A refused dial can report CLOSED before its final ERROR. */
@@ -180,6 +200,7 @@ static void event(uint32_t now) {
     }
 #endif
     if (!strcmp(line, "ready")) {
+        record_link_fault(now, RADIO_ESP_READY, 0);
         release();
         step = 1;
         configure(now);
@@ -195,20 +216,24 @@ static void event(uint32_t now) {
         phase = LISTEN;
     } else if (strlen(line) == 8 && !strcmp(line + 1, ",CLOSED") && line[0] - '0' == owner) {
         car_trace(vehicle, now, TR_LINK, owner, 0);
-        if (phase == LISTEN)
+        if (phase == LISTEN) {
+            if (vehicle->command != 'S')
+                record_link_fault(now, RADIO_PEER_CLOSED, 0);
             release();
-        else
-            radio_reset(now);
+        } else
+            radio_reset(now, RADIO_PEER_CLOSED, 0);
     } else if (phase == SENDING && !strcmp(line, "SEND OK")) {
         phase = LISTEN;
         if (has_deferred) {
             has_deferred = false;
-            if (now - deferred_at >= 650) { radio_reset(now); return; }
+            if (now - deferred_at >= 650) { radio_reset(now, RADIO_DEFERRED_REQUEST, 2); return; }
             apply_request(vehicle, &deferred, deferred_at);
             respond(&deferred, now);
         }
-    } else if (!strcmp(line, "ERROR") || !strcmp(line, "FAIL") || !strcmp(line, "SEND FAIL")) {
-        radio_reset(now);
+    } else if (!strcmp(line, "SEND FAIL")) {
+        radio_reset(now, RADIO_SEND_FAILED, 0);
+    } else if (!strcmp(line, "ERROR") || !strcmp(line, "FAIL")) {
+        radio_reset(now, RADIO_AT_ERROR, 0);
     }
 }
 
@@ -239,7 +264,7 @@ void radio_byte(char c, uint32_t now) {
         unsigned long length = strtoul(line + 7, &end, 10);
         if (line[5] < '0' || line[5] > '4' || line[6] != ',' || *end || length == 0 ||
             length > 65535) {
-            radio_reset(now);
+            radio_reset(now, RADIO_BAD_INPUT, 2);
             return;
         }
         remaining = length;
@@ -249,7 +274,7 @@ void radio_byte(char c, uint32_t now) {
         return;
     }
     if (used == sizeof line - 1) {
-        radio_reset(now);
+        radio_reset(now, RADIO_BAD_INPUT, 3);
         return;
     }
     line[used++] = c;

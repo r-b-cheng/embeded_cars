@@ -455,6 +455,18 @@ static void encoder_diagnostics(void) {
     unsigned separators = 0;
     for (int i = 0; i < len; ++i) separators += line[i] == ' ';
     assert(separators == 73);
+
+    assert(!parse_request("2 H N", &request));
+    assert(parse_request("2 I N", &request) && request.diagnostics);
+    car.link_fault_id = 2;
+    car.link_fault_ms = 170;
+    car.link_fault_reason = RADIO_UART;
+    car.link_fault_detail = (9u << 16) | 2u;
+    apply_request(&car, &request, 190);
+    assert(car.command == 'F' && car.last_command == 120);
+    const int link_len = telemetry(line, &car, &request, (Event){0}, false, &cursor);
+    const char link_tail[] = " 2 170 2 589826\n";
+    assert(link_len > (int)strlen(link_tail) && strcmp(line + link_len - strlen(link_tail), link_tail) == 0);
 }
 
 static void at_server(void) {
@@ -487,6 +499,7 @@ static void at_server(void) {
     assert(c.command == 'S');
     bytes("+IPD,4,6:3 V F\nWIFI DISCONNECT\r\n", 7540);
     assert(c.command == 'S' && c.disconnects == 1);
+    assert(c.link_fault_id == 1 && c.link_fault_reason == RADIO_WIFI_DISCONNECTED && c.link_fault_ms == 7540);
     return;
 #endif
     for (int i = 0; i < 7; i++)
@@ -511,6 +524,24 @@ static void at_server(void) {
     assert(c.command == 'L');
     bytes("0,CLOSED\r\n", 1701);
     assert(c.command == 'S');
+    assert(c.link_fault_id == 1 && c.link_fault_reason == RADIO_PEER_CLOSED && c.link_fault_ms == 1701);
+    const uint32_t resets = c.radio_resets;
+    radio_uart_fault(1750, 8);
+    radio_uart_fault(2000, 4);
+    assert(c.radio_resets == resets && c.link_fault_id == 1);
+    radio_tick(2701);
+    assert(strstr(out, "AT+RST"));
+    bytes("ready\r\n", 2800);
+    for (int i = 0; i < 7; i++)
+        bytes("OK\r\n", 2810);
+    bytes("0,CONNECT\r\n+IPD,0,4:5 S\n", 2820);
+    bytes("OK\r\n> SEND OK\r\n+IPD,0,4:6 F\n", 2830);
+    assert(c.command == 'F');
+    radio_uart_fault(2840, 9);
+    assert(c.command == 'S' && c.link_fault_id == 2 && c.link_fault_reason == RADIO_UART && c.link_fault_ms == 2840);
+    assert(c.link_fault_detail >> 16 == 9);
+    radio_uart_fault(2850, 4);
+    assert(c.radio_resets == resets + 1 && c.link_fault_ms == 2840 && c.link_fault_detail >> 16 == 9);
 }
 static Event slots[LOG_SLOTS];
 bool log_erase_page(unsigned slot) {

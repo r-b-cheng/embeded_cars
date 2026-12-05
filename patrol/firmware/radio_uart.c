@@ -2,6 +2,7 @@
 #include "radio.h"
 #include "protocol.h"
 #include "inc/hw_memmap.h"
+#include "driverlib/interrupt.h"
 #include "driverlib/uart.h"
 #include <string.h>
 
@@ -9,18 +10,20 @@
 #define RX_CAPACITY 512u
 static volatile uint8_t rx[RX_CAPACITY];
 static volatile unsigned rx_head, rx_tail;
-static volatile bool rx_lost;
+enum { UART_RX_QUEUE_FULL = 0x100, UART_TX_QUEUE_FULL = 0x200 };
+static volatile unsigned rx_faults;
 
 static void radio_rx(void) {
     UARTIntClear(UART1_BASE, UARTIntStatus(UART1_BASE, true));
-    if (UARTRxErrorGet(UART1_BASE)) {
+    const unsigned hardware_error = UARTRxErrorGet(UART1_BASE);
+    if (hardware_error) {
         UARTRxErrorClear(UART1_BASE);
-        rx_lost = true;
+        rx_faults |= hardware_error;
     }
     while (UARTCharsAvail(UART1_BASE)) {
         uint8_t byte = (uint8_t)UARTCharGetNonBlocking(UART1_BASE);
         unsigned next = (rx_head + 1) % RX_CAPACITY;
-        if (next == rx_tail) rx_lost = true;
+        if (next == rx_tail) rx_faults |= UART_RX_QUEUE_FULL;
         else {
             rx[rx_head] = byte;
             rx_head = next;
@@ -31,12 +34,13 @@ static void radio_rx(void) {
    the hardware FIFO accepts so telemetry never spins waiting for the UART. */
 static uint8_t tx[2 * REPLY_SIZE];
 static unsigned tx_head, tx_tail;
+static bool tx_overflow;
 void radio_flush_tx(void) { tx_tail = tx_head; }
 
 void radio_write(const char *s) {
     size_t len = strlen(s);
     if (len > (tx_tail + sizeof tx - tx_head - 1) % sizeof tx) {
-        rx_lost = true;
+        tx_overflow = true;
         return;
     }
     while (*s) {
@@ -67,12 +71,16 @@ void radio_uart_init(uint32_t clock_hz) {
 }
 
 void radio_uart_service(Car *car, uint32_t now) {
-    if (rx_lost) {
-        rx_lost = false;
-        ++car->uart_errors;
-        car_trace(car, now, TR_UART, 0, 0);
+    if (rx_faults || tx_overflow) {
+        const bool was_disabled = IntMasterDisable();
+        const unsigned faults = rx_faults | (tx_overflow ? UART_TX_QUEUE_FULL : 0);
+        rx_faults = 0;
+        tx_overflow = false;
         rx_tail = rx_head;
-        radio_reset(now);
+        if (!was_disabled)
+            IntMasterEnable();
+        ++car->uart_errors;
+        radio_uart_fault(now, faults);
     }
     for (int n = 0; n < 64 && rx_tail != rx_head; ++n) {
         char byte = (char)rx[rx_tail];

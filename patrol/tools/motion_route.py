@@ -35,17 +35,20 @@ class Frame:
     fault: int
     encoder_rises: tuple = ()
     encoder_same_level_irqs: tuple = ()
+    link_incident: tuple = ()
 
     @classmethod
-    def parse(cls, line, sequence, encoder_diagnostics=False):
+    def parse(cls, line, sequence, encoder_diagnostics=False, link_diagnostics=False):
         fields = line.decode('ascii').split()
-        if len(fields) != (74 if encoder_diagnostics else 70) or fields[:2] != ['T', str(sequence)]:
+        expected_fields = 74 if encoder_diagnostics or link_diagnostics else 70
+        if len(fields) != expected_fields or fields[:2] != ['T', str(sequence)]:
             raise ValueError('unexpected I protocol response')
         get = lambda index: int(fields[index])
         rises = (get(70), get(71)) if encoder_diagnostics else ()
         same_level = (get(72), get(73)) if encoder_diagnostics else ()
+        incident = tuple(int(field) for field in fields[70:74]) if link_diagnostics else ()
         return cls(get(2), get(3), get(4), get(5), get(21), get(26), get(25) == 1, get(48), get(43),
-                   (get(22), get(37)), (get(44), get(45)), fields[46], get(47), get(53), rises, same_level)
+                   (get(22), get(37)), (get(44), get(45)), fields[46], get(47), get(53), rises, same_level, incident)
 
     def fresh(self):
         return self.imu_ready and ((self.now - self.imu_stamp) & 0xffffffff) <= 100
@@ -63,10 +66,23 @@ class Link:
         self.receiver, self.send = receiver, send
         self.sequence, self.pending = 0, b''
         self.expired = deque(maxlen=8)
+        self.link_diagnostics = False
+        self.last_link_reply = None
+
+    def report_link_error(self, reason, action, sent_ms):
+        if self.link_diagnostics:
+            emit(event='link_error', reason=reason, sequence=self.sequence, action=action,
+                 sent_ms=sent_ms, host_ms=time.time_ns() // 1000000,
+                 buffered_bytes=len(self.pending), last_reply=self.last_link_reply)
 
     def request(self, action):
         self.sequence = (self.sequence + 1) & 65535
-        self.send(f'{self.sequence} I {action}\n'.encode('ascii'))
+        sent_ms = time.time_ns() // 1000000 if self.link_diagnostics else None
+        try:
+            self.send(f'{self.sequence} I {action}\n'.encode('ascii'))
+        except OSError:
+            self.report_link_error('send_failed', action, sent_ms)
+            raise
         deadline = time.monotonic() + 0.55
         while True:
             left = deadline - time.monotonic()
@@ -80,7 +96,14 @@ class Link:
                 if len(head) == 3 and head[0] == b'T' and head[1] in self.expired:
                     self.expired.remove(head[1])
                     continue
-                frame = Frame.parse(line, self.sequence, encoder_diagnostics=action == 'E')
+                frame = Frame.parse(line, self.sequence, encoder_diagnostics=action == 'E',
+                                    link_diagnostics=action == 'N')
+                if self.link_diagnostics:
+                    fields = line.split()
+                    self.last_link_reply = dict(host_ms=time.time_ns() // 1000000, board_ms=frame.now,
+                        state=frame.state, fault=frame.fault, imu_ready=frame.fresh(),
+                        uart_errors=int(fields[54]), radio_resets=int(fields[55]), imu_diag=int(fields[67]),
+                        trace=[int(value) for value in fields[58:64]])
                 self.expired.clear()
                 return frame
             if len(self.pending) >= 896:
@@ -89,9 +112,11 @@ class Link:
                 break
             chunk = os.read(self.receiver, 1024)
             if not chunk:
+                self.report_link_error('stream_closed', action, sent_ms)
                 raise ConnectionError('car closed the route connection')
             self.pending += chunk
         self.expired.append(str(self.sequence).encode('ascii'))
+        self.report_link_error('reply_timeout', action, sent_ms)
         raise TimeoutError('route telemetry timed out')
 
     def stop(self):
@@ -333,6 +358,14 @@ def emit(**message):
     print(json.dumps(message, ensure_ascii=False), flush=True)
 
 
+def report_link_incident(link):
+    frame = link.request('N')
+    incident_id, board_ms, reason, detail = frame.link_incident
+    emit(event='link_incident', host_ms=time.time_ns() // 1000000, current_board_ms=frame.now,
+         incident_id=incident_id, incident_board_ms=board_ms, reason=reason, phase=detail & 255,
+         setup_step=(detail >> 8) & 255, detail=detail >> 16)
+
+
 def leg(text):
     try:
         action, value = text.upper().split(':')
@@ -347,20 +380,30 @@ def leg(text):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('host')
-    parser.add_argument('legs', nargs='+', type=leg)
+    parser.add_argument('legs', nargs='*', type=leg)
     parser.add_argument('--port', type=int, default=7070)
     parser.add_argument('--adb', action='store_true', help='connect through the USB-connected Android hotspot')
     parser.add_argument('--pwm', type=int, default=55)
     parser.add_argument('--bypass-sonar', action='store_true', help='supervised route only, with the entire track clear')
     parser.add_argument('--track-path', action='store_true', help='correct lateral error relative to the original route coordinates')
     parser.add_argument('--encoder-diagnostics', action='store_true', help='log raw and qualified encoder counts at the route endpoints')
+    parser.add_argument('--link-diagnostics', action='store_true', help='log link faults, or read the last link incident without a route')
     args = parser.parse_args()
+    if not args.legs and not args.link_diagnostics:
+        parser.error('provide route legs or --link-diagnostics')
     if not 1 <= args.pwm <= (60 if args.bypass_sonar else 100):
         parser.error('PWM is out of range for this route')
     try:
         with connect(args.host, args.port, args.adb) as link:
+            link.link_diagnostics = args.link_diagnostics
+            if not args.legs:
+                link.stop()
+                report_link_incident(link)
+                return 0
             try:
                 route = Route(link, args.pwm, args.bypass_sonar)
+                if args.link_diagnostics:
+                    report_link_incident(link)
                 if args.encoder_diagnostics:
                     start = link.request('E')
                     if not start.parked() or not start.continuous_after(route.frame) or start.pulses != route.frame.pulses:

@@ -65,13 +65,13 @@ bool parse_request(const char *line, Request *r) {
     }
     if ((r->action && strchr("FLR", r->action)) || (reverse_supported && r->action == 'B'))
         return motion_options(line, r, profiles);
-    return (r->action == 'S' || (r->diagnostics && (r->action == 'Q' || r->action == 'E')) ||
+    return (r->action == 'S' || (r->diagnostics && r->action && strchr("QEN", r->action)) ||
             (test_protocol && r->action == 'J') ||
             (profiles && r->action == 'Z')) && *line == 0;
 }
 
 void apply_request(Car *car, const Request *r, uint32_t now) {
-    if (r->action == 'Q' || r->action == 'E')
+    if (r->action == 'Q' || r->action == 'E' || r->action == 'N')
         return;
     if (r->action == 'C') {
         car_configure_scan(car, r->x, r->y != 0);
@@ -156,6 +156,10 @@ int telemetry(char reply[REPLY_SIZE], const Car *v, const Request *request, Even
             (unsigned long)v->encoder_rises[WHEEL_LEFT], (unsigned long)v->encoder_rises[WHEEL_RIGHT],
             (unsigned long)v->encoder_same_level_irqs[WHEEL_LEFT],
             (unsigned long)v->encoder_same_level_irqs[WHEEL_RIGHT]);
+    if (request->diagnostics && request->action == 'N')
+        n += snprintf(reply + n, REPLY_SIZE - (size_t)n, " %lu %lu %lu %lu",
+            (unsigned long)v->link_fault_id, (unsigned long)v->link_fault_ms,
+            (unsigned long)v->link_fault_reason, (unsigned long)v->link_fault_detail);
     reply[n++] = '\n';
     reply[n] = 0;
     return n;

@@ -63,13 +63,15 @@ sent = []
 receiver, sender = os.pipe()
 try:
     link = motion_route.Link(receiver, sent.append)
-    with patch.object(motion_route.select, "select", return_value=([], [], [])):
+    link.link_diagnostics = True
+    with patch.object(motion_route.select, "select", return_value=([], [], [])), patch.object(motion_route, "emit") as events:
         try:
             link.request("S")
         except TimeoutError:
             pass
         else:
             raise AssertionError("expected an initial telemetry timeout")
+    assert events.call_args.kwargs["reason"] == "reply_timeout" and events.call_args.kwargs["sequence"] == 1
     replies = parked_reply(1) + parked_reply(2)
     assert len(replies) > 896
     os.write(sender, replies)
@@ -82,8 +84,10 @@ finally:
 sim.sim_reset()
 ordinary = motion_route.Frame.parse(sim.sim_line(b"1 I S", 10), 1)
 encoder = motion_route.Frame.parse(sim.sim_line(b"2 I E", 20), 2, encoder_diagnostics=True)
+incident = motion_route.Frame.parse(sim.sim_line(b"3 I N", 30), 3, link_diagnostics=True)
 assert ordinary.parked() and not ordinary.encoder_rises
 assert encoder.parked() and encoder.encoder_rises == (0, 0) and encoder.encoder_same_level_irqs == (0, 0)
+assert incident.parked() and incident.link_incident == (0, 0, 0, 0)
 
 
 class RouteSimLink:
