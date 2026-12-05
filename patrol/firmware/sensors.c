@@ -6,6 +6,7 @@
 #include "driverlib/i2c.h"
 #include "driverlib/pin_map.h"
 #include "driverlib/sysctl.h"
+#include "driverlib/timer.h"
 #include "clib_port.h"
 #include <math.h>
 #include <stdlib.h>
@@ -23,51 +24,68 @@ enum {
     IMU_CALIBRATION_SAMPLES = 100, IMU_GYRO_LSB_PER_DEG_S = 131,
     IMU_IDLE_MAX_RESIDUAL = IMU_GYRO_LSB_PER_DEG_S
 };
-enum { ENCODER_MIN_LEVEL_US = 1000, ENCODER_MIN_PERIOD_US = 3000 };
+enum { ENCODER_SAMPLE_US = 200, ENCODER_MAX_SAMPLE_GAP_US = 350,
+       ENCODER_MIN_LEVEL_US = 1000, ENCODER_MIN_PERIOD_US = 3000 };
 typedef struct {
-    uint32_t level_since, last_counted_start;
-    bool high, stable_high, stable_known, have_counted;
+    uint32_t candidate_since, high_started, last_counted_start;
+    bool candidate_high, stable_high, stable_known, pending_high, have_counted;
 } EncoderInput;
 
 static volatile uint32_t edges[WHEELS];
 static volatile uint32_t rises[WHEELS], same_level_irqs[WHEELS];
 static EncoderInput encoder[WHEELS];
+static uint32_t encoder_irq_levels, encoder_sampled_at;
 static const uint8_t pins[WHEELS] = {GPIO_PIN_5, GPIO_PIN_4};
 
 static void encoder_edge(void) {
     const uint32_t pending = GPIOIntStatus(GPIO_PORTA_BASE, true) & (GPIO_PIN_4 | GPIO_PIN_5);
     GPIOIntClear(GPIO_PORTA_BASE, pending);
     const uint32_t levels = GPIOPinRead(GPIO_PORTA_BASE, GPIO_PIN_4 | GPIO_PIN_5);
+    const uint32_t changed = (levels ^ encoder_irq_levels) & pending;
+    for (unsigned i = 0; i < WHEELS; ++i) {
+        if (!(pending & pins[i]))
+            continue;
+        if (!(changed & pins[i]))
+            ++same_level_irqs[i];
+        else if (levels & pins[i])
+            ++rises[i];
+    }
+    encoder_irq_levels ^= changed;
+}
+
+static void encoder_sample(void) {
+    TimerIntClear(TIMER3_BASE, TIMER_TIMA_TIMEOUT);
+    const uint32_t levels = GPIOPinRead(GPIO_PORTA_BASE, GPIO_PIN_4 | GPIO_PIN_5);
     const uint32_t now = clib_micros();
+    const bool sampling_gap = now - encoder_sampled_at > ENCODER_MAX_SAMPLE_GAP_US;
+    encoder_sampled_at = now;
     for (unsigned i = 0; i < WHEELS; ++i) {
         EncoderInput *input = &encoder[i];
         const bool high = (levels & pins[i]) != 0;
-        if (!(pending & pins[i]))
-            continue;
-        if (high == input->high) {
-            ++same_level_irqs[i];
-            /* A pending edge may hide transitions that broke this level. */
-            input->level_since = now;
+        if (sampling_gap || high != input->candidate_high) {
+            input->candidate_high = high;
+            input->candidate_since = now;
             continue;
         }
-        if (high)
-            ++rises[i];
+        if (now - input->candidate_since < ENCODER_MIN_LEVEL_US ||
+            (input->stable_known && high == input->stable_high))
+            continue;
 
-        /* Commit the preceding level only after it lasted long enough.
-           A short dip does not re-arm a high phase that already counted. */
-        if (now - input->level_since >= ENCODER_MIN_LEVEL_US &&
-            (!input->stable_known || input->high != input->stable_high)) {
-            if (input->high && input->stable_known && (!input->have_counted ||
-                input->level_since - input->last_counted_start >= ENCODER_MIN_PERIOD_US)) {
+        /* A short dip cannot close a qualified high. Count once when low is confirmed. */
+        if (high) {
+            input->high_started = input->candidate_since;
+            input->pending_high = input->stable_known;
+        } else {
+            if (input->pending_high && (!input->have_counted ||
+                input->high_started - input->last_counted_start >= ENCODER_MIN_PERIOD_US)) {
                 ++edges[i];
-                input->last_counted_start = input->level_since;
+                input->last_counted_start = input->high_started;
                 input->have_counted = true;
             }
-            input->stable_high = input->high;
-            input->stable_known = true;
+            input->pending_high = false;
         }
-        input->high = high;
-        input->level_since = now;
+        input->stable_high = high;
+        input->stable_known = true;
     }
 }
 
@@ -84,11 +102,20 @@ void sensors_init(void) {
     GPIOIntTypeSet(GPIO_PORTA_BASE, (GPIO_PIN_4 | GPIO_PIN_5), GPIO_BOTH_EDGES);
     GPIOIntRegister(GPIO_PORTA_BASE, encoder_edge);
     GPIOIntClear(GPIO_PORTA_BASE, (GPIO_PIN_4 | GPIO_PIN_5));
-    const uint32_t levels = GPIOPinRead(GPIO_PORTA_BASE, GPIO_PIN_4 | GPIO_PIN_5);
+    encoder_irq_levels = GPIOPinRead(GPIO_PORTA_BASE, GPIO_PIN_4 | GPIO_PIN_5);
     const uint32_t now = clib_micros();
     for (unsigned i = 0; i < WHEELS; ++i)
-        encoder[i] = (EncoderInput){.level_since = now, .high = (levels & pins[i]) != 0};
+        encoder[i] = (EncoderInput){.candidate_since = now, .candidate_high = (encoder_irq_levels & pins[i]) != 0};
     GPIOIntEnable(GPIO_PORTA_BASE, (GPIO_PIN_4 | GPIO_PIN_5));
+    SysCtlPeripheralEnable(SYSCTL_PERIPH_TIMER3);
+    while (!SysCtlPeripheralReady(SYSCTL_PERIPH_TIMER3)) {}
+    TimerConfigure(TIMER3_BASE, TIMER_CFG_PERIODIC);
+    TimerLoadSet(TIMER3_BASE, TIMER_A, SysCtlClockGet() / 1000000 * ENCODER_SAMPLE_US - 1);
+    TimerIntClear(TIMER3_BASE, TIMER_TIMA_TIMEOUT);
+    TimerIntRegister(TIMER3_BASE, TIMER_A, encoder_sample);
+    TimerIntEnable(TIMER3_BASE, TIMER_TIMA_TIMEOUT);
+    encoder_sampled_at = clib_micros();
+    TimerEnable(TIMER3_BASE, TIMER_A);
     SysCtlPeripheralEnable(SYSCTL_PERIPH_I2C1);
     while (!SysCtlPeripheralReady(SYSCTL_PERIPH_I2C1)) {}
     imu_bus_pins();
