@@ -27,7 +27,14 @@ static void safety(void) {
     assert(c.state == DRIVING && c.left > c.right && c.right > 0);
     ranges(&c, 30, 300, 900, 800);
     car_tick(&c, 30, false);
-    assert(c.state == BLOCKED && !c.right);
+    assert(c.state == DRIVING && c.left > 0 && c.right > 0);
+    ranges(&c, 31, 51, 900, 800);
+    car_tick(&c, 31, false);
+    assert(c.state == DRIVING && c.left > 0 && c.right > 0);
+    ranges(&c, 32, 50, 900, 800);
+    car_tick(&c, 32, false);
+    assert(c.state == BLOCKED && !c.left && !c.right);
+    ranges(&c, 40, 300, 900, 800);
     car_command(&c, 'L', 40);
     car_tick(&c, 40, false);
     assert(c.left < 0 && c.right > 0);
@@ -151,7 +158,7 @@ static void motion_profiles(void) {
     car.x = 50;
     apply_request(&car, &r, 115);
     assert(car.x == 50);
-    ranges(&car, 120, 300, 900, 900);
+    ranges(&car, 120, 50, 900, 900);
     car_tick(&car, 120, false);
     assert(car.state == BLOCKED && !car.left && !car.right);
 

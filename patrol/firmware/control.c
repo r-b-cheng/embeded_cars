@@ -11,6 +11,7 @@
 #define LEASE_MS 650u
 #define FRONT_MAX_AGE 450u
 #define SIDE_MAX_AGE 850u
+#define FRONT_STOP_MM 50
 #define TEST_ECHO_MAX_AGE 750u
 #define TEST_STOP_MM 100
 #define BYPASS_TASK_LIMIT_MS 5000u
@@ -321,7 +322,8 @@ void car_tick(Car *car, uint32_t now, bool button) {
             car->state = NO_RANGE;
             return;
         }
-        if (r[FRONT].mm < (forward ? 400 : 180) || r[LEFT].mm < 160 || r[RIGHT].mm < 160 ||
+        const bool front_blocked = forward ? r[FRONT].mm <= FRONT_STOP_MM : r[FRONT].mm < 180;
+        if (front_blocked || r[LEFT].mm < 160 || r[RIGHT].mm < 160 ||
             (!forward && r[motion == 'L' ? LEFT : RIGHT].mm < 300)) {
             car->state = BLOCKED;
             return;

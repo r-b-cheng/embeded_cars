@@ -64,7 +64,9 @@ public final class NavigationTest {
         p.goals.add(goal);
         p.start(Pilot.Mode.ROUTE, g, 1);
         assert p.step(g, f, 10) == 'F';
-        f.rays[0].mm = 300;
+        f.rays[0].mm = 51;
+        assert p.step(g, f, 100) == 'F';
+        f.rays[0].mm = 50;
         assert p.step(g, f, 200) == 'S';
         assert p.step(g, f, 300) != 'F'; // previous approach excluded
         f.rays[1].mm = -1;

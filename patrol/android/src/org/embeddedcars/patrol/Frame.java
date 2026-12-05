@@ -1,6 +1,8 @@
 package org.embeddedcars.patrol;
 
 final class Frame {
+    static final int FRONT_STOP_MM = 50;
+
     static final class Ray {
         long stamp;
         int mm, x, y, angle;

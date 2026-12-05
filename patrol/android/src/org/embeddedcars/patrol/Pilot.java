@@ -99,7 +99,7 @@ final class Pilot {
         double desired = Math.toDegrees(Math.atan2(Grid.yOf(next) - g.y, Grid.xOf(next) - g.x));
         double error = Grid.wrap(desired - g.heading);
         char cmd = Math.abs(error) > 17 ? (error > 0 ? 'L' : 'R') : 'F';
-        if (cmd == 'F' && f.rays[0].mm < 400) {
+        if (cmd == 'F' && f.rays[0].mm <= Frame.FRONT_STOP_MM) {
             // Exclude just this approach while searching for a way around it.
             // Do not turn the same echo into new permanent map evidence.
             g.temporaryBlock = next;

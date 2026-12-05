@@ -90,8 +90,9 @@ final class SmartPilot {
             for (int i=0; i<3; i++) {
                 Frame.Ray r = app.last.rays[i];
                 long age = (app.last.boardMs - r.stamp) & 0xffffffffL;
-                int min = i == 0 ? (drive ? 400 : 180) : (turn && (value>0 ? i==1 : i==2) ? 300 : 160);
-                if (age > (i == 0 ? 450 : 850) || r.mm < min || r.mm > 4000)
+                int min = i == 0 ? 180 : (turn && (value > 0 ? i == 1 : i == 2) ? 300 : 160);
+                boolean tooClose = i == 0 && drive ? r.mm <= Frame.FRONT_STOP_MM : r.mm < min;
+                if (age > (i == 0 ? 450 : 850) || tooClose || r.mm > 4000)
                     throw new IllegalArgumentException("回波过期或净空不足");
             }
         }
