@@ -76,3 +76,9 @@ log-test:
 	mkdir -p build/log-test
 	javac -Xlint:all,-options -Werror --release 8 -d build/log-test android/src/org/embeddedcars/mapnav/LogSink.java tests/LogTest.java
 	java -ea -cp build/log-test org.embeddedcars.mapnav.LogTest
+
+.PHONY: output-guard-test
+build/output_guard_test: tests/output_guard_test.c firmware/main.c core/nav.c | build
+	$(CC) $(BASEFLAGS) $(INC) -I$(TIVAWARE) -DPART_TM4C123GH6PM tests/output_guard_test.c core/nav.c -Wl,--gc-sections -lm -o $@
+output-guard-test: build/output_guard_test
+	./build/output_guard_test
