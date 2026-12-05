@@ -40,6 +40,14 @@ public final class HostTest {
    try{new Wire(String.join(" ",frame),0);throw new AssertionError("integer narrowing accepted");}catch(IllegalArgumentException expected){}
    frame[k]=old;
   }
-  System.out.println("host map/planner/cone/temporary-obstacle/protocol tests passed");
+  // IMU loss at DONE must cancel, then use a NEW scan task ID after S.
+  frame[11]="1";Navigator nav=new Navigator(m,600,600,0,3400,3400);
+  assert nav.step(new Wire(String.join(" ",frame),0)).equals("Q 1");
+  frame[2]="6";frame[5]="1";frame[4]="100";frame[11]="0";
+  assert nav.step(new Wire(String.join(" ",frame),0)).equals("S");
+  frame[2]="0";frame[4]="200";frame[11]="1";frame[12]="200";
+  assert nav.step(new Wire(String.join(" ",frame),0)).equals("Q 2");
+  assert nav.recoveries==1;
+  System.out.println("host map/planner/cone/temporary-obstacle/protocol/recovery tests passed");
  }
 }
