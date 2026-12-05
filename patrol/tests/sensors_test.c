@@ -11,6 +11,7 @@
 #include "sensors.h"
 
 enum { INT_STATUS = 0x3a, FRAME = 0x3b, WHO_AM_I = 0x75 };
+enum { SCL_PIN = GPIO_PIN_6, SDA_PIN = GPIO_PIN_7, BUS_PINS = SCL_PIN | SDA_PIN };
 static uint8_t registers[128] = {[WHO_AM_I] = 0x70, [0x3f] = 0x40};
 static uint8_t reg, tx, rx;
 static bool reading, busy, bus_busy, hang_next;
@@ -103,16 +104,57 @@ void I2CMasterInitExpClk(uint32_t base, uint32_t clock, bool fast) {
     master_initialized = true;
 }
 
+void I2CMasterDisable(uint32_t base) {
+    assert(base == I2C1_BASE);
+    master_initialized = false;
+}
+
 static void (*encoder_isr)(void);
 static uint32_t pending_encoder_edges, encoder_levels;
+static uint8_t bus_outputs;
+static bool bus_open_drain;
+static unsigned clocks, stop_conditions, release_sda_at, hold_scl_at;
 
-void GPIOPinTypeGPIOInput(uint32_t port, uint8_t pins) { (void)port; (void)pins; }
+void GPIOPinTypeGPIOInput(uint32_t port, uint8_t pins) {
+    assert(port == GPIO_PORTA_BASE);
+    if (pins == BUS_PINS) {
+        bus_outputs = 0;
+        bus_open_drain = false;
+    }
+}
 void GPIOPinConfigure(uint32_t pin) { (void)pin; }
 void GPIOPinTypeI2CSCL(uint32_t port, uint8_t pins) { (void)port; (void)pins; }
 void GPIOPinTypeI2C(uint32_t port, uint8_t pins) { (void)port; (void)pins; }
 
 void GPIOPadConfigSet(uint32_t port, uint8_t pins, uint32_t strength, uint32_t type) {
-    (void)port; (void)pins; (void)strength; (void)type;
+    assert(port == GPIO_PORTA_BASE && strength == GPIO_STRENGTH_2MA);
+    if (pins == BUS_PINS) {
+        assert(!master_initialized && type == GPIO_PIN_TYPE_OD);
+        bus_open_drain = true;
+    }
+}
+
+void GPIOPinWrite(uint32_t port, uint8_t pins, uint8_t value) {
+    assert(port == GPIO_PORTA_BASE && pins == BUS_PINS && bus_open_drain && bus_outputs == pins && !value);
+}
+
+void GPIODirModeSet(uint32_t port, uint8_t pins, uint32_t mode) {
+    assert(port == GPIO_PORTA_BASE && bus_open_drain && (pins & BUS_PINS) == pins);
+    if (mode == GPIO_DIR_MODE_OUT) {
+        bus_outputs |= pins;
+        return;
+    }
+    assert(mode == GPIO_DIR_MODE_IN);
+    if ((pins & bus_outputs & SCL_PIN) && (line_state & I2C_MBMON_SCL)) {
+        if (++clocks == release_sda_at)
+            line_state |= I2C_MBMON_SDA;
+        if (clocks == hold_scl_at)
+            line_state &= ~I2C_MBMON_SCL;
+    }
+    if ((pins & bus_outputs & SDA_PIN) && !(bus_outputs & SCL_PIN) &&
+        line_state == (I2C_MBMON_SCL | I2C_MBMON_SDA))
+        ++stop_conditions;
+    bus_outputs &= ~pins;
 }
 
 void GPIOIntTypeSet(uint32_t port, uint8_t pins, uint32_t type) {
@@ -140,7 +182,9 @@ void GPIOIntClear(uint32_t port, uint32_t pins) {
 
 int32_t GPIOPinRead(uint32_t port, uint8_t pins) {
     assert(port == GPIO_PORTA_BASE);
-    return (int32_t)(encoder_levels & pins);
+    const uint32_t bus_levels = ((line_state & I2C_MBMON_SCL) ? SCL_PIN : 0) |
+        ((line_state & I2C_MBMON_SDA) ? SDA_PIN : 0);
+    return (encoder_levels | (bus_levels & ~bus_outputs)) & pins;
 }
 
 static void encoder_transition(uint32_t levels, uint32_t at_us) {
@@ -272,7 +316,7 @@ int main(void) {
     bus_busy = true;
     stop_releases_bus = false;
     line_state = I2C_MBMON_SCL;
-    for (uint32_t now = 1440; now < 1600; now += 10)
+    for (uint32_t now = 1440; now <= 1530; now += 10)
         sample(&car, now, true);
     assert(resets == 0 && !car.imu_ready && car.imu_stamp == 1420);
 
@@ -346,5 +390,40 @@ int main(void) {
     for (uint32_t now = 8560; now <= 10550; now += 10)
         sample(&car, now, true);
     assert(car.yaw_deg - after_rebias > 2.5);
-    puts("IMU reconfiguration, parked bias refresh, stale-feedback stop, and encoder filtering passed");
+
+    /* Recover a held SDA even when the I2C controller says idle. Wait for motor stop first. */
+    const unsigned resets_before_clear = resets;
+    line_state = I2C_MBMON_SCL;
+    release_sda_at = 3;
+    car.left = car.right = 30;
+    for (uint32_t now = 10560; now <= 10660; now += 10)
+        sample(&car, now, true);
+    assert(!car.imu_ready && clocks == 0 && resets == resets_before_clear);
+    car.left = car.right = 0;
+    sample(&car, 10670, true);
+    assert(!car.imu_ready && car.imu_stamp == 10550 && resets == resets_before_clear + 1);
+    assert(clocks == 4 && stop_conditions == 1 && !bus_outputs && !bus_open_drain);
+    assert((car.imu_diag & 0xff) == IMU_ISSUE_BUS_CLEARED);
+    sample(&car, 10680, true);
+    assert(car.imu_ready && car.imu_stamp == 10680);
+
+    line_state = I2C_MBMON_SCL;
+    for (uint32_t now = 10690; now < 11170; now += 10)
+        sample(&car, now, true);
+    assert(!car.imu_ready && clocks == 4 && resets == resets_before_clear + 1);
+    sample(&car, 11170, true);
+    assert(clocks == 13 && stop_conditions == 1 && !car.imu_ready && !bus_outputs);
+    assert(resets == resets_before_clear + 2 && (car.imu_diag & 0xff) == IMU_ISSUE_BUS_CLEAR_FAILED);
+    for (uint32_t now = 11180; now < 11670; now += 10)
+        sample(&car, now, true);
+    assert(clocks == 13 && (car.imu_diag & 0xff) == IMU_ISSUE_BUS_CLEAR_FAILED);
+
+    /* If SCL is held low during recovery, exit the bounded wait and release both pins. */
+    hold_scl_at = 14;
+    started = micros;
+    sample(&car, 11670, true);
+    assert(clocks == 14 && stop_conditions == 1 && !bus_outputs && micros - started < 150);
+    assert(resets == resets_before_clear + 3 && !car.imu_ready &&
+        (car.imu_diag & 0xff) == IMU_ISSUE_BUS_CLEAR_FAILED);
+    puts("IMU bus clear, reconfiguration, parked bias refresh, stale-feedback stop, and encoder filtering passed");
 }

@@ -16,6 +16,7 @@ enum {
     MPU_DATA_START = 0x3b, MPU_DATA_READY = 1,
     I2C_STEP_TIMEOUT_US = 1800, I2C_TRANSACTION_TIMEOUT_US = 4000,
     I2C_STOP_TIMEOUT_US = 250, I2C_STUCK_BUS_MS = 100,
+    I2C_CLEAR_PULSES = 9, I2C_CLEAR_HALF_PERIOD_US = 5, I2C_CLEAR_SCL_TIMEOUT_US = 100,
     IMU_POLL_MS = 10, IMU_SETTLE_MS = 100, IMU_MAX_AGE_MS = 100,
     IMU_RECONFIGURE_AGE_MS = 300, IMU_RETRY_MS = 500,
     IMU_RATE_FILTER_MS = 25,
@@ -69,6 +70,13 @@ static void encoder_edge(void) {
     }
 }
 
+static void imu_bus_pins(void) {
+    GPIOPinConfigure(GPIO_PA6_I2C1SCL);
+    GPIOPinConfigure(GPIO_PA7_I2C1SDA);
+    GPIOPinTypeI2CSCL(GPIO_PORTA_BASE, GPIO_PIN_6);
+    GPIOPinTypeI2C(GPIO_PORTA_BASE, GPIO_PIN_7);
+}
+
 void sensors_init(void) {
     GPIOPinTypeGPIOInput(GPIO_PORTA_BASE, (GPIO_PIN_4 | GPIO_PIN_5));
     GPIOPadConfigSet(GPIO_PORTA_BASE, (GPIO_PIN_4 | GPIO_PIN_5), GPIO_STRENGTH_2MA, GPIO_PIN_TYPE_STD_WPU);
@@ -82,10 +90,7 @@ void sensors_init(void) {
     GPIOIntEnable(GPIO_PORTA_BASE, (GPIO_PIN_4 | GPIO_PIN_5));
     SysCtlPeripheralEnable(SYSCTL_PERIPH_I2C1);
     while (!SysCtlPeripheralReady(SYSCTL_PERIPH_I2C1)) {}
-    GPIOPinConfigure(GPIO_PA6_I2C1SCL);
-    GPIOPinConfigure(GPIO_PA7_I2C1SDA);
-    GPIOPinTypeI2CSCL(GPIO_PORTA_BASE, GPIO_PIN_6);
-    GPIOPinTypeI2C(GPIO_PORTA_BASE, GPIO_PIN_7);
+    imu_bus_pins();
     SysCtlPeripheralReset(SYSCTL_PERIPH_I2C1);
     while (!SysCtlPeripheralReady(SYSCTL_PERIPH_I2C1)) {}
     I2CMasterInitExpClk(I2C1_BASE, SysCtlClockGet(), false);
@@ -108,9 +113,57 @@ static void imu_issue(Car *car, unsigned reason, uint32_t lines) {
     car->imu_diag = reason | ((I2CMasterErr(I2C1_BASE) & 0xff) << 8) | ((lines & 3) << 16);
 }
 
+static void imu_bus_delay(void) {
+    const uint32_t start = clib_micros();
+    while (clib_micros() - start < I2C_CLEAR_HALF_PERIOD_US) {}
+}
+
+static bool imu_release_scl(void) {
+    GPIODirModeSet(GPIO_PORTA_BASE, GPIO_PIN_6, GPIO_DIR_MODE_IN);
+    const uint32_t start = clib_micros();
+    while (!GPIOPinRead(GPIO_PORTA_BASE, GPIO_PIN_6))
+        if (clib_micros() - start >= I2C_CLEAR_SCL_TIMEOUT_US)
+            return false;
+    imu_bus_delay();
+    return true;
+}
+
+static bool imu_clear_bus(void) {
+    const uint8_t bus = GPIO_PIN_6 | GPIO_PIN_7;
+    I2CMasterDisable(I2C1_BASE);
+    GPIOPinTypeGPIOInput(GPIO_PORTA_BASE, bus);
+    GPIOPadConfigSet(GPIO_PORTA_BASE, bus, GPIO_STRENGTH_2MA, GPIO_PIN_TYPE_OD);
+    GPIODirModeSet(GPIO_PORTA_BASE, bus, GPIO_DIR_MODE_OUT);
+    GPIOPinWrite(GPIO_PORTA_BASE, bus, 0);
+    GPIODirModeSet(GPIO_PORTA_BASE, GPIO_PIN_7, GPIO_DIR_MODE_IN);
+
+    bool cleared = false;
+    for (unsigned pulse = 0; pulse < I2C_CLEAR_PULSES; ++pulse) {
+        GPIODirModeSet(GPIO_PORTA_BASE, GPIO_PIN_6, GPIO_DIR_MODE_OUT);
+        imu_bus_delay();
+        if (!imu_release_scl())
+            break;
+        if (GPIOPinRead(GPIO_PORTA_BASE, GPIO_PIN_7)) {
+            /* A STOP releases SDA while SCL is high. Both pins stay open-drain. */
+            GPIODirModeSet(GPIO_PORTA_BASE, GPIO_PIN_6, GPIO_DIR_MODE_OUT);
+            GPIODirModeSet(GPIO_PORTA_BASE, GPIO_PIN_7, GPIO_DIR_MODE_OUT);
+            imu_bus_delay();
+            if (imu_release_scl()) {
+                GPIODirModeSet(GPIO_PORTA_BASE, GPIO_PIN_7, GPIO_DIR_MODE_IN);
+                imu_bus_delay();
+                cleared = GPIOPinRead(GPIO_PORTA_BASE, bus) == bus;
+            }
+            break;
+        }
+    }
+    GPIOPinTypeGPIOInput(GPIO_PORTA_BASE, bus);
+    imu_bus_pins();
+    return cleared;
+}
+
 static bool imu_bus_ready(Car *car, uint32_t now) {
-    static bool awaiting_reset, tracking_stall;
-    static uint32_t stalled_since;
+    static bool awaiting_reset, tracking_stall, tracking_sda, tried_clear;
+    static uint32_t stalled_since, sda_low_since, last_clear;
     if (awaiting_reset) {
         if (!SysCtlPeripheralReady(SYSCTL_PERIPH_I2C1))
             return false;
@@ -122,23 +175,43 @@ static bool imu_bus_ready(Car *car, uint32_t now) {
     const bool idle = finish_pending_transfer();
     const uint32_t lines = I2CMasterLineStateGet(I2C1_BASE) & both_high;
     const bool released = lines == both_high;
-    const bool master_busy = I2CMasterBusy(I2C1_BASE);
-    if (!idle || !released)
-        imu_issue(car, released ? IMU_ISSUE_BUS_BUSY : IMU_ISSUE_LINES_LOW, lines);
-
-    if (idle || (!released && !master_busy)) {
+    bool reset = false;
+    if (lines == I2C_MBMON_SCL) {
         tracking_stall = false;
-    } else if (!tracking_stall) {
-        tracking_stall = true;
-        stalled_since = now;
-    } else if (now - stalled_since >= I2C_STUCK_BUS_MS) {
-        // A stuck controller can retain BUSY or BUSBSY after a timed-out transfer.
+        if (!tracking_sda) {
+            tracking_sda = true;
+            sda_low_since = now;
+            imu_issue(car, IMU_ISSUE_LINES_LOW, lines);
+        }
+        if (!car->imu_ready && !car->left && !car->right && now - sda_low_since >= I2C_STUCK_BUS_MS &&
+            (!tried_clear || now - last_clear >= IMU_RETRY_MS)) {
+            const bool cleared = imu_clear_bus();
+            imu_issue(car, cleared ? IMU_ISSUE_BUS_CLEARED : IMU_ISSUE_BUS_CLEAR_FAILED,
+                      I2CMasterLineStateGet(I2C1_BASE));
+            tried_clear = true;
+            last_clear = now;
+            reset = true;
+        }
+    } else {
+        tracking_sda = false;
+        if (!idle || !released)
+            imu_issue(car, released ? IMU_ISSUE_BUS_BUSY : IMU_ISSUE_LINES_LOW, lines);
+        if (idle || (!released && !I2CMasterBusy(I2C1_BASE))) {
+            tracking_stall = false;
+        } else if (!tracking_stall) {
+            tracking_stall = true;
+            stalled_since = now;
+        } else if (now - stalled_since >= I2C_STUCK_BUS_MS) {
+            reset = true;
+        }
+    }
+    if (reset) {
         SysCtlPeripheralReset(SYSCTL_PERIPH_I2C1);
         ++car->imu_bus_resets;
         awaiting_reset = true;
         tracking_stall = false;
     }
-    return idle && released;
+    return !reset && idle && released;
 }
 
 static bool transfer(uint32_t command, uint32_t transaction_start) {

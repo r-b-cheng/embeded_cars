@@ -3,7 +3,8 @@ package org.embeddedcars.patrol;
 import org.json.*;
 
 final class Telemetry {
-    private static final String[] IMU_ISSUES = {"暂无异常", "无新数据帧", "I²C 传输失败", "I²C 控制器忙", "SCL 或 SDA 为低"};
+    private static final String[] IMU_ISSUES = {"暂无异常", "无新数据帧", "I²C 传输失败",
+        "I²C 控制器忙", "SCL 或 SDA 为低", "I²C 总线已释放", "I²C 总线清除失败"};
 
     static JSONObject imuDiagnostic(int packed) throws JSONException {
         int reason = packed & 255;
