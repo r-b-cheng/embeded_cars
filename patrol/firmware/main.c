@@ -163,6 +163,8 @@ int main(void) {
     uint32_t disconnects = 0, last_block = 0;
     int last_state = IDLE;
     int left = 0, right = 0;
+    bool imu_outage = false, imu_outage_logged = false;
+    uint32_t imu_outage_at = 0, imu_outage_diag = 0, last_imu_log = 0;
     for (;;) {
         uint32_t now = clib_millis();
         scan(now);
@@ -170,7 +172,7 @@ int main(void) {
         if (now - car.last_tick >= 10) {
             bool was_ready = car.imu_ready;
             sensors_sample(&car, now);
-            if (was_ready != car.imu_ready) car_trace(&car, now, TR_IMU, car.imu_ready, 0);
+            if (was_ready != car.imu_ready) car_trace(&car, now, TR_IMU, car.imu_ready, (int)car.imu_diag);
             car_tick(&car, now, !GPIOPinRead(GPIO_PORTF_BASE, GPIO_PIN_4));
             if (left != car.left || right != car.right) {
                 Wheel_Set(car.left, car.right);
@@ -190,6 +192,22 @@ int main(void) {
                 if (car.disconnects != disconnects) {
                     journal_append(&journal, now, EV_DISCONNECT);
                     disconnects = car.disconnects;
+                }
+                if (!imu_outage && !car.imu_ready &&
+                    (was_ready || (now >= 2000 && now - car.imu_stamp > 100))) {
+                    imu_outage = true;
+                    imu_outage_at = now;
+                    imu_outage_diag = car.imu_diag;
+                } else if (imu_outage && car.imu_ready) {
+                    if (imu_outage_logged)
+                        journal_append(&journal, now, EV_IMU_RECOVERED | (car.imu_diag << 8));
+                    imu_outage = false;
+                    imu_outage_logged = false;
+                }
+                if (imu_outage && !imu_outage_logged && (!last_imu_log || now - last_imu_log >= 30000)) {
+                    journal_append(&journal, imu_outage_at, EV_IMU_LOST | (imu_outage_diag << 8));
+                    imu_outage_logged = true;
+                    last_imu_log = now;
                 }
                 if (car.state != last_state) {
                     if (car.state == LINK_LOST) journal_append(&journal, now, EV_LEASE);

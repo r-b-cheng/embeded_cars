@@ -311,6 +311,18 @@ static void peripherals(void) {
     assert(parse_request("5 H C 0 1", &r));
     apply_request(&c, &r, 180);
     assert(c.scan_epoch == 4 && c.servo_mode == SERVO_AUTO && !c.sonar_disabled);
+
+    assert(!parse_request("6 H Q", &r));
+    assert(parse_request("6 I Q", &r) && r.diagnostics && r.peripherals);
+    c.imu_diag = 196609;
+    c.imu_reconfigs = 2;
+    c.imu_bus_resets = 3;
+    car_command(&c, 'F', 190);
+    apply_request(&c, &r, 200);
+    assert(c.command == 'F' && c.last_command == 190);
+    const int diagnostic_len = telemetry(line, &c, &r, (Event){0}, false, &cursor);
+    const char *tail = " 196609 2 3\n";
+    assert(diagnostic_len > (int)strlen(tail) && strcmp(line + diagnostic_len - strlen(tail), tail) == 0);
 }
 
 static void at_server(void) {
@@ -386,6 +398,14 @@ static void persistence(void) {
     journal_append(&j, 456, EV_BUTTON);
     assert(journal_after(&j, 160).code == EV_BUTTON);
     assert(!journal_after(&j, 161).id);
+    const unsigned imu_lost = EV_IMU_LOST | (196609u << 8);
+    journal_append(&j, 500, imu_lost);
+    journal_append(&j, 501, EV_BUTTON);
+    assert(journal_latest_imu(&j).code == imu_lost);
+    const unsigned imu_recovered = EV_IMU_RECOVERED | (196609u << 8);
+    journal_append(&j, 520, imu_recovered);
+    journal_open(&j, slots);
+    assert(journal_latest_imu(&j).code == imu_recovered && journal_latest_imu(&j).ms == 520);
 }
 static void measured_motion(void) {
     Car c = {.command = 'S', .imu_ready = true};

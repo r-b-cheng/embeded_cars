@@ -44,7 +44,7 @@ public final class MainActivity extends Activity {
     int motionPwm = 40;
     char manual = 'S', desired = 'S';
     String address;
-    Frame last;
+    Frame last, latestImuEvent;
     AtomicFile file;
     long saved, noRangeSince;
     int dp(int n) {
@@ -172,7 +172,7 @@ public final class MainActivity extends Activity {
         return reverseMotion() || "Y ".equals(wirePrefix);
     }
     boolean reverseMotion() {
-        return "H ".equals(wirePrefix) || "U ".equals(wirePrefix);
+        return "I ".equals(wirePrefix) || "H ".equals(wirePrefix) || "U ".equals(wirePrefix);
     }
 
     void peripheralDialog() {
@@ -502,7 +502,7 @@ public final class MainActivity extends Activity {
     void exchange(int generation, InputStream in, OutputStream out, boolean first, boolean reuse) {
         if (generation != session || !online)
             return;
-        final String prefix = first ? "H " : wirePrefix;
+        final String prefix = first ? "I " : wirePrefix;
         final Frame before = last;
         final String action = first ? "S" : nextCommand();
         final int id = seq = (seq + 1) & 65535;
@@ -518,6 +518,7 @@ public final class MainActivity extends Activity {
                     } catch (SocketTimeoutException e) {
                         if (!first) throw e;
                         switch (command) {
+                            case "I S": command = "H S"; break;
                             case "H S": command = "U S"; break;
                             case "U S": command = "Y S"; break;
                             case "Y S": command = "X S"; break;
@@ -537,9 +538,12 @@ public final class MainActivity extends Activity {
                     if (first) {
                         wirePrefix = accepted.substring(0, accepted.length() - 1);
                         resetMap(reuse);
+                        latestImuEvent = null;
                         pilot.status = "已连接";
                     }
                     last = f;
+                    int event = f.eventCode & 255;
+                    if (f.eventId != 0 && (event == 8 || event == 9)) latestImuEvent = f;
                     sent = accepted;
                     received = SystemClock.elapsedRealtime();
                     if (action.equals(pendingPeripheral))
@@ -643,7 +647,11 @@ public final class MainActivity extends Activity {
         ranges.setText(text);
         if (details != null) {
             if (last == null || !last.full) details.setText("连接双轮固件后显示全部字段");
-            else try { details.setText(Telemetry.snapshot(last,grid,sent).toString(2)); }
+            else try {
+                org.json.JSONObject snapshot = Telemetry.snapshot(last,grid,sent);
+                if (latestImuEvent != null) snapshot.put("latest_received_imu_event",Telemetry.imuEvent(latestImuEvent));
+                details.setText(snapshot.toString(2));
+            }
                 catch (org.json.JSONException e) { details.setText("遥测字段无效"); }
         }
         map.invalidate();

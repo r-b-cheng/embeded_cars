@@ -8,9 +8,9 @@ final class Frame {
     final Ray[] rays = new Ray[3];
     int state, x, y, angle;
 
-    boolean full, peripherals, sonarEnabled;
-    int servoMode;
-    long scanEpoch;
+    boolean full, peripherals, sonarEnabled, diagnostics;
+    int servoMode, imuDiag;
+    long scanEpoch, imuReconfigs, imuBusResets;
     long boardMs, imuMs, rightPulses, rightTravel, centerTravel, uartErrors, resets, badRequests, maxTick;
     long eventId, eventMs, traceId, traceMs, skipped;
     int rightSpeed, leftRpm10, rightRpm10, centerSpeed, pwmL, pwmR, target, servo, fault;
@@ -26,14 +26,16 @@ final class Frame {
 
     static Frame parse(String line, int seq) {
         String[] t = line.split(" ", -1);
-        if ((t.length != 21 && t.length != 37 && t.length != 64 && t.length != 67) || !t[0].equals("T") || Integer.parseInt(t[1]) != seq)
+        if ((t.length != 21 && t.length != 37 && t.length != 64 && t.length != 67 && t.length != 70) ||
+                !t[0].equals("T") || Integer.parseInt(t[1]) != seq)
             throw new IllegalArgumentException("响应序号或格式错误");
         Frame f = new Frame();
         f.state = Integer.parseInt(t[2]);
         f.x = Integer.parseInt(t[3]);
         f.y = Integer.parseInt(t[4]);
         f.angle = Integer.parseInt(t[5]);
-        f.peripherals = t.length == 67;
+        f.diagnostics = t.length == 70;
+        f.peripherals = t.length >= 67;
         f.full = t.length >= 64;
         f.extended = t.length >= 37;
         if (f.extended) {
@@ -57,6 +59,11 @@ final class Frame {
                     (f.servoMode == SERVO_MODES.length - 1 && sonar == 1))
                 throw new IllegalArgumentException("外设状态");
             f.sonarEnabled = sonar == 1;
+        }
+        if (f.diagnostics) {
+            f.imuDiag = Integer.parseInt(t[67]);
+            f.imuReconfigs = Long.parseLong(t[68]);
+            f.imuBusResets = Long.parseLong(t[69]);
         }
         if (f.full) {
             f.rightPulses = Long.parseLong(t[37]);

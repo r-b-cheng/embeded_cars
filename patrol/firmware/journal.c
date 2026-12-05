@@ -59,3 +59,16 @@ Event journal_after(const Journal *j, uint32_t cursor) {
     }
     return found;
 }
+
+Event journal_latest_imu(const Journal *j) {
+    Event found = {0};
+    if (!j) return found;
+    for (unsigned i = 0; i < LOG_SLOTS; ++i) {
+        Event e = j->slots[i];
+        const uint32_t kind = e.code & 0xff;
+        if ((kind == EV_IMU_LOST || kind == EV_IMU_RECOVERED) && valid(&e) &&
+            (!found.id || (int32_t)(e.id - found.id) > 0))
+            found = e;
+    }
+    return found;
+}

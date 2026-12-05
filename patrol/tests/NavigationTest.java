@@ -85,6 +85,9 @@ public final class NavigationTest {
         assert fixed.peripherals && fixed.sonarEnabled && fixed.servoMode == 2 && fixed.scanEpoch == 20;
         Frame off = Frame.parse(line + " 4 0 21", 42);
         assert !off.sonarEnabled && off.servoMode == 4 && off.scanEpoch == 21;
+        Frame diagnostic = Frame.parse(line + " 0 1 22 196609 2 3", 42);
+        assert diagnostic.diagnostics && diagnostic.peripherals && diagnostic.imuDiag == 196609 &&
+            diagnostic.imuReconfigs == 2 && diagnostic.imuBusResets == 3;
         try {
             Frame.parse(line + " 4 1 21", 42);
             throw new AssertionError("Off mode accepted with sonar enabled");

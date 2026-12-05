@@ -285,5 +285,34 @@ int main(void) {
     assert(car.imu_ready && car.imu_stamp == 1720);
 
     encoder_pulse_width(&car);
-    puts("IMU recovery, stale-feedback stop, and encoder pulse-width filtering passed");
+
+    /* A sensor-only reset leaves the bus responsive but clears DATA_RDY_EN. */
+    registers[0x6b] = 0x40;
+    registers[0x38] = 0;
+    for (uint32_t now = 1730; now <= 2020; now += 10)
+        sample(&car, now, false);
+    assert(!car.imu_ready && car.imu_reconfigs == 1 && (car.imu_diag & 0xff) == IMU_ISSUE_NO_FRAME);
+    sample(&car, 2030, false);
+    assert(id_reads == 2 && registers[0x6b] == 1 && registers[0x38] == 1);
+    for (uint32_t now = 2130; now <= 3110; now += 10)
+        sample(&car, now, true);
+    assert(!car.imu_ready);
+    sample(&car, 3120, true);
+    assert(car.imu_ready && car.imu_stamp == 3120);
+
+    const unsigned resets_before_hang = resets;
+    const uint32_t counted_before_hang = car.imu_bus_resets;
+    hang_next = true;
+    sample(&car, 3130, true);
+    for (uint32_t now = 3140; now <= 3240; now += 10)
+        sample(&car, now, true);
+    assert(resets == resets_before_hang + 1 && car.imu_bus_resets == counted_before_hang + 1 &&
+        (car.imu_diag & 0xff) == IMU_ISSUE_BUS_BUSY);
+    sample(&car, 3250, true);
+    assert(car.imu_ready && car.imu_stamp == 3250 && id_reads == 2);
+    line_state = 0;
+    for (uint32_t now = 3260; now <= 3440; now += 10)
+        sample(&car, now, true);
+    assert(resets == resets_before_hang + 1 && !car.imu_ready && (car.imu_diag & 0xff) == IMU_ISSUE_LINES_LOW);
+    puts("IMU reconfiguration, bounded bus recovery, stale-feedback stop, and encoder filtering passed");
 }

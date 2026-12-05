@@ -40,7 +40,8 @@ bool parse_request(const char *line, Request *r) {
     if (!integer(&line, 0, 65535, &seq) || *line++ != ' ')
         return false;
     *r = (Request){.seq = (unsigned)seq};
-    r->peripherals = strncmp(line, "H ", 2) == 0;
+    r->diagnostics = strncmp(line, "I ", 2) == 0;
+    r->peripherals = r->diagnostics || strncmp(line, "H ", 2) == 0;
     const bool reverse_supported = r->peripherals || strncmp(line, "U ", 2) == 0;
     const bool profiles = reverse_supported || strncmp(line, "Y ", 2) == 0;
     const bool test_protocol = strncmp(line, "X ", 2) == 0;
@@ -64,11 +65,13 @@ bool parse_request(const char *line, Request *r) {
     }
     if ((r->action && strchr("FLR", r->action)) || (reverse_supported && r->action == 'B'))
         return motion_options(line, r, profiles);
-    return (r->action == 'S' || (test_protocol && r->action == 'J') ||
+    return (r->action == 'S' || (r->diagnostics && r->action == 'Q') || (test_protocol && r->action == 'J') ||
             (profiles && r->action == 'Z')) && *line == 0;
 }
 
 void apply_request(Car *car, const Request *r, uint32_t now) {
+    if (r->action == 'Q')
+        return;
     if (r->action == 'C') {
         car_configure_scan(car, r->x, r->y != 0);
         return;
@@ -99,7 +102,7 @@ void apply_request(Car *car, const Request *r, uint32_t now) {
 }
 
 int telemetry(char reply[REPLY_SIZE], const Car *v, const Request *request, Event e, bool log_failed, uint32_t *trace_cursor) {
-    _Static_assert(REPLY_SIZE >= 67 * 12 + 2, "67 bounded ASCII fields");
+    _Static_assert(REPLY_SIZE >= 70 * 12 + 2, "70 bounded ASCII fields");
     int state = v->state;
     if (!request->extended && state > BUTTON) state = state == DONE ? IDLE : NO_RANGE;
     int n = snprintf(reply, REPLY_SIZE, "T %u %d %d %d %d", request->seq, state, (int)v->x, (int)v->y,
@@ -144,6 +147,9 @@ int telemetry(char reply[REPLY_SIZE], const Car *v, const Request *request, Even
     if (request->peripherals)
         n += snprintf(reply + n, REPLY_SIZE - (size_t)n, " %d %d %lu", v->servo_mode,
             !v->sonar_disabled, (unsigned long)v->scan_epoch);
+    if (request->diagnostics)
+        n += snprintf(reply + n, REPLY_SIZE - (size_t)n, " %lu %lu %lu", (unsigned long)v->imu_diag,
+            (unsigned long)v->imu_reconfigs, (unsigned long)v->imu_bus_resets);
     reply[n++] = '\n';
     reply[n] = 0;
     return n;

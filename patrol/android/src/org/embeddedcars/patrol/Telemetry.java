@@ -3,6 +3,20 @@ package org.embeddedcars.patrol;
 import org.json.*;
 
 final class Telemetry {
+    private static final String[] IMU_ISSUES = {"暂无异常", "无新数据帧", "I²C 传输失败", "I²C 控制器忙", "SCL 或 SDA 为低"};
+
+    static JSONObject imuDiagnostic(int packed) throws JSONException {
+        int reason = packed & 255;
+        JSONObject result = object("reason",reason < IMU_ISSUES.length ? IMU_ISSUES[reason] : "未知", "code",packed);
+        if (reason != 0) result.put("i2c_error_bits",(packed >> 8) & 255)
+            .put("scl_high",(packed & (1 << 16)) != 0).put("sda_high",(packed & (1 << 17)) != 0);
+        return result;
+    }
+
+    static JSONObject imuEvent(Frame f) throws JSONException {
+        return object("id",f.eventId,"board_ms",f.eventMs,"event",(f.eventCode & 255) == 8 ? "IMU 掉线" : "IMU 恢复",
+            "diagnostic",imuDiagnostic(f.eventCode >>> 8));
+    }
     static JSONObject object(Object... pairs) throws JSONException {
         JSONObject result = new JSONObject();
         for (int i = 0; i < pairs.length; i += 2) result.put((String)pairs[i], pairs[i+1]);
@@ -47,6 +61,8 @@ final class Telemetry {
             "map_pose_mm_deg",array(Math.round(g.x),Math.round(g.y),Math.round(g.heading)),
             "cell_mm",Grid.CELL,"map_origin_mm",array((cx-5)*Grid.CELL,(cy-5)*Grid.CELL),"map_rows",rows);
         if (f.peripherals) snapshot.put("servo_mode",Frame.SERVO_MODES[f.servoMode]).put("sonar_enabled",f.sonarEnabled);
+        if (f.diagnostics) snapshot.put("imu_last_issue",imuDiagnostic(f.imuDiag))
+            .put("imu_reconfigurations",f.imuReconfigs).put("i2c_controller_resets",f.imuBusResets);
         return snapshot;
     }
 }

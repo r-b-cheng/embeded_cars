@@ -9,7 +9,7 @@ typedef struct {
     int x, y;
     int pwm;
     bool sonar_bypass;
-    bool extended, full, peripherals;
+    bool extended, full, peripherals, diagnostics;
 } Request;
 bool parse_request(const char *line, Request *request);
 void apply_request(Car *car, const Request *request, uint32_t now);

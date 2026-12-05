@@ -16,6 +16,7 @@ enum {
     I2C_STEP_TIMEOUT_US = 1800, I2C_TRANSACTION_TIMEOUT_US = 4000,
     I2C_STOP_TIMEOUT_US = 250, I2C_STUCK_BUS_MS = 100,
     IMU_POLL_MS = 10, IMU_SETTLE_MS = 100, IMU_MAX_AGE_MS = 100,
+    IMU_RECONFIGURE_AGE_MS = 300, IMU_RETRY_MS = 500,
     IMU_CALIBRATION_SAMPLES = 100
 };
 enum { ENCODER_MIN_LEVEL_US = 1000, ENCODER_MIN_PERIOD_US = 3000 };
@@ -93,7 +94,11 @@ static bool finish_pending_transfer(void) {
     return true;
 }
 
-static bool imu_bus_ready(uint32_t now) {
+static void imu_issue(Car *car, unsigned reason, uint32_t lines) {
+    car->imu_diag = reason | ((I2CMasterErr(I2C1_BASE) & 0xff) << 8) | ((lines & 3) << 16);
+}
+
+static bool imu_bus_ready(Car *car, uint32_t now) {
     static bool awaiting_reset, tracking_stall;
     static uint32_t stalled_since;
     if (awaiting_reset) {
@@ -103,21 +108,27 @@ static bool imu_bus_ready(uint32_t now) {
         awaiting_reset = false;
     }
 
-    const bool ready = finish_pending_transfer();
     const uint32_t both_high = I2C_MBMON_SDA | I2C_MBMON_SCL;
-    if (ready || I2CMasterBusy(I2C1_BASE) || !I2CMasterBusBusy(I2C1_BASE) ||
-        (I2CMasterLineStateGet(I2C1_BASE) & both_high) != both_high) {
+    const bool idle = finish_pending_transfer();
+    const uint32_t lines = I2CMasterLineStateGet(I2C1_BASE) & both_high;
+    const bool released = lines == both_high;
+    const bool master_busy = I2CMasterBusy(I2C1_BASE);
+    if (!idle || !released)
+        imu_issue(car, released ? IMU_ISSUE_BUS_BUSY : IMU_ISSUE_LINES_LOW, lines);
+
+    if (idle || (!released && !master_busy)) {
         tracking_stall = false;
     } else if (!tracking_stall) {
         tracking_stall = true;
         stalled_since = now;
     } else if (now - stalled_since >= I2C_STUCK_BUS_MS) {
-        // STOP can be ignored with the master idle and BUSBSY still set.
+        // A stuck controller can retain BUSY or BUSBSY after a timed-out transfer.
         SysCtlPeripheralReset(SYSCTL_PERIPH_I2C1);
+        ++car->imu_bus_resets;
         awaiting_reset = true;
         tracking_stall = false;
     }
-    return ready;
+    return idle && released;
 }
 
 static bool transfer(uint32_t command, uint32_t transaction_start) {
@@ -186,32 +197,47 @@ static enum ImuSample imu_read_frame(uint8_t *bytes, unsigned length, uint32_t s
 
 void sensors_sample(Car *car, uint32_t now) {
     static bool configured, calibrated;
-    static uint32_t next, calibration_edges;
+    static uint32_t next, calibration_edges, configured_at;
     static unsigned samples;
     static int32_t sum;
     static double bias;
     uint8_t bytes[14];
     double yaw = 0;
     const uint32_t age = now - car->imu_stamp;
-    if (age > IMU_MAX_AGE_MS)
+    if (age > IMU_MAX_AGE_MS) {
         car->imu_ready = false;
+        if (!calibrated)
+            sum = samples = 0;
+    }
     if ((int32_t)(now - next) >= 0) {
         next = now + IMU_POLL_MS;
         enum ImuSample result = IMU_WAITING;
-        if (imu_bus_ready(now)) {
+        if (imu_bus_ready(car, now)) {
             const uint32_t started = clib_micros();
             if (configured) {
                 result = imu_read_frame(bytes, sizeof bytes, started);
+                if (result == IMU_WAITING && age > IMU_MAX_AGE_MS)
+                    imu_issue(car, IMU_ISSUE_NO_FRAME, I2CMasterLineStateGet(I2C1_BASE));
+                if (result != IMU_FRAME && age >= IMU_RECONFIGURE_AGE_MS && now - configured_at >= IMU_RETRY_MS) {
+                    configured = calibrated = false;
+                    sum = samples = 0;
+                    calibration_edges = edges[0] + edges[1];
+                    ++car->imu_reconfigs;
+                }
             } else if (imu_configure(started)) {
                 configured = true;
+                configured_at = now;
                 next = now + IMU_SETTLE_MS;
             } else {
                 result = IMU_ERROR;
+                next = now + IMU_SETTLE_MS;
             }
         }
 
-        if (result == IMU_ERROR)
+        if (result == IMU_ERROR) {
+            imu_issue(car, IMU_ISSUE_TRANSFER, I2CMasterLineStateGet(I2C1_BASE));
             finish_pending_transfer();
+        }
         if (result == IMU_FRAME) {
             for (int i = 0; i < 6; i++) {
                 int j = 2 * (i + (i >= 3)); /* skip temperature */

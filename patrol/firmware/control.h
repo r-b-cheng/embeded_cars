@@ -20,6 +20,7 @@ typedef struct {
 enum { TRACE_CAPACITY = 128 };
 enum { REVERSE_LIMIT_MM = 300, REVERSE_MAX_PWM = 60 };
 enum { TR_COMMAND = 1, TR_CONTROL, TR_IMU, TR_RADIO_RESET, TR_INVALID, TR_UART, TR_LINK };
+enum { IMU_ISSUE_NONE, IMU_ISSUE_NO_FRAME, IMU_ISSUE_TRANSFER, IMU_ISSUE_BUS_BUSY, IMU_ISSUE_LINES_LOW };
 typedef struct { uint32_t ms; int kind, a, b; } Trace;
 typedef struct {
     uint32_t trace_count;
@@ -43,6 +44,7 @@ typedef struct {
     uint32_t scan_epoch;
     int servo_mode;
     bool sonar_disabled;
+    uint32_t imu_diag, imu_reconfigs, imu_bus_resets;
 } Car;
 void car_trace(Car *car, uint32_t now, int kind, int a, int b);
 void car_feedback(Car *car, uint32_t left_edges, uint32_t right_edges, double delta_yaw_deg, uint32_t now);

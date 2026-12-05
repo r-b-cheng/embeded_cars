@@ -100,8 +100,10 @@ void radio_tick(uint32_t now) {
 }
 
 static void respond(const Request *r, uint32_t now) {
-    Event event = r->extended ? journal_after(journal, cursor) : (Event){0};
-    if (event.id) cursor = event.id;
+    const bool diagnostic_query = r->action == 'Q';
+    Event event = diagnostic_query ? journal_latest_imu(journal) :
+        r->extended ? journal_after(journal, cursor) : (Event){0};
+    if (event.id && !diagnostic_query) cursor = event.id;
     int n = telemetry(reply, vehicle, r, event, journal && journal->failed, &trace_cursor);
     char send[32];
     snprintf(send, sizeof send, "AT+CIPSEND=%d,%d\r\n", owner, n);
