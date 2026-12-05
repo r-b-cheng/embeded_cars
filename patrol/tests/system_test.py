@@ -78,3 +78,39 @@ with patch.object(motion_route.time, "sleep"):
 assert link.injected and route.recoveries == 1 and stopped.parked()
 assert 1195 <= stopped.center <= 1225 and 85 <= stopped.heading <= 100
 assert sim.sim_contacts() == 0
+
+
+class OffsetRouteSimLink(RouteSimLink):
+    injected = True
+
+    def __init__(self, offset):
+        self.offset = offset
+
+    def request(self, action):
+        frame = super().request(action)
+        if frame.center >= 350:
+            return replace(frame, y=frame.y + self.offset)
+        return frame
+
+
+def coordinate_trial(offset, track):
+    sim.sim_reset()
+    link = OffsetRouteSimLink(offset)
+    with patch.object(motion_route.time, "sleep"), patch.object(motion_route, "emit") as events:
+        route = motion_route.Route(link, 55, True)
+        run = route.track if track else route.run
+        run([("D", 900), ("A", 90), ("D", 300)])
+        end = link.stop()
+    assert end.parked() and sim.sim_contacts() == 0
+    if track:
+        waypoints = [call.kwargs for call in events.call_args_list if call.kwargs["event"] == "waypoint_done"]
+        assert len(waypoints) == 3 and abs(waypoints[0]["lateral_mm"]) <= 20
+        assert abs(waypoints[1]["heading_error_deg"]) <= 4
+    return math.hypot(end.x - 900, end.y - 300)
+
+
+for offset in (-35, 35):
+    baseline = coordinate_trial(offset, False)
+    tracked = coordinate_trial(offset, True)
+    assert tracked <= 15 and tracked < baseline / 2, (offset, baseline, tracked)
+    print(f"Injected lateral pose offset {offset} mm: endpoint error {baseline:.1f} -> {tracked:.1f} mm")

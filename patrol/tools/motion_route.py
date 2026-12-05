@@ -4,6 +4,7 @@ import argparse
 from contextlib import contextmanager
 from dataclasses import dataclass
 import json
+import math
 import os
 import select
 import socket
@@ -18,6 +19,8 @@ def angle_delta(target, origin):
 @dataclass(frozen=True)
 class Frame:
     state: int
+    x: int
+    y: int
     heading: int
     now: int
     task: int
@@ -36,7 +39,7 @@ class Frame:
         if len(fields) != 70 or fields[:2] != ['T', str(sequence)]:
             raise ValueError('unexpected I protocol response')
         get = lambda index: int(fields[index])
-        return cls(get(2), get(5), get(21), get(26), get(25) == 1, get(48), get(43),
+        return cls(get(2), get(3), get(4), get(5), get(21), get(26), get(25) == 1, get(48), get(43),
                    (get(22), get(37)), (get(44), get(45)), fields[46], get(47), get(53))
 
     def fresh(self):
@@ -86,6 +89,27 @@ class ImuInterrupted(RuntimeError):
     pass
 
 
+@dataclass(frozen=True)
+class StraightLeg:
+    x: float
+    y: float
+    heading: int
+    length: int
+
+    def direction(self):
+        angle = math.radians(self.heading)
+        return math.cos(angle), math.sin(angle)
+
+    def project(self, frame):
+        ux, uy = self.direction()
+        dx, dy = frame.x - self.x, frame.y - self.y
+        return dx * ux + dy * uy, -dx * uy + dy * ux
+
+    def end(self):
+        ux, uy = self.direction()
+        return self.x + self.length * ux, self.y + self.length * uy
+
+
 @contextmanager
 def connect(host, port, through_phone):
     if not through_phone:
@@ -106,6 +130,10 @@ def connect(host, port, through_phone):
 
 
 class Route:
+    LOOKAHEAD_MM = 180
+    POSITION_TOLERANCE_MM = 20
+    MAX_HEADING_OFFSET = 15
+
     def __init__(self, link, pwm, bypass):
         self.link, self.pwm, self.bypass = link, pwm, bypass
         self.frame = link.stop()
@@ -213,6 +241,55 @@ class Route:
                  distance_mm=self.frame.center - start.center,
                  angle_deg=angle_delta(self.frame.heading, start.heading))
 
+    def align(self, heading):
+        for _ in range(3):
+            error = round(angle_delta(heading, self.frame.heading))
+            if abs(error) <= 4:
+                return
+            self.perform('A', max(-90, min(90, error)), self.frame.heading)
+        if abs(angle_delta(heading, self.frame.heading)) > 4:
+            raise RuntimeError('car did not settle at the planned heading')
+
+    def track_straight(self, line):
+        along_tolerance = min(self.POSITION_TOLERANCE_MM, line.length / 3)
+        while True:
+            along, cross = line.project(self.frame)
+            remaining = line.length - along
+            if abs(remaining) <= along_tolerance and abs(cross) <= self.POSITION_TOLERANCE_MM:
+                return
+            if remaining < 10 or abs(cross) > 120:
+                raise RuntimeError(f'route position outside correction limits (remaining {remaining:.0f} mm, lateral {cross:.0f} mm)')
+
+            lookahead = min(self.LOOKAHEAD_MM, remaining)
+            offset = math.degrees(math.atan2(-cross, lookahead))
+            heading = line.heading + max(-self.MAX_HEADING_OFFSET, min(self.MAX_HEADING_OFFSET, offset))
+            self.align(heading)
+            deviation = math.radians(angle_delta(self.frame.heading, line.heading))
+            distance = min(self.LOOKAHEAD_MM, round(lookahead / math.cos(deviation)))
+            completed = self.perform('D', max(10, distance), self.frame.heading)
+            if completed and line.project(self.frame)[0] - along < 2:
+                raise RuntimeError('wheel travel did not move the estimated position along the route')
+
+    def track(self, legs):
+        """Follow the route anchored to its original pose, even after drifting."""
+        if not self.frame.fresh():
+            self.wait_for_imu()
+        x, y, heading = self.frame.x, self.frame.y, self.frame.heading
+        for index, (action, value) in enumerate(legs, 1):
+            cross = None
+            if action == 'D':
+                line = StraightLeg(x, y, heading, value)
+                self.track_straight(line)
+                _, cross = line.project(self.frame)
+                x, y = line.end()
+            else:
+                heading += value
+                self.align(heading)
+            emit(event='waypoint_done', leg=index, action=action, target=value,
+                 goal_mm=[round(x), round(y)], position_mm=[self.frame.x, self.frame.y],
+                 lateral_mm=None if cross is None else round(cross, 1),
+                 heading_error_deg=angle_delta(self.frame.heading, heading))
+
 
 def emit(**message):
     print(json.dumps(message, ensure_ascii=False), flush=True)
@@ -237,13 +314,18 @@ def main():
     parser.add_argument('--adb', action='store_true', help='connect through the USB-connected Android hotspot')
     parser.add_argument('--pwm', type=int, default=55)
     parser.add_argument('--bypass-sonar', action='store_true', help='supervised route only, with the entire track clear')
+    parser.add_argument('--track-path', action='store_true', help='correct lateral error relative to the original route coordinates')
     args = parser.parse_args()
     if not 1 <= args.pwm <= (60 if args.bypass_sonar else 100):
         parser.error('PWM is out of range for this route')
     try:
         with connect(args.host, args.port, args.adb) as link:
             try:
-                Route(link, args.pwm, args.bypass_sonar).run(args.legs)
+                route = Route(link, args.pwm, args.bypass_sonar)
+                if args.track_path:
+                    route.track(args.legs)
+                else:
+                    route.run(args.legs)
             finally:
                 stopped = link.stop()
                 emit(event='parked', pwm=stopped.pwm, heading=stopped.heading, imu_ready=stopped.fresh())
