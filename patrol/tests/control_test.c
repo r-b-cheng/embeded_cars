@@ -391,6 +391,43 @@ static void peripherals(void) {
     assert(diagnostic_len > (int)strlen(tail) && strcmp(line + diagnostic_len - strlen(tail), tail) == 0);
 }
 
+static void heading_integral(void) {
+    Car c = {.command = 'S', .imu_ready = true};
+    Request r;
+    assert(parse_request("1 I F 55 0", &r));
+    car_feedback(&c, 0, 0, 0, 100);
+    apply_request(&c, &r, 100);
+    ranges(&c, 100, 900, 900, 900);
+    car_tick(&c, 100, false);
+
+    for (unsigned i = 1; i <= 150; ++i) {
+        const uint32_t now = 100 + i * 10;
+        apply_request(&c, &r, now);
+        ranges(&c, now, 900, 900, 900);
+        car_feedback(&c, i / 10, i / 10, i == 1 ? -3 : 0, now);
+        car_tick(&c, now, false);
+        assert(c.state == DRIVING && c.right == 55 && c.left >= 43);
+        if (i == 1)
+            assert(c.left == 51);
+    }
+    assert(c.left == 47 && c.heading_integral_trim == -4);
+    car_feedback(&c, 15, 15, -17, 1610);
+    ranges(&c, 1610, 900, 900, 900);
+    car_tick(&c, 1610, false);
+    assert(c.left == 43 && c.heading_integral_trim == -4);
+
+    ranges(&c, 1620, 900, 250, 900);
+    car_tick(&c, 1620, false);
+    assert(c.left == 55 && c.right == 45 && c.heading_integral_trim == 0);
+
+    c.heading_integral_trim = 3;
+    c.imu_ready = false;
+    car_tick(&c, 1630, false);
+    assert(c.state == FEEDBACK_FAULT && !c.left && !c.right && c.heading_integral_trim == 0);
+    c.heading_integral_trim = 3;
+    assert(car_command(&c, 'S', 1640) && c.heading_integral_trim == 0);
+}
+
 static void at_server(void) {
     Car c = {.command = 'S'};
     radio_init(&c, NULL);
@@ -497,7 +534,7 @@ static void measured_motion(void) {
     assert(c.state == DRIVING && !c.left && !c.right);
     car_tick(&c, 1320, false);
     assert(c.state == DONE && !c.left && !c.right);
-    assert(c.wheels[0].speed_mm_s >= 100 && c.wheels[0].speed_mm_s < 105 && c.left == 0);
+    assert(c.wheels[0].speed_mm_s == 106 && c.left == 0);
     assert(parse_request("2 V A 2 -90", &r));
     for (unsigned i = 0; i <= 10; ++i) {
         uint32_t now = 2000 + 10 * i;
@@ -538,11 +575,11 @@ static void dual_wheels(void) {
     Car c = {.command='S', .imu_ready=true, .left=30, .right=30};
     car_feedback(&c, 10, 20, 0, 1000);
     assert(c.wheels[0].rpm10 == 300 && c.wheels[1].rpm10 == 600);
-    assert(c.wheels[0].speed_mm_s == 102 && c.wheels[1].speed_mm_s == 204);
-    assert(c.center_speed == 153 && fabs(c.center_mm - 153.15) < .1);
+    assert(c.wheels[0].speed_mm_s == 106 && c.wheels[1].speed_mm_s == 212);
+    assert(c.center_speed == 159 && fabs(c.center_mm - 158.82) < .1);
     c.left = -30;
     car_feedback(&c, 12, 22, 15, 1200);
-    assert(fabs(c.center_mm - 153.15) < .1 && car_degrees(&c) == 15);
+    assert(fabs(c.center_mm - 158.82) < .1 && car_degrees(&c) == 15);
     car_tick(&c,1210,true);
     car_command(&c,'S',1211);
     assert(c.state == BUTTON && !car_command(&c,'F',1212));
@@ -556,6 +593,7 @@ int main(void) {
     motion_profiles();
     damped_turn();
     heading_and_reverse();
+    heading_integral();
     peripherals();
     at_server();
     persistence();

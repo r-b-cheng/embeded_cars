@@ -16,6 +16,8 @@
 #define TEST_STOP_MM 100
 #define BYPASS_TASK_LIMIT_MS 5000u
 #define HEADING_GAIN 1.25
+#define HEADING_INTEGRAL_GAIN 1.0
+#define HEADING_MAX_INTEGRAL_TRIM 4.0
 #define HEADING_MAX_TRIM 12
 #define HEADING_MIN_DUTY 20
 #define TURN_POSITION_GAIN 2.5
@@ -54,7 +56,10 @@ void car_feedback(Car *car, uint32_t left_edges, uint32_t right_edges,
                   double delta_yaw_deg, uint32_t now) {
     const uint32_t counts[] = {left_edges, right_edges};
     const int duty[] = {car->left, car->right};
-    static const double circumference[] = {WHEEL_CIRCUMFERENCE_MM, RIGHT_WHEEL_CIRCUMFERENCE_MM};
+    static const double rolling_mm_per_rev[] = {
+        WHEEL_CIRCUMFERENCE_MM * WHEEL_DISTANCE_SCALE,
+        RIGHT_WHEEL_CIRCUMFERENCE_MM * WHEEL_DISTANCE_SCALE
+    };
     static const unsigned ppr[] = {PULSES_PER_WHEEL_REV, RIGHT_PULSES_PER_WHEEL_REV};
     uint32_t window = now - car->speed_stamp;
     double delta[WHEELS];
@@ -62,7 +67,7 @@ void car_feedback(Car *car, uint32_t left_edges, uint32_t right_edges,
     for (unsigned i = 0; i < WHEELS; ++i) {
         WheelReading *w = &car->wheels[i];
         uint32_t edges = counts[i] - w->pulses;
-        delta[i] = edges * circumference[i] / ppr[i];
+        delta[i] = edges * rolling_mm_per_rev[i] / ppr[i];
         w->mm += delta[i];
         w->pulses = counts[i];
         if (edges) {
@@ -75,7 +80,7 @@ void car_feedback(Car *car, uint32_t left_edges, uint32_t right_edges,
         } else if (now - w->driven_at > 250) w->sign = 0;
         if (window >= 250) {
             double turns = (counts[i] - w->window_pulses) / (double)ppr[i];
-            w->speed_mm_s = (int)lround(turns * circumference[i] * 1000 / window);
+            w->speed_mm_s = (int)lround(turns * rolling_mm_per_rev[i] * 1000 / window);
             w->rpm10 = (int)lround(turns * 600000 / window);
             w->window_pulses = counts[i];
         }
@@ -112,6 +117,7 @@ bool car_task(Car *car, char action, int id, int target, uint32_t now) {
     car->target = target;
     car->task_origin = action == 'D' ? car->center_mm : car->yaw_deg;
     car->motion_heading = car->yaw_deg;
+    car->heading_integral_trim = 0;
     car->task_start = now;
     car->task_ended = false;
     car->turn_quiet = false;
@@ -160,6 +166,7 @@ bool car_command(Car *car, char command, uint32_t now) {
     }
     if (command != car->command) {
         car_trace(car, now, TR_COMMAND, command, 0);
+        car->heading_integral_trim = 0;
         if (command == 'F' || command == 'B')
             car->motion_heading = car->yaw_deg;
         if (command == 'B') {
@@ -199,12 +206,23 @@ static void test_forward(Car *car, uint32_t now) {
     car->left = car->right = DUTY;
 }
 
-static void hold_heading(Car *car, int direction, int duty) {
+static void hold_heading(Car *car, int direction, int duty, double integral, uint32_t elapsed) {
     const double error = remainder(car->yaw_deg - car->motion_heading, 360.0);
-    const int trim = (int)lround(fmin(HEADING_MAX_TRIM, fabs(error) * HEADING_GAIN));
-    const int headroom = duty > HEADING_MIN_DUTY ? duty - HEADING_MIN_DUTY : 0;
-    int *wheel = error * direction > 0 ? &car->right : &car->left;
-    *wheel -= direction * (trim < headroom ? trim : headroom);
+    const double proportional = error * HEADING_GAIN;
+    const double limit = fmin(HEADING_MAX_TRIM, duty - HEADING_MIN_DUTY);
+    if (limit <= 0)
+        return;
+    if (elapsed <= 50) {
+        const double updated = integral + error * HEADING_INTEGRAL_GAIN * elapsed / 1000.0;
+        const double bounded = fmax(-HEADING_MAX_INTEGRAL_TRIM, fmin(HEADING_MAX_INTEGRAL_TRIM, updated));
+        const double demand = proportional + bounded;
+        if (fabs(demand) <= limit || fabs(demand) < fabs(proportional + integral))
+            integral = bounded;
+    }
+    car->heading_integral_trim = integral;
+    const int trim = (int)lround(fmax(-limit, fmin(limit, proportional + integral)));
+    int *wheel = trim * direction > 0 ? &car->right : &car->left;
+    *wheel -= direction * abs(trim);
 }
 
 static bool settle_turn(Car *car, double remaining, int target, uint32_t now) {
@@ -265,6 +283,9 @@ void car_tick(Car *car, uint32_t now, bool button) {
     if (elapsed > car->max_tick_ms) car->max_tick_ms = elapsed;
     if (car->left) car->wheels[0].silent_ms += elapsed;
     if (car->right) car->wheels[1].silent_ms += elapsed;
+    const bool was_straight = (car->left > 0 && car->right > 0) || (car->left < 0 && car->right < 0);
+    const double heading_integral = was_straight ? car->heading_integral_trim : 0;
+    car->heading_integral_trim = 0;
     car->left = car->right = 0;
     if (car->state == OUTPUT_FAULT)
         return;
@@ -366,5 +387,5 @@ void car_tick(Car *car, uint32_t now, bool button) {
     }
     if (car->feedback && (car->command == 'F' || car->command == 'D' || car->command == 'B') &&
         abs(car->left) == duty && abs(car->right) == duty)
-        hold_heading(car, reverse ? -1 : 1, duty);
+        hold_heading(car, reverse ? -1 : 1, duty, heading_integral, elapsed);
 }

@@ -50,6 +50,7 @@ typedef struct {
     bool turn_quiet;
     uint32_t last_encoder_motion, distance_cut_at;
     bool distance_cut;
+    double heading_integral_trim;
 } Car;
 void car_trace(Car *car, uint32_t now, int kind, int a, int b);
 void car_feedback(Car *car, uint32_t left_edges, uint32_t right_edges, double delta_yaw_deg, uint32_t now);

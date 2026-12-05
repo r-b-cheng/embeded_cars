@@ -66,8 +66,8 @@ void sim_tick(uint32_t now) {
         car.imu[5] = (int)lround((r-l) / 135 * 180 / pi * 131);
         const double rate = (r-l) / 135 * 180 / pi;
         car.imu_yaw_rate += (rate - car.imu_yaw_rate) * dt / (dt + 0.025);
-        car_feedback(&car, (uint32_t)(wheel_travel * PULSES_PER_WHEEL_REV / WHEEL_CIRCUMFERENCE_MM),
-                     (uint32_t)(right_travel * RIGHT_PULSES_PER_WHEEL_REV / RIGHT_WHEEL_CIRCUMFERENCE_MM),
+        car_feedback(&car, (uint32_t)(wheel_travel * PULSES_PER_WHEEL_REV / (WHEEL_CIRCUMFERENCE_MM * WHEEL_DISTANCE_SCALE)),
+                     (uint32_t)(right_travel * RIGHT_PULSES_PER_WHEEL_REV / (RIGHT_WHEEL_CIRCUMFERENCE_MM * WHEEL_DISTANCE_SCALE)),
                      turn * 180 / pi, now);
     }
     last = now;

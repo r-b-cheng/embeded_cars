@@ -5,6 +5,8 @@
 #define PULSES_PER_WHEEL_REV 20
 #define RIGHT_WHEEL_CIRCUMFERENCE_MM 204.2
 #define RIGHT_PULSES_PER_WHEEL_REV 20
+/* Loaded travel estimate from the 150 cm and 240 cm floor trials. */
+#define WHEEL_DISTANCE_SCALE 1.037
 #define TRACK_MM 135.0
 #define GYRO_Z_SIGN 1
 #endif
