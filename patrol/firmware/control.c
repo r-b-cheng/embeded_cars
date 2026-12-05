@@ -20,8 +20,9 @@
 #define TURN_POSITION_GAIN 2.5
 #define TURN_RATE_DAMPING 0.22
 #define TURN_COAST_SECONDS 0.060
-#define TURN_START_DUTY 46
-#define TURN_MOVING_DUTY 32
+/* On this chassis, 46% stalled under load. Both floors respect the requested limit. */
+#define TURN_START_DUTY 55
+#define TURN_MOVING_DUTY 50
 #define TURN_QUIET_RATE 4.0
 #define TURN_QUIET_MS 120u
 

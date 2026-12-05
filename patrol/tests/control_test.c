@@ -215,7 +215,7 @@ static void damped_turn(void) {
     c.yaw_deg = 73;
     c.imu_yaw_rate = 60;
     car_tick(&c, 120, false);
-    assert(c.state == DRIVING && c.right > 0 && c.right < 55 && c.left == -c.right);
+    assert(c.state == DRIVING && c.right == 50 && c.left == -50);
 
     c.yaw_deg = 86;
     c.imu_yaw_rate = 80;
@@ -223,7 +223,7 @@ static void damped_turn(void) {
     assert(c.state == DRIVING && !c.left && !c.right);
     c.imu_yaw_rate = 2;
     car_tick(&c, 140, false);
-    assert(c.state == DRIVING && c.right > 0);
+    assert(c.state == DRIVING && c.right == 55);
 
     c.yaw_deg = 90;
     c.imu_yaw_rate = 20;
@@ -242,10 +242,16 @@ static void damped_turn(void) {
     assert(parse_request("2 I A 2 -9 55 1", &r));
     apply_request(&c, &r, 300);
     car_tick(&c, 310, false);
-    assert(c.state == DRIVING && c.left > 0 && c.left < 55 && c.right == -c.left);
+    assert(c.state == DRIVING && c.left == 55 && c.right == -55);
     c.imu_ready = false;
     car_tick(&c, 320, false);
     assert(c.state == FEEDBACK_FAULT && c.fault == 1 && !c.left && !c.right);
+    car_command(&c, 'S', 330);
+    c.imu_ready = true;
+    assert(parse_request("3 I A 3 13 40 1", &r));
+    apply_request(&c, &r, 340);
+    car_tick(&c, 350, false);
+    assert(c.state == DRIVING && c.left == -40 && c.right == 40);
 }
 
 static void heading_and_reverse(void) {
