@@ -212,7 +212,8 @@ static void hold_heading(Car *car, int direction, int duty, double integral, uin
     const double error = remainder(car->yaw_deg - car->motion_heading, 360.0);
     const double rate = HEADING_RATE_GAIN * car->imu_yaw_rate;
     const double rate_trim = fmax(-HEADING_MAX_RATE_TRIM, fmin(HEADING_MAX_RATE_TRIM, rate));
-    const double heading_trim = error * HEADING_GAIN + rate_trim;
+    const double forward_balance = direction > 0 ? -FORWARD_LEFT_PWM_TRIM_AT_55 * fmin(1.0, duty / 55.0) : 0;
+    const double heading_trim = error * HEADING_GAIN + rate_trim + forward_balance;
     const double limit = fmin(HEADING_MAX_TRIM, duty - HEADING_MIN_DUTY);
     if (limit <= 0)
         return;

@@ -153,7 +153,7 @@ static void motion_profiles(void) {
     assert(parse_request("1 Y F 55 0", &r) && r.full);
     apply_request(&car, &r, 100);
     car_tick(&car, 110, false);
-    assert(car.state == DRIVING && car.left == 55 && car.right == 55);
+    assert(car.state == DRIVING && car.left == 51 && car.right == 55);
     assert(parse_request("2 Y Z", &r));
     car.x = 50;
     apply_request(&car, &r, 115);
@@ -165,7 +165,7 @@ static void motion_profiles(void) {
     assert(parse_request("3 Y D 7 100 55 1", &r) && r.sonar_bypass);
     apply_request(&car, &r, 130);
     car_tick(&car, 130, false);
-    assert(car.state == DRIVING && car.left == 55 && car.right == 55);
+    assert(car.state == DRIVING && car.left == 51 && car.right == 55);
     car.imu_ready = false;
     car_tick(&car, 140, false);
     assert(car.state == FEEDBACK_FAULT && car.fault == 1 && !car.left && !car.right);
@@ -275,11 +275,11 @@ static void heading_and_reverse(void) {
     assert(parse_request("2 U D 1 300 55 1", &r));
     apply_request(&c, &r, 100);
     car_tick(&c, 100, false);
-    assert(c.left == 55 && c.right == 55);
+    assert(c.left == 51 && c.right == 55);
     car_feedback(&c, 1, 1, 8, 110);
     apply_request(&c, &r, 110);
     car_tick(&c, 110, false);
-    assert(car_degrees(&c) == -173 && c.left == 55 && c.right == 45);
+    assert(car_degrees(&c) == -173 && c.left == 55 && c.right == 49);
     car_feedback(&c, 2, 2, -30, 120);
     car_tick(&c, 120, false);
     assert(c.left == 43 && c.right == 55);
@@ -399,12 +399,13 @@ static void heading_integral(void) {
     apply_request(&c, &r, 100);
     ranges(&c, 100, 900, 900, 900);
     car_tick(&c, 100, false);
+    assert(c.left == 51 && c.right == 55 && c.heading_integral_trim == 0);
     c.imu_yaw_rate = -14;
     car_tick(&c, 110, false);
-    assert(c.left == 52 && c.right == 55 && c.yaw_deg == c.motion_heading);
+    assert(c.left == 48 && c.right == 55 && c.yaw_deg == c.motion_heading);
     c.imu_yaw_rate = -60;
     car_tick(&c, 120, false);
-    assert(c.left == 51 && c.right == 55 && c.heading_integral_trim == 0);
+    assert(c.left == 47 && c.right == 55 && c.heading_integral_trim == 0);
     c.imu_yaw_rate = 0;
 
     for (unsigned i = 1; i <= 150; ++i) {
@@ -415,9 +416,9 @@ static void heading_integral(void) {
         car_tick(&c, now, false);
         assert(c.state == DRIVING && c.right == 55 && c.left >= 43);
         if (i == 1)
-            assert(c.left == 51);
+            assert(c.left == 47);
     }
-    assert(c.left == 47 && c.heading_integral_trim == -4);
+    assert(c.left == 43 && c.heading_integral_trim == -4);
     car_feedback(&c, 15, 15, -17, 1630);
     ranges(&c, 1630, 900, 900, 900);
     car_tick(&c, 1630, false);
