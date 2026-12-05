@@ -118,6 +118,22 @@ for reset_while_parking in (False, True):
     assert link.reset_at is not None and not link.drive_after_reset and link.stop().parked()
 
 
+sim.sim_reset()
+with patch.object(motion_route.time, "sleep"):
+    route = motion_route.Route(RouteSimLink(), 55, True)
+    route.frame = replace(route.frame, x=1806, y=-4, heading=18)
+
+    def finish_pivot(action, target, reference):
+        assert action == "A" and target == -18 and reference == 18
+        route.frame = replace(route.frame, heading=0)
+        return True
+
+    with patch.object(route, "perform", side_effect=finish_pivot) as motion:
+        route.track_straight(motion_route.StraightLeg(0, 0, 0, 1800))
+    motion.assert_called_once_with("A", -18, 18)
+    assert (route.frame.x, route.frame.y, route.frame.heading) == (1806, -4, 0)
+
+
 class OffsetRouteSimLink(RouteSimLink):
     injected = True
 
@@ -143,7 +159,7 @@ def coordinate_trial(offset, track):
     if track:
         waypoints = [call.kwargs for call in events.call_args_list if call.kwargs["event"] == "waypoint_done"]
         assert len(waypoints) == 3 and abs(waypoints[0]["lateral_mm"]) <= 20
-        assert abs(waypoints[1]["heading_error_deg"]) <= 4
+        assert all(abs(point["heading_error_deg"]) <= 4 for point in waypoints)
     return math.hypot(end.x - 900, end.y - 300)
 
 

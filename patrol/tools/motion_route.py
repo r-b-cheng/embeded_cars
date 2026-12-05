@@ -249,6 +249,7 @@ class Route:
                             raise RuntimeError('heading correction did not converge')
                     self.perform('D', min(remaining, maximum), start.heading)
                     remaining = value - (self.frame.center - start.center)
+                self.align(start.heading)
             emit(event='leg_done', leg=index, action=action, target=value,
                  distance_mm=self.frame.center - start.center,
                  angle_deg=angle_delta(self.frame.heading, start.heading))
@@ -268,6 +269,11 @@ class Route:
             along, cross = line.project(self.frame)
             remaining = line.length - along
             if abs(remaining) <= along_tolerance and abs(cross) <= self.POSITION_TOLERANCE_MM:
+                self.align(line.heading)
+                final_along, final_cross = line.project(self.frame)
+                if (abs(line.length - final_along) > along_tolerance or
+                        abs(final_cross) > self.POSITION_TOLERANCE_MM):
+                    raise RuntimeError('route position changed outside tolerance while restoring the final heading')
                 return
             if remaining < 10 or abs(cross) > 120:
                 raise RuntimeError(f'route position outside correction limits (remaining {remaining:.0f} mm, lateral {cross:.0f} mm)')
