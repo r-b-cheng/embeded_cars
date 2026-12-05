@@ -399,9 +399,16 @@ static void heading_integral(void) {
     apply_request(&c, &r, 100);
     ranges(&c, 100, 900, 900, 900);
     car_tick(&c, 100, false);
+    c.imu_yaw_rate = -14;
+    car_tick(&c, 110, false);
+    assert(c.left == 52 && c.right == 55 && c.yaw_deg == c.motion_heading);
+    c.imu_yaw_rate = -60;
+    car_tick(&c, 120, false);
+    assert(c.left == 51 && c.right == 55 && c.heading_integral_trim == 0);
+    c.imu_yaw_rate = 0;
 
     for (unsigned i = 1; i <= 150; ++i) {
-        const uint32_t now = 100 + i * 10;
+        const uint32_t now = 120 + i * 10;
         apply_request(&c, &r, now);
         ranges(&c, now, 900, 900, 900);
         car_feedback(&c, i / 10, i / 10, i == 1 ? -3 : 0, now);
@@ -411,21 +418,42 @@ static void heading_integral(void) {
             assert(c.left == 51);
     }
     assert(c.left == 47 && c.heading_integral_trim == -4);
-    car_feedback(&c, 15, 15, -17, 1610);
-    ranges(&c, 1610, 900, 900, 900);
-    car_tick(&c, 1610, false);
+    car_feedback(&c, 15, 15, -17, 1630);
+    ranges(&c, 1630, 900, 900, 900);
+    car_tick(&c, 1630, false);
     assert(c.left == 43 && c.heading_integral_trim == -4);
 
-    ranges(&c, 1620, 900, 250, 900);
-    car_tick(&c, 1620, false);
+    ranges(&c, 1640, 900, 250, 900);
+    car_tick(&c, 1640, false);
     assert(c.left == 55 && c.right == 45 && c.heading_integral_trim == 0);
 
     c.heading_integral_trim = 3;
     c.imu_ready = false;
-    car_tick(&c, 1630, false);
+    car_tick(&c, 1650, false);
     assert(c.state == FEEDBACK_FAULT && !c.left && !c.right && c.heading_integral_trim == 0);
     c.heading_integral_trim = 3;
-    assert(car_command(&c, 'S', 1640) && c.heading_integral_trim == 0);
+    assert(car_command(&c, 'S', 1660) && c.heading_integral_trim == 0);
+}
+
+static void encoder_diagnostics(void) {
+    Car car = {.command='F', .last_command=120};
+    Request request;
+    assert(!parse_request("1 H E", &request));
+    assert(parse_request("1 I E", &request) && request.diagnostics);
+    car.encoder_rises[WHEEL_LEFT] = 81;
+    car.encoder_rises[WHEEL_RIGHT] = 92;
+    car.encoder_same_level_irqs[WHEEL_LEFT] = 3;
+    car.encoder_same_level_irqs[WHEEL_RIGHT] = 4;
+    apply_request(&car, &request, 180);
+    assert(car.command == 'F' && car.last_command == 120);
+    char line[REPLY_SIZE];
+    uint32_t cursor = 0;
+    const int len = telemetry(line, &car, &request, (Event){0}, false, &cursor);
+    const char tail[] = " 81 92 3 4\n";
+    assert(len > (int)strlen(tail) && strcmp(line + len - strlen(tail), tail) == 0);
+    unsigned separators = 0;
+    for (int i = 0; i < len; ++i) separators += line[i] == ' ';
+    assert(separators == 73);
 }
 
 static void at_server(void) {
@@ -594,6 +622,7 @@ int main(void) {
     damped_turn();
     heading_and_reverse();
     heading_integral();
+    encoder_diagnostics();
     peripherals();
     at_server();
     persistence();

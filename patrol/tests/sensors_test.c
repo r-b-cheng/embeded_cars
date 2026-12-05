@@ -184,8 +184,13 @@ static void encoder_pulse_width(Car *car) {
     /* Check an isolated glitch after a long quiet interval. */
     encoder_transition(GPIO_PIN_4, base + 24000);
     encoder_transition(0, base + 24350);
+    pending_encoder_edges = GPIO_PIN_4;
+    micros = base + 26000;
+    encoder_isr();
     sensors_sample(car, 1723);
     assert(car->wheels[WHEEL_LEFT].pulses == 1 && car->wheels[WHEEL_RIGHT].pulses == 3);
+    assert(car->encoder_rises[WHEEL_LEFT] == 1 && car->encoder_rises[WHEEL_RIGHT] == 7);
+    assert(car->encoder_same_level_irqs[WHEEL_LEFT] == 0 && car->encoder_same_level_irqs[WHEEL_RIGHT] == 1);
 }
 
 static void sample(Car *car, uint32_t now, bool ready) {

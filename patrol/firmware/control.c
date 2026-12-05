@@ -18,6 +18,8 @@
 #define HEADING_GAIN 1.25
 #define HEADING_INTEGRAL_GAIN 1.0
 #define HEADING_MAX_INTEGRAL_TRIM 4.0
+#define HEADING_RATE_GAIN 0.22
+#define HEADING_MAX_RATE_TRIM 4.0
 #define HEADING_MAX_TRIM 12
 #define HEADING_MIN_DUTY 20
 #define TURN_POSITION_GAIN 2.5
@@ -208,19 +210,21 @@ static void test_forward(Car *car, uint32_t now) {
 
 static void hold_heading(Car *car, int direction, int duty, double integral, uint32_t elapsed) {
     const double error = remainder(car->yaw_deg - car->motion_heading, 360.0);
-    const double proportional = error * HEADING_GAIN;
+    const double rate = HEADING_RATE_GAIN * car->imu_yaw_rate;
+    const double rate_trim = fmax(-HEADING_MAX_RATE_TRIM, fmin(HEADING_MAX_RATE_TRIM, rate));
+    const double heading_trim = error * HEADING_GAIN + rate_trim;
     const double limit = fmin(HEADING_MAX_TRIM, duty - HEADING_MIN_DUTY);
     if (limit <= 0)
         return;
     if (elapsed <= 50) {
         const double updated = integral + error * HEADING_INTEGRAL_GAIN * elapsed / 1000.0;
         const double bounded = fmax(-HEADING_MAX_INTEGRAL_TRIM, fmin(HEADING_MAX_INTEGRAL_TRIM, updated));
-        const double demand = proportional + bounded;
-        if (fabs(demand) <= limit || fabs(demand) < fabs(proportional + integral))
+        const double demand = heading_trim + bounded;
+        if (fabs(demand) <= limit || fabs(demand) < fabs(heading_trim + integral))
             integral = bounded;
     }
     car->heading_integral_trim = integral;
-    const int trim = (int)lround(fmax(-limit, fmin(limit, proportional + integral)));
+    const int trim = (int)lround(fmax(-limit, fmin(limit, heading_trim + integral)));
     int *wheel = trim * direction > 0 ? &car->right : &car->left;
     *wheel -= direction * abs(trim);
 }

@@ -29,6 +29,7 @@ typedef struct {
 } EncoderInput;
 
 static volatile uint32_t edges[WHEELS];
+static volatile uint32_t rises[WHEELS], same_level_irqs[WHEELS];
 static EncoderInput encoder[WHEELS];
 static const uint8_t pins[WHEELS] = {GPIO_PIN_5, GPIO_PIN_4};
 
@@ -40,8 +41,14 @@ static void encoder_edge(void) {
     for (unsigned i = 0; i < WHEELS; ++i) {
         EncoderInput *input = &encoder[i];
         const bool high = (levels & pins[i]) != 0;
-        if (!(pending & pins[i]) || high == input->high)
+        if (!(pending & pins[i]))
             continue;
+        if (high == input->high) {
+            ++same_level_irqs[i];
+            continue;
+        }
+        if (high)
+            ++rises[i];
 
         /* Commit the preceding level only after it lasted long enough.
            A short dip does not re-arm a high phase that already counted. */
@@ -274,4 +281,8 @@ void sensors_sample(Car *car, uint32_t now) {
         }
     }
     car_feedback(car, edges[0], edges[1], yaw, now);
+    for (unsigned i = 0; i < WHEELS; ++i) {
+        car->encoder_rises[i] = rises[i];
+        car->encoder_same_level_irqs[i] = same_level_irqs[i];
+    }
 }

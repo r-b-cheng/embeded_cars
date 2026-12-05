@@ -1,6 +1,7 @@
 """Run an ordered relative route on a patrol vehicle using its I protocol."""
 
 import argparse
+from collections import deque
 from contextlib import contextmanager
 from dataclasses import dataclass
 import json
@@ -32,15 +33,19 @@ class Frame:
     action: str
     target: int
     fault: int
+    encoder_rises: tuple = ()
+    encoder_same_level_irqs: tuple = ()
 
     @classmethod
-    def parse(cls, line, sequence):
+    def parse(cls, line, sequence, encoder_diagnostics=False):
         fields = line.decode('ascii').split()
-        if len(fields) != 70 or fields[:2] != ['T', str(sequence)]:
+        if len(fields) != (74 if encoder_diagnostics else 70) or fields[:2] != ['T', str(sequence)]:
             raise ValueError('unexpected I protocol response')
         get = lambda index: int(fields[index])
+        rises = (get(70), get(71)) if encoder_diagnostics else ()
+        same_level = (get(72), get(73)) if encoder_diagnostics else ()
         return cls(get(2), get(3), get(4), get(5), get(21), get(26), get(25) == 1, get(48), get(43),
-                   (get(22), get(37)), (get(44), get(45)), fields[46], get(47), get(53))
+                   (get(22), get(37)), (get(44), get(45)), fields[46], get(47), get(53), rises, same_level)
 
     def fresh(self):
         return self.imu_ready and ((self.now - self.imu_stamp) & 0xffffffff) <= 100
@@ -57,23 +62,37 @@ class Link:
     def __init__(self, receiver, send):
         self.receiver, self.send = receiver, send
         self.sequence, self.pending = 0, b''
+        self.expired = deque(maxlen=8)
 
     def request(self, action):
         self.sequence = (self.sequence + 1) & 65535
         self.send(f'{self.sequence} I {action}\n'.encode('ascii'))
         deadline = time.monotonic() + 0.55
-        while b'\n' not in self.pending:
+        while True:
             left = deadline - time.monotonic()
-            if left <= 0 or not select.select([self.receiver], [], [], left)[0]:
-                raise TimeoutError('route telemetry timed out')
+            if left <= 0:
+                break
+            if b'\n' in self.pending:
+                line, self.pending = self.pending.split(b'\n', 1)
+                if len(line) >= 896:
+                    raise ValueError('oversize response')
+                head = line.split(b' ', 2)
+                if len(head) == 3 and head[0] == b'T' and head[1] in self.expired:
+                    self.expired.remove(head[1])
+                    continue
+                frame = Frame.parse(line, self.sequence, encoder_diagnostics=action == 'E')
+                self.expired.clear()
+                return frame
+            if len(self.pending) >= 896:
+                raise ValueError('oversize response')
+            if not select.select([self.receiver], [], [], left)[0]:
+                break
             chunk = os.read(self.receiver, 1024)
             if not chunk:
                 raise ConnectionError('car closed the route connection')
             self.pending += chunk
-            if len(self.pending) > 896:
-                raise ValueError('oversize response')
-        line, self.pending = self.pending.split(b'\n', 1)
-        return Frame.parse(line, self.sequence)
+        self.expired.append(str(self.sequence).encode('ascii'))
+        raise TimeoutError('route telemetry timed out')
 
     def stop(self):
         previous = None
@@ -334,6 +353,7 @@ def main():
     parser.add_argument('--pwm', type=int, default=55)
     parser.add_argument('--bypass-sonar', action='store_true', help='supervised route only, with the entire track clear')
     parser.add_argument('--track-path', action='store_true', help='correct lateral error relative to the original route coordinates')
+    parser.add_argument('--encoder-diagnostics', action='store_true', help='log raw and qualified encoder counts at the route endpoints')
     args = parser.parse_args()
     if not 1 <= args.pwm <= (60 if args.bypass_sonar else 100):
         parser.error('PWM is out of range for this route')
@@ -341,6 +361,12 @@ def main():
         with connect(args.host, args.port, args.adb) as link:
             try:
                 route = Route(link, args.pwm, args.bypass_sonar)
+                if args.encoder_diagnostics:
+                    start = link.request('E')
+                    if not start.parked() or not start.continuous_after(route.frame) or start.pulses != route.frame.pulses:
+                        raise RuntimeError('vehicle moved or reset while reading the encoder baseline')
+                    emit(event='encoder_start', pulses=start.pulses, raw_rises=start.encoder_rises,
+                         same_level_irqs=start.encoder_same_level_irqs)
                 if args.track_path:
                     route.track(args.legs)
                 else:
@@ -348,6 +374,12 @@ def main():
             finally:
                 stopped = link.stop()
                 emit(event='parked', pwm=stopped.pwm, heading=stopped.heading, imu_ready=stopped.fresh())
+            if args.encoder_diagnostics:
+                end = link.request('E')
+                if not end.parked() or not end.continuous_after(stopped) or end.pulses != stopped.pulses:
+                    raise RuntimeError('vehicle moved or reset while reading the final encoder counts')
+                emit(event='encoder_end', pulses=end.pulses, raw_rises=end.encoder_rises,
+                     same_level_irqs=end.encoder_same_level_irqs)
     except (OSError, ValueError, RuntimeError) as error:
         emit(event='route_stopped', reason=str(error))
         return 1

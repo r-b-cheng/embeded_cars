@@ -1,6 +1,7 @@
 """Exercise production C motion logic and Android pilot together, at simulated time."""
 import ctypes as ct
 import math
+import os
 import subprocess
 import sys
 from dataclasses import replace
@@ -49,6 +50,40 @@ for mission in ("route", "explore", "detour"):
 
 sys.path.insert(0, str(root / "tools"))
 import motion_route
+
+
+def parked_reply(sequence):
+    fields = [b"1234567890"] * 70
+    fields[0], fields[1], fields[2] = b"T", str(sequence).encode(), b"0"
+    fields[44], fields[45], fields[46], fields[53] = b"0", b"0", b"S", b"0"
+    return b" ".join(fields) + b"\n"
+
+
+sent = []
+receiver, sender = os.pipe()
+try:
+    link = motion_route.Link(receiver, sent.append)
+    with patch.object(motion_route.select, "select", return_value=([], [], [])):
+        try:
+            link.request("S")
+        except TimeoutError:
+            pass
+        else:
+            raise AssertionError("expected an initial telemetry timeout")
+    replies = parked_reply(1) + parked_reply(2)
+    assert len(replies) > 896
+    os.write(sender, replies)
+    assert link.request("S").parked()
+    assert not link.expired and sent == [b"1 I S\n", b"2 I S\n"]
+finally:
+    os.close(receiver)
+    os.close(sender)
+
+sim.sim_reset()
+ordinary = motion_route.Frame.parse(sim.sim_line(b"1 I S", 10), 1)
+encoder = motion_route.Frame.parse(sim.sim_line(b"2 I E", 20), 2, encoder_diagnostics=True)
+assert ordinary.parked() and not ordinary.encoder_rises
+assert encoder.parked() and encoder.encoder_rises == (0, 0) and encoder.encoder_same_level_irqs == (0, 0)
 
 
 class RouteSimLink:

@@ -65,12 +65,13 @@ bool parse_request(const char *line, Request *r) {
     }
     if ((r->action && strchr("FLR", r->action)) || (reverse_supported && r->action == 'B'))
         return motion_options(line, r, profiles);
-    return (r->action == 'S' || (r->diagnostics && r->action == 'Q') || (test_protocol && r->action == 'J') ||
+    return (r->action == 'S' || (r->diagnostics && (r->action == 'Q' || r->action == 'E')) ||
+            (test_protocol && r->action == 'J') ||
             (profiles && r->action == 'Z')) && *line == 0;
 }
 
 void apply_request(Car *car, const Request *r, uint32_t now) {
-    if (r->action == 'Q')
+    if (r->action == 'Q' || r->action == 'E')
         return;
     if (r->action == 'C') {
         car_configure_scan(car, r->x, r->y != 0);
@@ -102,7 +103,7 @@ void apply_request(Car *car, const Request *r, uint32_t now) {
 }
 
 int telemetry(char reply[REPLY_SIZE], const Car *v, const Request *request, Event e, bool log_failed, uint32_t *trace_cursor) {
-    _Static_assert(REPLY_SIZE >= 70 * 12 + 2, "70 bounded ASCII fields");
+    _Static_assert(REPLY_SIZE >= 74 * 12 + 2, "74 bounded ASCII fields");
     int state = v->state;
     if (!request->extended && state > BUTTON) state = state == DONE ? IDLE : NO_RANGE;
     int n = snprintf(reply, REPLY_SIZE, "T %u %d %d %d %d", request->seq, state, (int)v->x, (int)v->y,
@@ -150,6 +151,11 @@ int telemetry(char reply[REPLY_SIZE], const Car *v, const Request *request, Even
     if (request->diagnostics)
         n += snprintf(reply + n, REPLY_SIZE - (size_t)n, " %lu %lu %lu", (unsigned long)v->imu_diag,
             (unsigned long)v->imu_reconfigs, (unsigned long)v->imu_bus_resets);
+    if (request->diagnostics && request->action == 'E')
+        n += snprintf(reply + n, REPLY_SIZE - (size_t)n, " %lu %lu %lu %lu",
+            (unsigned long)v->encoder_rises[WHEEL_LEFT], (unsigned long)v->encoder_rises[WHEEL_RIGHT],
+            (unsigned long)v->encoder_same_level_irqs[WHEEL_LEFT],
+            (unsigned long)v->encoder_same_level_irqs[WHEEL_RIGHT]);
     reply[n++] = '\n';
     reply[n] = 0;
     return n;
