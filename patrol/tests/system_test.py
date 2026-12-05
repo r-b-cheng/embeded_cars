@@ -118,20 +118,25 @@ for reset_while_parking in (False, True):
     assert link.reset_at is not None and not link.drive_after_reset and link.stop().parked()
 
 
-sim.sim_reset()
-with patch.object(motion_route.time, "sleep"):
-    route = motion_route.Route(RouteSimLink(), 55, True)
-    route.frame = replace(route.frame, x=1806, y=-4, heading=18)
+for endpoint_heading in (-4, 2, 18):
+    sim.sim_reset()
+    with patch.object(motion_route.time, "sleep"):
+        route = motion_route.Route(RouteSimLink(), 55, True)
+        route.frame = replace(route.frame, x=1806, y=-4, heading=endpoint_heading)
 
-    def finish_pivot(action, target, reference):
-        assert action == "A" and target == -18 and reference == 18
-        route.frame = replace(route.frame, heading=0)
-        return True
+        def finish_pivot(action, target, reference):
+            assert action == "A" and target == -endpoint_heading and reference == endpoint_heading
+            route.frame = replace(route.frame, heading=0)
+            return True
 
-    with patch.object(route, "perform", side_effect=finish_pivot) as motion:
-        route.track_straight(motion_route.StraightLeg(0, 0, 0, 1800))
-    motion.assert_called_once_with("A", -18, 18)
-    assert (route.frame.x, route.frame.y, route.frame.heading) == (1806, -4, 0)
+        with patch.object(route, "perform", side_effect=finish_pivot) as motion:
+            route.track_straight(motion_route.StraightLeg(0, 0, 0, 1800))
+        if endpoint_heading == 2:
+            motion.assert_not_called()
+        else:
+            motion.assert_called_once_with("A", -endpoint_heading, endpoint_heading)
+        assert (route.frame.x, route.frame.y) == (1806, -4)
+        assert abs(route.frame.heading) <= 2
 
 
 class OffsetRouteSimLink(RouteSimLink):
@@ -159,7 +164,8 @@ def coordinate_trial(offset, track):
     if track:
         waypoints = [call.kwargs for call in events.call_args_list if call.kwargs["event"] == "waypoint_done"]
         assert len(waypoints) == 3 and abs(waypoints[0]["lateral_mm"]) <= 20
-        assert all(abs(point["heading_error_deg"]) <= 4 for point in waypoints)
+        assert all(abs(point["heading_error_deg"]) <= (2 if point["action"] == "D" else 4)
+                   for point in waypoints)
     return math.hypot(end.x - 900, end.y - 300)
 
 

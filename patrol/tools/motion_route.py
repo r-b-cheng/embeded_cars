@@ -138,6 +138,7 @@ class Route:
     LOOKAHEAD_MM = 180
     POSITION_TOLERANCE_MM = 20
     MAX_HEADING_OFFSET = 15
+    FINAL_HEADING_TOLERANCE_DEG = 2
 
     def __init__(self, link, pwm, bypass):
         self.link, self.pwm, self.bypass = link, pwm, bypass
@@ -249,18 +250,18 @@ class Route:
                             raise RuntimeError('heading correction did not converge')
                     self.perform('D', min(remaining, maximum), start.heading)
                     remaining = value - (self.frame.center - start.center)
-                self.align(start.heading)
+                self.align(start.heading, self.FINAL_HEADING_TOLERANCE_DEG)
             emit(event='leg_done', leg=index, action=action, target=value,
                  distance_mm=self.frame.center - start.center,
                  angle_deg=angle_delta(self.frame.heading, start.heading))
 
-    def align(self, heading):
+    def align(self, heading, tolerance=4):
         for _ in range(3):
             error = round(angle_delta(heading, self.frame.heading))
-            if abs(error) <= 4:
+            if abs(error) <= tolerance:
                 return
             self.perform('A', max(-90, min(90, error)), self.frame.heading)
-        if abs(angle_delta(heading, self.frame.heading)) > 4:
+        if abs(angle_delta(heading, self.frame.heading)) > tolerance:
             raise RuntimeError('car did not settle at the planned heading')
 
     def track_straight(self, line):
@@ -269,7 +270,7 @@ class Route:
             along, cross = line.project(self.frame)
             remaining = line.length - along
             if abs(remaining) <= along_tolerance and abs(cross) <= self.POSITION_TOLERANCE_MM:
-                self.align(line.heading)
+                self.align(line.heading, self.FINAL_HEADING_TOLERANCE_DEG)
                 final_along, final_cross = line.project(self.frame)
                 if (abs(line.length - final_along) > along_tolerance or
                         abs(final_cross) > self.POSITION_TOLERANCE_MM):
