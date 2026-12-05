@@ -195,6 +195,13 @@ static void encoder_transition(uint32_t levels, uint32_t at_us) {
     assert(pending_encoder_edges == 0);
 }
 
+static void unobserved_right_edges(uint32_t at_us) {
+    pending_encoder_edges = GPIO_PIN_4;
+    micros = at_us - 1;
+    encoder_isr();
+    assert(pending_encoder_edges == 0);
+}
+
 static void encoder_pulse_width(Car *car) {
     peripheral_ready_on_reset = true;
     const uint32_t base = UINT32_MAX - 2400;
@@ -217,24 +224,43 @@ static void encoder_pulse_width(Car *car) {
     sensors_sample(car, 1722);
     assert(car->wheels[WHEEL_RIGHT].pulses == 1 && car->wheels[WHEEL_LEFT].pulses == 1);
 
-    /* Two individually long phases still need 3 ms between pulse starts. */
+    /* A rejected pulse does not restart the 3 ms window from the last counted pulse. */
     encoder_transition(GPIO_PIN_4, base + 9600);
     encoder_transition(0, base + 10800);
     encoder_transition(GPIO_PIN_4, base + 12100);
     encoder_transition(0, base + 13200);
-    encoder_transition(GPIO_PIN_4, base + 15100);
-    encoder_transition(0, base + 16100);
+    encoder_transition(GPIO_PIN_4, base + 14500);
+    encoder_transition(0, base + 15600);
 
     /* Check an isolated glitch after a long quiet interval. */
     encoder_transition(GPIO_PIN_4, base + 24000);
     encoder_transition(0, base + 24350);
-    pending_encoder_edges = GPIO_PIN_4;
-    micros = base + 26000;
-    encoder_isr();
+    unobserved_right_edges(base + 26000);
     sensors_sample(car, 1723);
     assert(car->wheels[WHEEL_LEFT].pulses == 1 && car->wheels[WHEEL_RIGHT].pulses == 3);
     assert(car->encoder_rises[WHEEL_LEFT] == 1 && car->encoder_rises[WHEEL_RIGHT] == 7);
     assert(car->encoder_same_level_irqs[WHEEL_LEFT] == 0 && car->encoder_same_level_irqs[WHEEL_RIGHT] == 1);
+
+    /* Merged edges can leave the sampled level unchanged, breaking the dwell time. */
+    encoder_transition(GPIO_PIN_4, base + 30000);
+    unobserved_right_edges(base + 30950);
+    encoder_transition(0, base + 31100);
+    sensors_sample(car, 1724);
+    assert(car->wheels[WHEEL_RIGHT].pulses == 3);
+
+    encoder_transition(GPIO_PIN_4, base + 34000);
+    encoder_transition(0, base + 35200);
+    unobserved_right_edges(base + 36180);
+    encoder_transition(GPIO_PIN_4, base + 36300);
+    encoder_transition(0, base + 37500);
+    sensors_sample(car, 1725);
+    assert(car->wheels[WHEEL_RIGHT].pulses == 4);
+
+    encoder_transition(GPIO_PIN_4, base + 40000);
+    encoder_transition(0, base + 41200);
+    sensors_sample(car, 1726);
+    assert(car->wheels[WHEEL_RIGHT].pulses == 5 && car->wheels[WHEEL_LEFT].pulses == 1);
+    assert(car->encoder_rises[WHEEL_RIGHT] == 11 && car->encoder_same_level_irqs[WHEEL_RIGHT] == 3);
 }
 
 static void sample(Car *car, uint32_t now, bool ready) {

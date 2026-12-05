@@ -25,8 +25,8 @@ enum {
 };
 enum { ENCODER_MIN_LEVEL_US = 1000, ENCODER_MIN_PERIOD_US = 3000 };
 typedef struct {
-    uint32_t level_since, last_high_start;
-    bool high, stable_high, stable_known, have_high;
+    uint32_t level_since, last_counted_start;
+    bool high, stable_high, stable_known, have_counted;
 } EncoderInput;
 
 static volatile uint32_t edges[WHEELS];
@@ -46,6 +46,8 @@ static void encoder_edge(void) {
             continue;
         if (high == input->high) {
             ++same_level_irqs[i];
+            /* A pending edge may hide transitions that broke this level. */
+            input->level_since = now;
             continue;
         }
         if (high)
@@ -55,12 +57,11 @@ static void encoder_edge(void) {
            A short dip does not re-arm a high phase that already counted. */
         if (now - input->level_since >= ENCODER_MIN_LEVEL_US &&
             (!input->stable_known || input->high != input->stable_high)) {
-            if (input->high && input->stable_known) {
-                if (!input->have_high ||
-                    input->level_since - input->last_high_start >= ENCODER_MIN_PERIOD_US)
-                    ++edges[i];
-                input->last_high_start = input->level_since;
-                input->have_high = true;
+            if (input->high && input->stable_known && (!input->have_counted ||
+                input->level_since - input->last_counted_start >= ENCODER_MIN_PERIOD_US)) {
+                ++edges[i];
+                input->last_counted_start = input->level_since;
+                input->have_counted = true;
             }
             input->stable_high = input->high;
             input->stable_known = true;
