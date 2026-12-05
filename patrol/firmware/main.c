@@ -43,6 +43,24 @@ static void enable(uint32_t id) {
     }
 }
 
+static void servo_point(int sector) {
+    static const unsigned pulses[SECTORS] = {1500, 1900, 1100};
+    TimerMatchSet(WTIMER1_BASE, TIMER_B, (20000 - pulses[sector]) * ticks_us - 1);
+}
+
+static void servo_output(bool enabled) {
+    if (enabled) {
+        GPIOPinConfigure(GPIO_PC7_WT1CCP1);
+        GPIOPinTypeTimer(GPIO_PORTC_BASE, GPIO_PIN_7);
+        TimerEnable(WTIMER1_BASE, TIMER_B);
+    } else {
+        GPIOPinWrite(GPIO_PORTC_BASE, GPIO_PIN_7, 0);
+        GPIOPinTypeGPIOOutput(GPIO_PORTC_BASE, GPIO_PIN_7);
+        GPIOPinWrite(GPIO_PORTC_BASE, GPIO_PIN_7, 0);
+        TimerDisable(WTIMER1_BASE, TIMER_B);
+    }
+}
+
 static void io_init(void) {
     enable(SYSCTL_PERIPH_GPIOC);
     enable(SYSCTL_PERIPH_GPIOF);
@@ -65,30 +83,45 @@ static void io_init(void) {
     GPIOIntClear(GPIO_PORTB_BASE, GPIO_PIN_2);
     GPIOIntEnable(GPIO_PORTB_BASE, GPIO_PIN_2);
 
-    GPIOPinConfigure(GPIO_PC7_WT1CCP1);
-    GPIOPinTypeTimer(GPIO_PORTC_BASE, GPIO_PIN_7);
     TimerConfigure(WTIMER1_BASE, TIMER_CFG_SPLIT_PAIR | TIMER_CFG_B_PWM);
     TimerLoadSet(WTIMER1_BASE, TIMER_B, 20000 * ticks_us - 1);
-    TimerMatchSet(WTIMER1_BASE, TIMER_B, (20000 - 1500) * ticks_us - 1);
+    servo_point(FRONT);
     TimerUpdateMode(WTIMER1_BASE, TIMER_B, TIMER_UP_MATCH_TIMEOUT);
-    TimerEnable(WTIMER1_BASE, TIMER_B);
+    servo_output(true);
 }
 
 static void scan(uint32_t now) {
     static const int order[] = {FRONT, LEFT, FRONT, RIGHT};
-    static const unsigned pulses[] = {1500, 1900, 1100};
     static unsigned index;
-    static uint32_t changed;
-    static bool waiting;
+    static uint32_t changed, applied_epoch;
+    static bool waiting, servo_off;
+    if (applied_epoch != car.scan_epoch) {
+        applied_epoch = car.scan_epoch;
+        waiting = false;
+        echo_phase = DISARMED;
+        index = 0;
+        changed = now;
+        car.scan_sector = car.servo_mode >= SERVO_CENTER && car.servo_mode <= SERVO_RIGHT
+            ? car.servo_mode - SERVO_CENTER : FRONT;
+        const bool off = car.servo_mode == SERVO_OFF;
+        if (!off)
+            servo_point(car.scan_sector);
+        if (off != servo_off)
+            servo_output(!off);
+        servo_off = off;
+    }
+    if (car.sonar_disabled)
+        return;
+    const bool automatic = car.servo_mode == SERVO_AUTO;
     /* Keep sampling ahead without shaking the IMU during stationary calibration. */
-    bool hold_at_center = car.command != 'J' && !car.imu_ready && car.imu_stamp &&
+    const bool hold_at_center = automatic && car.command != 'J' && !car.imu_ready && car.imu_stamp &&
         now - car.imu_stamp <= 1500;
     if (hold_at_center && index != 0) {
         waiting = false;
         echo_phase = DISARMED;
         index = 0;
         car.scan_sector = FRONT;
-        TimerMatchSet(WTIMER1_BASE, TIMER_B, (20000 - pulses[FRONT]) * ticks_us - 1);
+        servo_point(FRONT);
         changed = now;
     }
     if (!waiting && now - changed >= 140) {
@@ -106,10 +139,12 @@ static void scan(uint32_t now) {
                 mm = clib_echo_us_to_mm(us);
         }
         echo_phase = DISARMED;
-        car_measure(&car, order[index], mm, now);
-        if (!hold_at_center) index = (index + 1) % 4;
-        car.scan_sector = order[index];
-        TimerMatchSet(WTIMER1_BASE, TIMER_B, (20000 - pulses[order[index]]) * ticks_us - 1);
+        car_measure(&car, car.scan_sector, mm, now);
+        if (automatic && !hold_at_center) {
+            index = (index + 1) % (sizeof order / sizeof *order);
+            car.scan_sector = order[index];
+            servo_point(car.scan_sector);
+        }
         changed = now;
         waiting = false;
     }

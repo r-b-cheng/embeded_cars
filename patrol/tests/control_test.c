@@ -268,6 +268,51 @@ static void heading_and_reverse(void) {
     assert(c.state == FEEDBACK_FAULT && c.fault == 1 && !c.left && !c.right);
 }
 
+static void peripherals(void) {
+    Request r;
+    assert(!parse_request("1 U C 0 1", &r));
+    assert(!parse_request("1 H C 5 1", &r));
+    assert(!parse_request("1 H C 4 1", &r));
+    assert(!parse_request("1 H C 0 2", &r));
+    assert(parse_request("1 H B 55 1", &r) && r.full && r.peripherals);
+
+    Car c = {.command='F', .state=DRIVING, .feedback=true, .imu_ready=true, .left=40, .right=40};
+    ranges(&c, 100, 900, 900, 900);
+    assert(parse_request("2 H C 2 1", &r));
+    apply_request(&c, &r, 100);
+    assert(c.servo_mode == SERVO_AUTO && c.scan_epoch == 0 && c.rays[LEFT].measured);
+    car_command(&c, 'S', 110);
+    car_tick(&c, 110, false);
+    apply_request(&c, &r, 120);
+    assert(c.servo_mode == SERVO_LEFT && c.scan_sector == LEFT && !c.sonar_disabled && c.scan_epoch == 1);
+    assert(!c.rays[FRONT].measured && !c.last_valid_rays[RIGHT].measured);
+    apply_request(&c, &r, 130);
+    assert(c.scan_epoch == 1);
+    assert(parse_request("3 H C 4 0", &r));
+    apply_request(&c, &r, 140);
+    assert(c.servo_mode == SERVO_OFF && c.sonar_disabled && c.scan_epoch == 2);
+    char line[REPLY_SIZE];
+    uint32_t cursor = 0;
+    const int len = telemetry(line, &c, &r, (Event){0}, false, &cursor);
+    assert(len > 7 && strcmp(line + len - 7, " 4 0 2\n") == 0);
+    unsigned separators = 0;
+    for (int i = 0; i < len; ++i) separators += line[i] == ' ';
+    assert(separators == 66);
+
+    car_command(&c, 'F', 150);
+    car_tick(&c, 150, false);
+    assert(c.state == NO_RANGE && !c.left && !c.right);
+    car_command(&c, 'S', 160);
+    c.x = 100;
+    c.center_mm = 200;
+    assert(parse_request("4 H Z", &r));
+    apply_request(&c, &r, 170);
+    assert(c.scan_epoch == 3 && c.x == 0 && c.center_mm == 200);
+    assert(parse_request("5 H C 0 1", &r));
+    apply_request(&c, &r, 180);
+    assert(c.scan_epoch == 4 && c.servo_mode == SERVO_AUTO && !c.sonar_disabled);
+}
+
 static void at_server(void) {
     Car c = {.command = 'S'};
     radio_init(&c, NULL);
@@ -410,6 +455,7 @@ int main(void) {
     test_forward();
     motion_profiles();
     heading_and_reverse();
+    peripherals();
     at_server();
     persistence();
     measured_motion();

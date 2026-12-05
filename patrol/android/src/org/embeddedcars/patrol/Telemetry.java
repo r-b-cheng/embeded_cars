@@ -33,7 +33,7 @@ final class Telemetry {
             }
             rows.put(row.toString());
         }
-        return object("board_ms",f.boardMs,"state",Frame.STATES[f.state],"error",Frame.FAULTS[f.fault],
+        JSONObject snapshot = object("board_ms",f.boardMs,"state",Frame.STATES[f.state],"error",Frame.FAULTS[f.fault],
             "request",command,"applied",f.applied,"task_id",f.taskId,"task_target",f.target,
             "pwm_pct",array(f.pwmL,f.pwmR),"sonar",rays,"servo_target_deg",f.servo,
             "imu_ready",f.imuReady,"imu_ms",f.imuMs,"accel_g",accel,"gyro_deg_s",gyro,
@@ -46,5 +46,7 @@ final class Telemetry {
             "trace_id_ms_kind_a_b",array(f.traceId,f.traceMs,f.traceKind,f.traceA,f.traceB),"trace_skipped",f.skipped,
             "map_pose_mm_deg",array(Math.round(g.x),Math.round(g.y),Math.round(g.heading)),
             "cell_mm",Grid.CELL,"map_origin_mm",array((cx-5)*Grid.CELL,(cy-5)*Grid.CELL),"map_rows",rows);
+        if (f.peripherals) snapshot.put("servo_mode",Frame.SERVO_MODES[f.servoMode]).put("sonar_enabled",f.sonarEnabled);
+        return snapshot;
     }
 }

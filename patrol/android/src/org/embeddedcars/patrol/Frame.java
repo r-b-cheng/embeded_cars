@@ -8,7 +8,9 @@ final class Frame {
     final Ray[] rays = new Ray[3];
     int state, x, y, angle;
 
-    boolean full;
+    boolean full, peripherals, sonarEnabled;
+    int servoMode;
+    long scanEpoch;
     long boardMs, imuMs, rightPulses, rightTravel, centerTravel, uartErrors, resets, badRequests, maxTick;
     long eventId, eventMs, traceId, traceMs, skipped;
     int rightSpeed, leftRpm10, rightRpm10, centerSpeed, pwmL, pwmR, target, servo, fault;
@@ -17,20 +19,22 @@ final class Frame {
     String applied;
     static final String[] STATES = {"待命","行驶","障碍停车","回波无效","指令超时","SW1停车","目标完成","反馈异常","驱动线异常"};
     static final String[] FAULTS = {"正常","IMU未就绪","左轮无脉冲","右轮无脉冲","任务超时或无反馈","转向相反","停车电平异常"};
+    static final String[] SERVO_MODES = {"自动扫描", "固定正前", "固定左侧", "固定右侧", "关闭舵机信号"};
     boolean extended, imuReady, logFailed;
     int speed, taskId;
     long pulses, travel;
 
     static Frame parse(String line, int seq) {
         String[] t = line.split(" ", -1);
-        if ((t.length != 21 && t.length != 37 && t.length != 64) || !t[0].equals("T") || Integer.parseInt(t[1]) != seq)
+        if ((t.length != 21 && t.length != 37 && t.length != 64 && t.length != 67) || !t[0].equals("T") || Integer.parseInt(t[1]) != seq)
             throw new IllegalArgumentException("响应序号或格式错误");
         Frame f = new Frame();
         f.state = Integer.parseInt(t[2]);
         f.x = Integer.parseInt(t[3]);
         f.y = Integer.parseInt(t[4]);
         f.angle = Integer.parseInt(t[5]);
-        f.full = t.length == 64;
+        f.peripherals = t.length == 67;
+        f.full = t.length >= 64;
         f.extended = t.length >= 37;
         if (f.extended) {
             f.boardMs = Long.parseLong(t[21]);
@@ -44,6 +48,15 @@ final class Frame {
             f.eventMs = Long.parseLong(t[34]);
             f.eventCode = Integer.parseInt(t[35]);
             f.logFailed = Integer.parseInt(t[36]) != 0;
+        }
+        if (f.peripherals) {
+            f.servoMode = Integer.parseInt(t[64]);
+            int sonar = Integer.parseInt(t[65]);
+            f.scanEpoch = Long.parseLong(t[66]);
+            if (f.servoMode < 0 || f.servoMode >= SERVO_MODES.length || sonar < 0 || sonar > 1 ||
+                    (f.servoMode == SERVO_MODES.length - 1 && sonar == 1))
+                throw new IllegalArgumentException("外设状态");
+            f.sonarEnabled = sonar == 1;
         }
         if (f.full) {
             f.rightPulses = Long.parseLong(t[37]);

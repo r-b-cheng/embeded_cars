@@ -72,14 +72,14 @@ void sim_tick(uint32_t now) {
     int state = car.state;
     car_tick(&car, now, false);
     if (state != car.state) car_trace(&car, now, TR_CONTROL, car.state, car.fault);
-    if (now - ping >= 150) {
-        int sector = sequence[scan++ % 4];
+    if (!car.sonar_disabled && now - ping >= 150) {
+        int sector = car.servo_mode == SERVO_AUTO ? sequence[scan++ % 4] : car.scan_sector;
         double a = theta + degrees[sector] * pi / 180;
         int mm = 20;
         while (mm <= 4000 && !solid(x + mm * cos(a), y + mm * sin(a)))
             mm += 10;
         car_measure(&car, sector, mm <= 4000 ? mm : -1, now);
-        car.scan_sector = sequence[scan % 4];
+        if (car.servo_mode == SERVO_AUTO) car.scan_sector = sequence[scan % 4];
         ping = now;
     }
 }

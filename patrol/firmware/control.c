@@ -104,14 +104,34 @@ bool car_task(Car *car, char action, int id, int target, uint32_t now) {
     return true;
 }
 
+static bool parked(const Car *car) {
+    return car->command == 'S' && car->state == IDLE && !car->left && !car->right;
+}
+
+static void discard_scan(Car *car) {
+    ++car->scan_epoch;
+    for (int sector = FRONT; sector < SECTORS; ++sector) {
+        car->rays[sector] = (Ray){0};
+        car->last_valid_rays[sector] = (Ray){0};
+    }
+}
+
 void car_zero_pose(Car *car) {
-    if (car->command != 'S' || car->state != IDLE || car->left || car->right)
+    if (!parked(car))
         return;
     car->x = car->y = car->angle = car->yaw_deg = 0;
-    for (int sector = FRONT; sector < SECTORS; ++sector) {
-        car->rays[sector].measured = false;
-        car->last_valid_rays[sector].measured = false;
-    }
+    discard_scan(car);
+}
+
+void car_configure_scan(Car *car, int mode, bool sonar_enabled) {
+    if (!parked(car) || mode < SERVO_AUTO || mode > SERVO_OFF || (mode == SERVO_OFF && sonar_enabled))
+        return;
+    if (car->servo_mode == mode && car->sonar_disabled == !sonar_enabled)
+        return;
+    car->servo_mode = mode;
+    car->sonar_disabled = !sonar_enabled;
+    car->scan_sector = mode >= SERVO_CENTER && mode <= SERVO_RIGHT ? mode - SERVO_CENTER : FRONT;
+    discard_scan(car);
 }
 
 bool car_command(Car *car, char command, uint32_t now) {

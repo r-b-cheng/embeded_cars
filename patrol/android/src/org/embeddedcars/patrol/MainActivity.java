@@ -24,7 +24,7 @@ public final class MainActivity extends Activity {
     Pilot pilot = new Pilot();
     MapView map;
     TextView info, ranges;
-    Button link, pwmControl, reverseHold, reverseDistance;
+    Button link, pwmControl, reverseHold, reverseDistance, peripheralControl;
     final Handler ui = new Handler(Looper.getMainLooper());
     final ExecutorService worker = Executors.newSingleThreadExecutor();
     static final ThreadPoolExecutor mapWrites = new ThreadPoolExecutor(1,1,0,TimeUnit.SECONDS,
@@ -33,7 +33,7 @@ public final class MainActivity extends Activity {
     volatile ServerSocket listener;
     volatile int session;
     int seq, taskId;
-    String task;
+    String task, pendingPeripheral;
     DriveLog log;
     SmartPilot smart;
     TextView details;
@@ -127,6 +127,7 @@ public final class MainActivity extends Activity {
             map.panY += (map.getHeight() / 2f - map.sy(grid.x));
             map.invalidate();
         });
+        peripheralControl = button(actions, "外设", this::peripheralDialog);
         Button stop = button(actions, "停车", () -> halt("已请求停车"));
         stop.setTextColor(Color.rgb(156, 47, 38));
         render();
@@ -171,7 +172,81 @@ public final class MainActivity extends Activity {
         return reverseMotion() || "Y ".equals(wirePrefix);
     }
     boolean reverseMotion() {
-        return "U ".equals(wirePrefix);
+        return "H ".equals(wirePrefix) || "U ".equals(wirePrefix);
+    }
+
+    void peripheralDialog() {
+        if (!online || last == null || !last.peripherals) return;
+        halt("停车设置外设");
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(20), 0, dp(20), 0);
+        Spinner servoMode = new Spinner(this);
+        servoMode.setContentDescription("舵机模式");
+        ArrayAdapter<String> modes = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, Frame.SERVO_MODES);
+        modes.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        servoMode.setAdapter(modes);
+        servoMode.setSelection(last.servoMode);
+        form.addView(servoMode);
+        CheckBox sonar = new CheckBox(this);
+        sonar.setText("开启超声测距");
+        sonar.setChecked(last.sonarEnabled);
+        form.addView(sonar);
+        servoMode.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                boolean active = position != Frame.SERVO_MODES.length - 1;
+                sonar.setEnabled(active);
+                if (!active) sonar.setChecked(false);
+            }
+            public void onNothingSelected(AdapterView<?> parent) {}
+        });
+        new AlertDialog.Builder(this).setTitle("舵机和超声测距")
+            .setMessage("自动导航需要开启自动扫描和超声测距。")
+            .setView(form).setNegativeButton("取消", null)
+            .setNeutralButton("坐标归零", (d,w) -> new AlertDialog.Builder(this)
+                .setTitle("从当前位置开始新测区？")
+                .setMessage("小车相对坐标和航向会归零，当前地图和途经点将清空。累计轮程和日志会保留。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("开始新测区", (a,b) -> queuePeripheral("Z")).show())
+            .setPositiveButton("应用", (d,w) -> {
+                int mode = servoMode.getSelectedItemPosition();
+                queuePeripheral("C " + mode + " " + (mode != Frame.SERVO_MODES.length - 1 && sonar.isChecked() ? 1 : 0));
+            }).show();
+    }
+
+    void queuePeripheral(String command) {
+        if (!online || last == null || !last.peripherals) return;
+        halt("等待车端确认停车");
+        pendingPeripheral = command;
+    }
+
+    void resetMap(boolean reuse) {
+        Grid next = new Grid();
+        if (reuse)
+            System.arraycopy(grid.evidence, 0, next.evidence, 0, next.evidence.length);
+        else
+            pilot.goals.clear();
+        grid = next;
+        map.grid = grid;
+        map.panX = map.panY = 0;
+    }
+
+    void confirmPeripheral(String action, Frame before, Frame after) {
+        pendingPeripheral = null;
+        if ("Z".equals(action)) {
+            if (before.scanEpoch == after.scanEpoch) {
+                halt("车端未确认归零");
+                return;
+            }
+            resetMap(false);
+            save();
+            halt("相对坐标已归零 · 新测区");
+        } else {
+            String[] requested = action.split(" ");
+            boolean accepted = after.servoMode == Integer.parseInt(requested[1]) &&
+                after.sonarEnabled == "1".equals(requested[2]);
+            halt(accepted ? "外设设置已生效" : "车端未确认外设设置");
+        }
     }
     void pwmDialog() {
         if (!motionProfiles()) return;
@@ -303,6 +378,7 @@ public final class MainActivity extends Activity {
         if (!why.equals(pilot.status)) note("STATUS",why);
         noRangeSince = 0;
         task = null;
+        pendingPeripheral = null;
         manual = desired = 'S';
         pilot.stop(why);
         render();
@@ -314,6 +390,7 @@ public final class MainActivity extends Activity {
         }
         noRangeSince = 0;
         task = null;
+        pendingPeripheral = null;
         manual = desired = 'S';
         smart.cancel();
         pilot.start(m, grid, SystemClock.elapsedRealtime());
@@ -410,14 +487,24 @@ public final class MainActivity extends Activity {
             }
         });
     }
+    String nextCommand() {
+        if (pendingPeripheral != null) {
+            boolean parked = last != null && last.state == 0 && "S".equals(last.applied) &&
+                last.pwmL == 0 && last.pwmR == 0;
+            return parked ? pendingPeripheral : "S";
+        }
+        if (task != null) return task;
+        if (manual == 'B' && reverseMotion()) return "B " + Math.min(motionPwm,60) + " 1";
+        if (manual != 'S' && motionProfiles()) return manual + " " + motionPwm + " 0";
+        return pilot.wireCommand(grid, desired);
+    }
+
     void exchange(int generation, InputStream in, OutputStream out, boolean first, boolean reuse) {
         if (generation != session || !online)
             return;
-        final String prefix = first ? "U " : wirePrefix;
-        final String action = first ? "S" : task != null ? task :
-            manual == 'B' && reverseMotion() ? "B " + Math.min(motionPwm,60) + " 1" :
-            manual != 'S' && motionProfiles() ? manual + " " + motionPwm + " 0" :
-                pilot.wireCommand(grid, desired);
+        final String prefix = first ? "H " : wirePrefix;
+        final Frame before = last;
+        final String action = first ? "S" : nextCommand();
         final int id = seq = (seq + 1) & 65535;
         worker.execute(() -> {
             try {
@@ -431,6 +518,7 @@ public final class MainActivity extends Activity {
                     } catch (SocketTimeoutException e) {
                         if (!first) throw e;
                         switch (command) {
+                            case "H S": command = "U S"; break;
                             case "U S": command = "Y S"; break;
                             case "Y S": command = "X S"; break;
                             case "X S": command = "W S"; break;
@@ -448,19 +536,14 @@ public final class MainActivity extends Activity {
                         return;
                     if (first) {
                         wirePrefix = accepted.substring(0, accepted.length() - 1);
-                        Grid next = new Grid();
-                        if (reuse)
-                            System.arraycopy(grid.evidence, 0, next.evidence, 0, next.evidence.length);
-                        grid = next;
-                        map.grid = grid;
-                        if (!reuse)
-                            pilot.goals.clear();
-                        map.panX = map.panY = 0;
+                        resetMap(reuse);
                         pilot.status = "已连接";
                     }
                     last = f;
                     sent = accepted;
                     received = SystemClock.elapsedRealtime();
+                    if (action.equals(pendingPeripheral))
+                        confirmPeripheral(action, before, f);
                     grid.accept(f);
                     long now = SystemClock.elapsedRealtime();
                     desired = manual == 'S' ? pilot.step(grid, f, now) : manual;
@@ -536,6 +619,7 @@ public final class MainActivity extends Activity {
         final boolean allowReverse = online && last != null && last.imuReady && reverseMotion();
         reverseHold.setEnabled(allowReverse);
         reverseDistance.setEnabled(allowReverse);
+        peripheralControl.setEnabled(online && last != null && last.peripherals);
         info.setText((online ? "在线" : "离线") + "  ·  " + pilot.status + "  ·  " + grid.fix);
         String text = "灰色 未知　白色 可通行　深色 障碍";
         if (last != null) {
@@ -552,6 +636,8 @@ public final class MainActivity extends Activity {
                 +String.format(Locale.ROOT,"\n左/右 %.1f / %.1f RPM　车速 %d mm/s　累计 %d mm",
                     last.leftRpm10/10.0,last.rightRpm10/10.0,last.centerSpeed,last.centerTravel);
             if (last.fault != 0) text += "　"+Frame.FAULTS[last.fault];
+            if (last.peripherals && (last.servoMode != 0 || !last.sonarEnabled))
+                text += "\n" + Frame.SERVO_MODES[last.servoMode] + (last.sonarEnabled ? " · 测距开启" : " · 测距关闭");
         }
         if (log.diskError || log.dropped.get() > 0) text += "　日志缺口 "+log.dropped.get();
         ranges.setText(text);

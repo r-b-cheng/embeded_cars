@@ -40,13 +40,17 @@ bool parse_request(const char *line, Request *r) {
     if (!integer(&line, 0, 65535, &seq) || *line++ != ' ')
         return false;
     *r = (Request){.seq = (unsigned)seq};
-    const bool reverse_supported = strncmp(line, "U ", 2) == 0;
+    r->peripherals = strncmp(line, "H ", 2) == 0;
+    const bool reverse_supported = r->peripherals || strncmp(line, "U ", 2) == 0;
     const bool profiles = reverse_supported || strncmp(line, "Y ", 2) == 0;
     const bool test_protocol = strncmp(line, "X ", 2) == 0;
     r->full = profiles || test_protocol || strncmp(line, "W ", 2) == 0;
     r->extended = r->full || strncmp(line, "V ", 2) == 0;
     if (r->extended) line += 2;
     r->action = *line++;
+    if (r->peripherals && r->action == 'C')
+        return *line++ == ' ' && integer(&line, SERVO_AUTO, SERVO_OFF, &r->x) &&
+            *line++ == ' ' && integer(&line, 0, 1, &r->y) && !*line && (r->x != SERVO_OFF || !r->y);
     if (r->extended && (r->action == 'D' || r->action == 'A')) {
         bool distance = r->action == 'D';
         const int low = distance ? (reverse_supported ? -REVERSE_LIMIT_MM : 10) : -360;
@@ -65,6 +69,10 @@ bool parse_request(const char *line, Request *r) {
 }
 
 void apply_request(Car *car, const Request *r, uint32_t now) {
+    if (r->action == 'C') {
+        car_configure_scan(car, r->x, r->y != 0);
+        return;
+    }
     if (r->action == 'Z') {
         car_zero_pose(car);
         return;
@@ -91,7 +99,7 @@ void apply_request(Car *car, const Request *r, uint32_t now) {
 }
 
 int telemetry(char reply[REPLY_SIZE], const Car *v, const Request *request, Event e, bool log_failed, uint32_t *trace_cursor) {
-    _Static_assert(REPLY_SIZE >= 64 * 12 + 2, "64 bounded ASCII fields");
+    _Static_assert(REPLY_SIZE >= 67 * 12 + 2, "67 bounded ASCII fields");
     int state = v->state;
     if (!request->extended && state > BUTTON) state = state == DONE ? IDLE : NO_RANGE;
     int n = snprintf(reply, REPLY_SIZE, "T %u %d %d %d %d", request->seq, state, (int)v->x, (int)v->y,
@@ -133,6 +141,9 @@ int telemetry(char reply[REPLY_SIZE], const Car *v, const Request *request, Even
             (unsigned long)id, (unsigned long)trace.ms, trace.kind, trace.a, trace.b,
             (unsigned long)missed);
     }
+    if (request->peripherals)
+        n += snprintf(reply + n, REPLY_SIZE - (size_t)n, " %d %d %lu", v->servo_mode,
+            !v->sonar_disabled, (unsigned long)v->scan_epoch);
     reply[n++] = '\n';
     reply[n] = 0;
     return n;

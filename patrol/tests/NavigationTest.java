@@ -73,6 +73,24 @@ public final class NavigationTest {
         assert p.mode == Pilot.Mode.IDLE;
     }
 
+    static void peripheralFrames() {
+        String[] legacy = new String[64];
+        Arrays.fill(legacy, "0");
+        legacy[0] = "T";
+        legacy[1] = "42";
+        legacy[46] = "S";
+        String line = String.join(" ", legacy);
+        assert !Frame.parse(line, 42).peripherals;
+        Frame fixed = Frame.parse(line + " 2 1 20", 42);
+        assert fixed.peripherals && fixed.sonarEnabled && fixed.servoMode == 2 && fixed.scanEpoch == 20;
+        Frame off = Frame.parse(line + " 4 0 21", 42);
+        assert !off.sonarEnabled && off.servoMode == 4 && off.scanEpoch == 21;
+        try {
+            Frame.parse(line + " 4 1 21", 42);
+            throw new AssertionError("Off mode accepted with sonar enabled");
+        } catch (IllegalArgumentException expected) {}
+    }
+
     /* Same app pilot and parser, driven by accelerated native simulation. */
     static void serve(String mission) throws Exception {
         BufferedReader in = new BufferedReader(new InputStreamReader(System.in));
@@ -105,6 +123,7 @@ public final class NavigationTest {
         }
         mapping();
         paths();
+        peripheralFrames();
         System.out.println("Android mapping, landmark correction and replanning passed");
     }
 }
