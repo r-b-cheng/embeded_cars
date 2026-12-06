@@ -19,6 +19,8 @@ final class VisionGrid {
     private final int[] touched = new int[floor.length];
     private final byte[] strongFloor = new byte[floor.length], strongObstacle = new byte[floor.length];
     private final byte[] baseline;
+    private final Map<Integer, Views> planeViews = new HashMap<>();
+    private final boolean[] planePreview = new boolean[floor.length], planeFloor = new boolean[floor.length];
     private final boolean[] suspectObstacle = new boolean[floor.length];
     private final Map<Integer, Views> groundViews = new HashMap<>(), obstacleViews = new HashMap<>();
     private int count;
@@ -89,6 +91,24 @@ final class VisionGrid {
         }
     }
 
+    static boolean depthAgreesWithFloor(int referenceHits, int ground, int above, int below) {
+        int total = ground + above + below;
+        // A visible tracked floor and near-zero floor points indicate a coherent depth error.
+        return referenceHits < 5 || total < 30 || ground * 20 >= total || above * 10 < total * 9;
+    }
+
+    void observePlane(Basis basis, float x, float z, boolean depthConfirmed, float cameraForward, float cameraLeft) {
+        int cell = basis.cell(x, z);
+        if (cell < 0) return;
+        planePreview[cell] = true;
+        if (!depthConfirmed || obstacle[cell] > 0) return;
+        Views views = planeViews.computeIfAbsent(cell, key -> new Views());
+        views.add(cameraForward, cameraLeft);
+        planeFloor[cell] = views.count >= CLEAR_VIEWS;
+        if (suspectObstacle[cell] || (baseline != null && baseline[cell] >= 2))
+            groundViews.computeIfAbsent(cell, key -> new Views()).add(cameraForward, cameraLeft);
+    }
+
     void observePreview(Basis basis, float x, float y, float z) {
         if (Math.abs(y - basis.y) > FLOOR_TOLERANCE) return;
         int cell = basis.cell(x, z);
@@ -113,6 +133,8 @@ final class VisionGrid {
             if (previewSamples[cell] >= 4 && previews[cell] < 2) ++previews[cell];
             if ((mask & OBSTACLE) != 0 || obstacleVote > 0) {
                 groundViews.remove(cell);
+                planeViews.remove(cell);
+                planeFloor[cell] = false;
                 if (obstacleVote == 0 && obstacle[cell] == 0) {
                     // A few strong pixels are ambiguous. Confirm them from another viewpoint.
                     suspectObstacle[cell] = true;
@@ -142,9 +164,9 @@ final class VisionGrid {
                 if (obstacle[i] == 0 && cleared) cells[i] = -8;
             } else if (obstacle[i] > 0 || (uncertain && !cleared)) {
                 cells[i] = 0;
-            } else if (floor[i] >= REQUIRED_VOTES) {
+            } else if (floor[i] >= REQUIRED_VOTES || planeFloor[i]) {
                 cells[i] = -8;
-            } else if (cells[i] == 0 && previews[i] >= 2) {
+            } else if (cells[i] == 0 && (previews[i] >= 2 || planePreview[i])) {
                 cells[i] = Grid.VISUAL_PREVIEW;
             }
         }

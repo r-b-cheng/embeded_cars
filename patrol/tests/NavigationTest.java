@@ -336,6 +336,31 @@ public final class NavigationTest {
         assert supplement.snapshot()[origin] >= 2;
     }
 
+    static void validateDepthAgainstGround() {
+        assert !VisionGrid.depthAgreesWithFloor(12, 8, 32392, 0);
+        assert VisionGrid.depthAgreesWithFloor(12, 300, 30, 0);
+        assert VisionGrid.depthAgreesWithFloor(0, 0, 100, 0);
+        VisionGrid.Basis basis = new VisionGrid.Basis(0, 0, 0, 1, 0);
+        int origin = Grid.cell(0, 0), ahead = Grid.cell(200, 0);
+        VisionGrid survey = new VisionGrid();
+        for (int i = 0; i < 4; i++) {
+            survey.observePlane(basis, 0, 0, true, 0, 0);
+            survey.observePlane(basis, .2f, 0, false, .15f * i, 0);
+        }
+        assert survey.snapshot()[origin] == Grid.VISUAL_PREVIEW;
+        assert survey.snapshot()[ahead] == Grid.VISUAL_PREVIEW;
+        survey.observePlane(basis, 0, 0, true, .15f, 0);
+        assert survey.snapshot()[origin] == Grid.VISUAL_PREVIEW;
+        survey.observePlane(basis, 0, 0, true, .3f, 0);
+        assert survey.snapshot()[origin] < 0;
+        survey.observe(basis, 0, .2f, 0, 255);
+        survey.finishFrame(.30f, 0);
+        assert survey.snapshot()[origin] == 0;
+        survey.observe(basis, 0, .2f, 0, 255);
+        survey.finishFrame(.45f, 0);
+        assert survey.snapshot()[origin] >= 2;
+    }
+
     public static void main(String[] args) throws Exception {
         if (args.length > 0) {
             serve(args[0]);
@@ -346,6 +371,7 @@ public final class NavigationTest {
         narrowCorridor();
         visualMapping();
         supplementVisualMap();
+        validateDepthAgainstGround();
         peripheralFrames();
         System.out.println("Android mapping, landmark correction and replanning passed");
     }

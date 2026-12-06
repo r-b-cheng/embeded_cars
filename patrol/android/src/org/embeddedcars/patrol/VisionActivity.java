@@ -27,7 +27,6 @@ import android.widget.TextView;
 import com.google.ar.core.Anchor;
 import com.google.ar.core.ArCoreApk;
 import com.google.ar.core.Camera;
-import com.google.ar.core.CameraIntrinsics;
 import com.google.ar.core.Config;
 import com.google.ar.core.Coordinates2d;
 import com.google.ar.core.DepthPoint;
@@ -49,6 +48,7 @@ import javax.microedition.khronos.opengles.GL10;
 public final class VisionActivity extends Activity {
     private static final String TAG = "PatrolVision";
     private static final int CAMERA_REQUEST = 1;
+    private static final float[] TEXTURE_CORNERS = {0, 0, 1, 0, 0, 1};
     private static final float AHEAD_MIN_METRES = .50f;
     private static final int EXTERNAL_TEXTURE = 0x8d65;
     private static final float[] SCREEN = {-1, -1, 1, -1, -1, 1, 1, 1};
@@ -359,6 +359,15 @@ public final class VisionActivity extends Activity {
         private final float[] uv = new float[8], cameraPoint = new float[3], worldPoint = new float[3];
         private final float[] view = new float[16], projection = new float[16], viewProjection = new float[16];
         private final float[] vertex = new float[4], projected = new float[4];
+        private final float[] textureRays = new float[6];
+        private static final int RAW_SAMPLE_LIMIT = 30000;
+        private final float[] rawX = new float[RAW_SAMPLE_LIMIT], rawY = new float[RAW_SAMPLE_LIMIT],
+            rawZ = new float[RAW_SAMPLE_LIMIT];
+        private final byte[] rawConfidence = new byte[RAW_SAMPLE_LIMIT];
+        private long nextPlaneSample;
+        private int planeHits, planeDepthHits, rejectedDepthFrames, directionCm;
+        private Pose lastPlaneView;
+        private boolean depthMisaligned;
         private VisionGrid grid;
         private Anchor start;
         private float[] forwardOffset;
@@ -462,7 +471,7 @@ public final class VisionActivity extends Activity {
             if (tracking == TrackingState.TRACKING && frame.getTimestamp() != poseTimestamps[poseCursor]) {
                 poseCursor = (poseCursor + 1) % POSE_HISTORY;
                 poseTimestamps[poseCursor] = frame.getTimestamp();
-                framePoses[poseCursor] = camera.getPose();
+                framePoses[poseCursor] = camera.getDisplayOrientedPose();
             }
             if (tracking != previousTracking) {
                 if (tracking != TrackingState.TRACKING) {
@@ -474,7 +483,7 @@ public final class VisionActivity extends Activity {
             }
             long now = SystemClock.elapsedRealtime();
             if (tracking == TrackingState.TRACKING && tap != null && forwardOffset == null) {
-                mark(frame, camera.getPose(), now);
+                mark(frame, camera, now);
                 nextMarks = nextStatus = 0;
             }
             tap = null;
@@ -500,7 +509,9 @@ public final class VisionActivity extends Activity {
                 previousBasis = basis != null;
                 Log.i(TAG, previousBasis ? "Map anchor tracking" : "Map anchor tracking paused");
                 nextStatus = 0;
-                lastLowConfidenceView = lastPreviewView = null;
+                lastLowConfidenceView = lastPreviewView = lastPlaneView = null;
+                planeHits = 0;
+                nextPlaneSample = 0;
             }
             if (tracking == TrackingState.TRACKING && now >= nextSample) {
                 nextSample = now + 120;
@@ -525,7 +536,8 @@ public final class VisionActivity extends Activity {
                 if (hit.getTrackable().getTrackingState() != TrackingState.TRACKING) continue;
                 if (hit.getTrackable() instanceof Plane) {
                     Plane plane = (Plane)hit.getTrackable();
-                    if (plane.getType() == Plane.Type.HORIZONTAL_UPWARD_FACING && plane.isPoseInPolygon(point))
+                    if (plane.getType() == Plane.Type.HORIZONTAL_UPWARD_FACING
+                        && (plane.isPoseInPolygon(point) || nearPlaneEdge(plane, point)))
                         return hit;
                 } else if (floor == null && hit.getTrackable() instanceof DepthPoint) {
                     floor = hit;
@@ -539,6 +551,36 @@ public final class VisionActivity extends Activity {
             float sideY = y + (y + offset < height ? offset : -offset);
             Pose centre = floor.getHitPose(), horizontal = depthHit(frame, sideX, y), vertical = depthHit(frame, x, sideY);
             return horizontalPatch(centre, horizontal, vertical) ? floor : null;
+        }
+
+        private boolean nearPlaneEdge(Plane plane, Pose hit) {
+            float[] local = plane.getCenterPose().inverse().transformPoint(hit.getTranslation());
+            FloatBuffer polygon = plane.getPolygon();
+            int size = polygon.limit();
+            if (size < 6) return false;
+            for (int a = size - 2, b = 0; b < size; a = b, b += 2) {
+                float x = polygon.get(a), z = polygon.get(a + 1);
+                float dx = polygon.get(b) - x, dz = polygon.get(b + 1) - z;
+                float length = dx * dx + dz * dz;
+                if (length == 0) continue;
+                float along = Math.max(0, Math.min(1, ((local[0] - x) * dx + (local[2] - z) * dz) / length));
+                if (Math.hypot(local[0] - x - along * dx, local[2] - z - along * dz) <= .08) return true;
+            }
+            return false;
+        }
+
+        private Pose groundDirection(Camera camera, float x, float y) {
+            if (start == null || start.getTrackingState() != TrackingState.TRACKING) return null;
+            camera.getProjectionMatrix(projection, 0, .05f, 10f);
+            Pose eye = camera.getDisplayOrientedPose();
+            float[] ray = {(2 * x / width - 1 + projection[8]) / projection[0],
+                (1 - 2 * y / height + projection[9]) / projection[5], -1};
+            float[] rotated = eye.rotateVector(ray);
+            if (rotated[1] >= -.15f) return null;
+            float depth = (start.getPose().ty() - eye.ty()) / rotated[1];
+            if (depth < .25f || depth > 3f) return null;
+            return Pose.makeTranslation(eye.tx() + rotated[0] * depth, start.getPose().ty(),
+                eye.tz() + rotated[2] * depth);
         }
 
         private Pose depthHit(com.google.ar.core.Frame frame, float x, float y) {
@@ -562,22 +604,22 @@ public final class VisionActivity extends Activity {
             return Math.hypot(destination.tx() - origin.tx(), destination.tz() - origin.tz()) >= AHEAD_MIN_METRES;
         }
 
-        private void mark(com.google.ar.core.Frame frame, Pose cameraPose, long now) {
-            HitResult hit = groundHit(frame, cameraPose, tap[0], tap[1]);
-            if (hit == null) {
-                notice = "此处未确认地面。斜向地砖缝，缓慢横移后再点空地。";
-            } else if (start == null) {
-                start = session.createAnchor(Pose.makeTranslation(hit.getHitPose().getTranslation()));
-                markedOrigin = true;
-                Log.i(TAG, "Ground origin selected using " + hit.getTrackable().getClass().getSimpleName());
-                notice = null;
-            } else if (start.getTrackingState() == TrackingState.TRACKING) {
-                if (farEnough(hit.getHitPose())) {
-                    Pose ahead = hit.getHitPose();
-                    setForward(ahead.tx(), ahead.tz());
+        private void mark(com.google.ar.core.Frame frame, Camera camera, long now) {
+            if (start == null) {
+                HitResult hit = groundHit(frame, camera.getPose(), tap[0], tap[1]);
+                if (hit == null) {
+                    notice = "此处未确认地面。斜向地砖缝，缓慢横移后再点空地。";
                 } else {
-                    notice = "前方点离起点太近，请沿车头方向再远一点（至少 50 cm）。";
+                    start = session.createAnchor(Pose.makeTranslation(hit.getHitPose().getTranslation()));
+                    markedOrigin = true;
+                    Log.i(TAG, "Ground origin selected using " + hit.getTrackable().getClass().getSimpleName());
+                    notice = null;
                 }
+            } else {
+                Pose ahead = groundDirection(camera, tap[0], tap[1]);
+                if (ahead == null) notice = "将镜头斜向同一块地面，再点前方。";
+                else if (farEnough(ahead)) setForward(ahead.tx(), ahead.tz());
+                else notice = "前方点离起点太近。30 cm 地砖可选前方两格。";
             }
             noticeUntil = now + 3500;
         }
@@ -585,15 +627,21 @@ public final class VisionActivity extends Activity {
         private void setForward(float x, float z) {
             Pose origin = start.getPose();
             forwardOffset = origin.inverse().transformPoint(new float[]{x, origin.ty(), z});
+            directionCm = Math.round((float)Math.hypot(x - origin.tx(), z - origin.tz()) * 100);
             markedDirection = true;
             notice = null;
             Log.i(TAG, "Ground heading selected");
         }
 
         private void showMarks(com.google.ar.core.Frame frame, Camera camera, boolean tracking) {
-            HitResult centre = tracking && forwardOffset == null
-                ? groundHit(frame, camera.getPose(), width * .5f, height * .5f) : null;
-            boolean available = centre != null && farEnough(centre.getHitPose());
+            boolean available = false;
+            if (tracking && forwardOffset == null) {
+                if (start == null) available = groundHit(frame, camera.getPose(), width * .5f, height * .5f) != null;
+                else {
+                    Pose centre = groundDirection(camera, width * .5f, height * .5f);
+                    available = centre != null && farEnough(centre);
+                }
+            }
             float[] origin = null, ahead = null;
             boolean hasForward = forwardOffset != null;
             if (tracking && start != null && start.getTrackingState() == TrackingState.TRACKING) {
@@ -605,9 +653,10 @@ public final class VisionActivity extends Activity {
                 if (hasForward) ahead = project(originPose.transformPoint(forwardOffset));
             }
             float[] originMark = origin, forwardMark = ahead;
+            boolean reticleAvailable = available;
             int scan = generation;
             runOnUiThread(() -> {
-                if (running && scan == scanGeneration) marks.show(available, originMark, forwardMark, hasForward);
+                if (running && scan == scanGeneration) marks.show(reticleAvailable, originMark, forwardMark, hasForward);
             });
         }
 
@@ -631,13 +680,63 @@ public final class VisionActivity extends Activity {
         }
 
         private void sample(com.google.ar.core.Frame frame, Camera camera, VisionGrid.Basis basis) {
-            sampleRaw(frame, camera, basis);
             if (basis != null) {
                 ++alignedFrames;
+                long now = SystemClock.elapsedRealtime();
+                if (now >= nextPlaneSample) {
+                    nextPlaneSample = now + 300;
+                    samplePlane(frame, camera, basis);
+                }
+                frame.transformCoordinates2d(Coordinates2d.TEXTURE_NORMALIZED, TEXTURE_CORNERS,
+                    Coordinates2d.OPENGL_NORMALIZED_DEVICE_COORDINATES, textureRays);
+                camera.getProjectionMatrix(projection, 0, .05f, 10f);
+            }
+            sampleRaw(frame, camera, basis);
+            if (basis != null) {
                 samplePreview(frame, camera, basis);
                 Pose pose = camera.getPose();
                 grid.finishFrame(basis.forward(pose.tx(), pose.tz()), basis.left(pose.tx(), pose.tz()));
             }
+        }
+
+        private void samplePlane(com.google.ar.core.Frame frame, Camera camera, VisionGrid.Basis basis) {
+            Pose pose = camera.getPose();
+            float cameraForward = basis.forward(pose.tx(), pose.tz()), cameraLeft = basis.left(pose.tx(), pose.tz());
+            boolean distinctView = moved(pose, lastPlaneView);
+            int hits = 0;
+            for (int row = 1; row < 9; ++row) {
+                for (int col = 1; col < 9; ++col) {
+                    HitResult ground = null, surface = null;
+                    for (HitResult hit : frame.hitTest(width * col / 9f, height * row / 9f)) {
+                        if (hit.getTrackable().getTrackingState() != TrackingState.TRACKING) continue;
+                        if (surface == null && hit.getTrackable() instanceof DepthPoint) surface = hit;
+                        if (ground == null && hit.getTrackable() instanceof Plane) {
+                            Plane plane = (Plane)hit.getTrackable();
+                            Pose location = hit.getHitPose();
+                            if (plane.getType() != Plane.Type.HORIZONTAL_UPWARD_FACING
+                                || Math.abs(location.ty() - basis.y) > .06f || !plane.isPoseInPolygon(location)) continue;
+                            ground = hit;
+                        }
+                        // A depth hit just behind the plane may still validate that surface.
+                        if (ground != null && surface != null) break;
+                    }
+                    if (ground == null) continue;
+                    ++hits;
+                    if (!distinctView) continue;
+                    Pose point = ground.getHitPose();
+                    boolean corroborated = false;
+                    if (surface != null) {
+                        Pose measured = surface.getHitPose();
+                        if (surface.getDistance() < ground.getDistance() - .07f) continue;
+                        corroborated = Math.abs(measured.ty() - point.ty()) <= .04f
+                            && Math.hypot(measured.tx() - point.tx(), measured.tz() - point.tz()) <= .07f;
+                        if (corroborated) ++planeDepthHits;
+                    }
+                    grid.observePlane(basis, point.tx(), point.tz(), corroborated, cameraForward, cameraLeft);
+                }
+            }
+            planeHits = hits;
+            if (distinctView && hits > 0) lastPlaneView = pose;
         }
 
         private boolean moved(Pose cameraPose, Pose priorView) {
@@ -661,10 +760,11 @@ public final class VisionActivity extends Activity {
                     mappedRawTimestamp = timestamp;
                     ++rawFramesMapped;
                 }
-                DepthProjection projection = new DepthProjection(camera, camera.getPose(), w, h);
-                int raw = 0, valid = 0;
-                boolean moving = basis != null && moved(projection.pose, lastLowConfidenceView);
-                int stride = Math.max(1, w / 160);
+                DepthProjection projector = basis == null ? null
+                    : new DepthProjection(camera.getDisplayOrientedPose(), textureRays, projection, w, h);
+                int raw = 0, valid = 0, samples = 0, floor = 0, above = 0, below = 0;
+                boolean moving = projector != null && moved(projector.pose, lastLowConfidenceView);
+                int stride = Math.max(1, (int)Math.ceil(Math.sqrt(w * h / (double)RAW_SAMPLE_LIMIT)));
                 for (int row = 0; row < h; row += stride) {
                     int distanceRow = mm.position() + row * distances.getRowStride();
                     int scoreRow = quality.position() + row * scores.getRowStride();
@@ -678,15 +778,30 @@ public final class VisionActivity extends Activity {
                             && (!moving || value > 2500 || certainty < VisionGrid.LOW_CONFIDENCE)) continue;
                         ++valid;
                         if (basis == null) continue;
-                        projection.point(col, row, value, cameraPoint, worldPoint);
+                        if (samples >= RAW_SAMPLE_LIMIT) continue;
+                        projector.point(col, row, value, cameraPoint, worldPoint);
                         float height = worldPoint[1] - basis.y;
-                        if (height < -VisionGrid.FLOOR_TOLERANCE) ++belowFloor;
-                        else if (height > VisionGrid.FLOOR_TOLERANCE) ++aboveFloor;
-                        else ++groundSamples;
-                        grid.observe(basis, worldPoint[0], worldPoint[1], worldPoint[2], certainty);
+                        if (height < -VisionGrid.FLOOR_TOLERANCE) ++below;
+                        else if (height > VisionGrid.FLOOR_TOLERANCE) ++above;
+                        else ++floor;
+                        rawX[samples] = worldPoint[0];
+                        rawY[samples] = worldPoint[1];
+                        rawZ[samples] = worldPoint[2];
+                        rawConfidence[samples++] = (byte)certainty;
                     }
                 }
-                if (moving && valid > 0) lastLowConfidenceView = projection.pose;
+                groundSamples += floor;
+                aboveFloor += above;
+                belowFloor += below;
+                if (samples > 0) {
+                    depthMisaligned = !VisionGrid.depthAgreesWithFloor(planeHits, floor, above, below);
+                    if (depthMisaligned) ++rejectedDepthFrames;
+                    else {
+                        for (int i = 0; i < samples; ++i)
+                            grid.observe(basis, rawX[i], rawY[i], rawZ[i], rawConfidence[i] & 255);
+                        if (moving) lastLowConfidenceView = projector.pose;
+                    }
+                }
                 rawPoints = raw;
                 usablePoints = valid;
                 if (fresh && depthFrames == 1) Log.i(TAG, "First raw depth image: " + w + "x" + h + ", pixels=" + raw);
@@ -716,7 +831,7 @@ public final class VisionActivity extends Activity {
                 if (!moved(pose, lastPreviewView)) return;
                 ++previewFrames;
                 int w = depth.getWidth(), h = depth.getHeight();
-                DepthProjection projection = new DepthProjection(camera, pose, w, h);
+                DepthProjection projector = new DepthProjection(pose, textureRays, projection, w, h);
                 Image.Plane plane = depth.getPlanes()[0];
                 ByteBuffer mm = plane.getBuffer().order(ByteOrder.LITTLE_ENDIAN);
                 int stride = Math.max(2, w / 120), points = 0;
@@ -725,14 +840,14 @@ public final class VisionActivity extends Activity {
                     for (int col = 0; col < w; col += stride) {
                         int value = mm.getShort(offset + col * plane.getPixelStride()) & 65535;
                         if (value < 350 || value > 2500) continue;
-                        projection.point(col, row, value, cameraPoint, worldPoint);
+                        projector.point(col, row, value, cameraPoint, worldPoint);
                         if (Math.abs(worldPoint[1] - basis.y) > VisionGrid.FLOOR_TOLERANCE) continue;
                         grid.observePreview(basis, worldPoint[0], worldPoint[1], worldPoint[2]);
                         ++points;
                     }
                 }
                 previewGroundSamples += points;
-                if (points > 0) lastPreviewView = projection.pose;
+                if (points > 0) lastPreviewView = projector.pose;
             } catch (NotYetAvailableException ignored) {
                 // The depth image may not be ready, even while the camera is tracking.
             }
@@ -767,25 +882,28 @@ public final class VisionActivity extends Activity {
             else if (start.getTrackingState() == TrackingState.PAUSED)
                 hint = "起点暂停跟踪。将镜头移回选点处。";
             else if (forwardOffset == null) hint = baseMap == null ? "起点已选。点前方半米的地面，或用镜头方向。"
-                : "沿旧图车头方向点前方至少半米的地面。";
+                : "沿旧图车头方向点前方至少半米。30 cm 地砖选两格。";
             else if (!anchored) hint = "地面标记暂未跟踪，请将镜头移回起点附近。";
             else if (baseMap != null) hint = hasMap ? "已更新 " + changed + " 格，可保存补扫结果。"
                 : "对齐后慢慢横移，扫描要修正的地面。";
             else if (!hasMap) hint = "慢慢横移，保持起点和砖缝在画面中。";
             else if (!canNavigate(cells)) hint = "可保存部分地图。浅黄为预览，导航需要白格。";
             else hint = "继续扫通道和障碍物底部。白格为已确认地面。";
+            if (anchored && depthMisaligned) hint = "原始深度偏离已识别地面，保留平面扫图。";
             String message = hint + "\n深度 " + depthFrames + " 帧 · 原始 " + rawPoints + " 点 · 采样 " + usablePoints
                 + " 点\n白格 " + floor + " · 预览 " + provisional + " · 障碍 " + obstacle;
             boolean offerHeading = baseMap == null && forwardOffset == null && start != null
                 && start.getTrackingState() == TrackingState.TRACKING
                 && camera.getTrackingState() == TrackingState.TRACKING;
             String detail = (baseMap == null ? "新建扫描" : "补扫旧图")
-                + "\n起点 " + (markedOrigin ? "已选" : "未选") + " · 方向 " + (markedDirection ? "已选" : "未选")
+                + "\n起点 " + (markedOrigin ? "已选" : "未选")
+                + " · 方向 " + (markedDirection ? directionCm + " cm" : "未选")
                 + " · 对齐采集 " + alignedFrames + " 次"
                 + "\n原始深度 " + depthFrames + " 帧 · 已投影 " + rawFramesMapped + " 帧"
                 + "\n地面高度带 " + groundSamples + " 点 · 高于 " + aboveFloor + " · 低于 " + belowFloor
                 + "\n完整深度预览 " + previewFrames + " 次 · 地面 " + previewGroundSamples
                 + " 点 · 缺匹配位姿 " + previewWithoutPose + " 次"
+                + "\n平面深度交叉确认 " + planeDepthHits + " 点 · 拒绝偏离地面的帧 " + rejectedDepthFrames
                 + "\n白格 " + floor + " · 预览 " + provisional + " · 障碍 " + obstacle
                 + (baseMap == null ? "" : " · 修正 " + changed + " 格");
             boolean hasDiagnostic = markedOrigin || depthFrames > 0;
@@ -817,32 +935,34 @@ public final class VisionActivity extends Activity {
             depthFrames = rawPoints = usablePoints = 0;
             alignedFrames = rawFramesMapped = groundSamples = aboveFloor = belowFloor = 0;
             previewFrames = previewGroundSamples = previewWithoutPose = 0;
-            markedOrigin = markedDirection = false;
+            markedOrigin = markedDirection = depthMisaligned = false;
+            lastPlaneView = null;
+            nextPlaneSample = 0;
+            planeHits = planeDepthHits = rejectedDepthFrames = directionCm = 0;
         }
     }
 
     private static final class DepthProjection {
         final Pose pose;
-        final float fx, fy, cx, cy;
+        final float startX, startY, colX, colY, rowX, rowY;
 
-        DepthProjection(Camera camera, Pose pose, int width, int height) {
+        DepthProjection(Pose pose, float[] ndc, float[] projection, int width, int height) {
             this.pose = pose;
-            CameraIntrinsics intrinsic = camera.getTextureIntrinsics();
-            int[] size = intrinsic.getImageDimensions();
-            float[] focal = intrinsic.getFocalLength(), centre = intrinsic.getPrincipalPoint();
-            fx = focal[0] * width / size[0];
-            fy = focal[1] * height / size[1];
-            cx = centre[0] * width / size[0];
-            cy = centre[1] * height / size[1];
+            // Use the runtime's texture-to-viewport transform and the display-oriented camera.
+            startX = (ndc[0] + projection[8]) / projection[0];
+            startY = (ndc[1] + projection[9]) / projection[5];
+            colX = (ndc[2] - ndc[0]) / (projection[0] * width);
+            colY = (ndc[3] - ndc[1]) / (projection[5] * width);
+            rowX = (ndc[4] - ndc[0]) / (projection[0] * height);
+            rowY = (ndc[5] - ndc[1]) / (projection[5] * height);
         }
 
         void point(int col, int row, int mm, float[] camera, float[] world) {
             float metres = mm * .001f;
-            camera[0] = (col - cx) * metres / fx;
-            camera[1] = (cy - row) * metres / fy;
+            camera[0] = (startX + colX * (col + .5f) + rowX * (row + .5f)) * metres;
+            camera[1] = (startY + colY * (col + .5f) + rowY * (row + .5f)) * metres;
             camera[2] = -metres;
             pose.transformPoint(camera, 0, world, 0);
         }
     }
-
 }
