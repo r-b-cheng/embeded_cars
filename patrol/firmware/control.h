@@ -6,6 +6,7 @@
 enum { FRONT, LEFT, RIGHT, SECTORS };
 enum { SONAR_DISPUTE_LIMIT = 2 };
 enum { SERVO_AUTO, SERVO_CENTER, SERVO_LEFT, SERVO_RIGHT, SERVO_OFF };
+enum { SERVO_DIAGNOSTIC_LIMIT = 35 };
 enum { IDLE, DRIVING, BLOCKED, NO_RANGE, LINK_LOST, BUTTON, DONE, FEEDBACK_FAULT, OUTPUT_FAULT };
 typedef struct {
     int mm, x, y, heading; /* beam origin in mm, absolute angle in degrees */
@@ -66,17 +67,21 @@ typedef struct {
     uint32_t wall_sample;
     int wall_candidate, wall_direction;
     SonarReading sonar[SECTORS];
+    int servo_diagnostic_deg;
+    bool servo_diagnostic;
 } Car;
 void car_trace(Car *car, uint32_t now, int kind, int a, int b);
 void car_feedback(Car *car, uint32_t left_edges, uint32_t right_edges, double delta_yaw_deg, uint32_t now);
 bool car_task(Car *car, char action, int id, int target, uint32_t now);
 void car_zero_pose(Car *car);
 void car_configure_scan(Car *car, int mode, bool sonar_enabled);
+void car_point_sonar(Car *car, int degrees);
 bool car_command(Car *car, char command, uint32_t now);
 void car_tick(Car *car, uint32_t now, bool button);
 void car_measure(Car *car, int sector, int mm, uint32_t now);
 bool car_measure_echo(Car *car, int sector, int mm, uint32_t echo_us, uint32_t now);
 int car_bearing(int sector);
+int car_sonar_target(const Car *car, int sector);
 double car_heading(const Car *car);
 int car_degrees(const Car *car);
 #endif

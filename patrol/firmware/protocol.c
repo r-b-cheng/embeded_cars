@@ -51,6 +51,9 @@ bool parse_request(const char *line, Request *r) {
     r->extended = r->full || strncmp(line, "V ", 2) == 0;
     if (r->extended) line += 2;
     r->action = *line++;
+    if (r->precise_heading && r->action == 'M')
+        return *line++ == ' ' && integer(&line, -SERVO_DIAGNOSTIC_LIMIT, SERVO_DIAGNOSTIC_LIMIT, &r->x)
+            && !*line;
     if (r->peripherals && r->action == 'C')
         return *line++ == ' ' && integer(&line, SERVO_AUTO, SERVO_OFF, &r->x) &&
             *line++ == ' ' && integer(&line, 0, 1, &r->y) && !*line && (r->x != SERVO_OFF || !r->y);
@@ -75,6 +78,10 @@ bool parse_request(const char *line, Request *r) {
 void apply_request(Car *car, const Request *r, uint32_t now) {
     if (r->action == 'Q' || r->action == 'E' || r->action == 'N' || r->action == 'O')
         return;
+    if (r->action == 'M') {
+        car_point_sonar(car, r->x);
+        return;
+    }
     if (r->action == 'C') {
         car_configure_scan(car, r->x, r->y != 0);
         return;
@@ -115,7 +122,8 @@ int telemetry(char reply[REPLY_SIZE], const Car *v, const Request *request, Even
         const Ray *raw = &v->sonar[i].raw;
         const bool missing = raw->measured && (raw->mm < 20 || raw->mm > 4000);
         const Ray *r = sonar_query || missing ? raw : &v->rays[i];
-        const bool usable = r->measured && (sonar_query || v->sonar[i].disputed_groups < SONAR_DISPUTE_LIMIT);
+        const bool usable = r->measured && (sonar_query || (!v->servo_diagnostic &&
+            v->sonar[i].disputed_groups < SONAR_DISPUTE_LIMIT));
         n += snprintf(reply + n, REPLY_SIZE - (size_t)n, " %lu %d %d %d %d",
                       (unsigned long)r->stamp, usable ? r->mm : -1, r->x, r->y, r->heading);
     }
@@ -145,7 +153,7 @@ int telemetry(char reply[REPLY_SIZE], const Car *v, const Request *request, Even
             right->speed_mm_s, v->wheels[0].rpm10, right->rpm10, v->center_speed,
             (unsigned long)(uint32_t)v->center_mm, v->left, v->right, v->command,
             v->target, (unsigned long)v->imu_stamp, car_bearing(FRONT), car_bearing(LEFT),
-            car_bearing(RIGHT), car_bearing(v->scan_sector), v->fault,
+            car_bearing(RIGHT), car_sonar_target(v, v->scan_sector), v->fault,
             (unsigned long)v->uart_errors, (unsigned long)v->radio_resets,
             (unsigned long)v->invalid_requests, (unsigned long)v->max_tick_ms,
             (unsigned long)id, (unsigned long)trace.ms, trace.kind, trace.a, trace.b,

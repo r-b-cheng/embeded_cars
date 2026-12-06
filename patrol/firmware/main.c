@@ -47,8 +47,14 @@ static void enable(uint32_t id) {
 }
 
 static void servo_point(int sector) {
-    static const unsigned pulses[SECTORS] = {1500, 1900, 1100};
-    TimerMatchSet(WTIMER1_BASE, TIMER_B, (20000 - pulses[sector]) * ticks_us - 1);
+    static const int pulses[SECTORS] = {1500, 1900, 1100};
+    int pulse = pulses[sector];
+    if (car.servo_diagnostic) {
+        const int angle = car_sonar_target(&car, sector);
+        const int side = angle < 0 ? RIGHT : LEFT;
+        pulse = pulses[FRONT] + (pulses[side] - pulses[FRONT]) * angle / car_bearing(side);
+    }
+    TimerMatchSet(WTIMER1_BASE, TIMER_B, (20000 - (unsigned)pulse) * ticks_us - 1);
 }
 
 static void servo_output(bool enabled) {

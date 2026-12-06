@@ -537,6 +537,44 @@ static void wall_clearance(void) {
     assert(c.state == DRIVING && c.left < 0 && c.right > 0);
 }
 
+static void diagnostic_sonar_angle(void) {
+    Car c = {.command='S', .feedback=true, .imu_ready=true};
+    Request request;
+    assert(!parse_request("1 I M 10", &request));
+    assert(!parse_request("1 P M 36", &request));
+    assert(!parse_request("1 P M -36", &request));
+    assert(!parse_request("1 P M 10 0", &request));
+    assert(parse_request("1 P M 10", &request));
+    assert(car_command(&c, 'F', 10));
+    apply_request(&c, &request, 20);
+    assert(!c.servo_diagnostic && !c.scan_epoch);
+    assert(car_command(&c, 'S', 30));
+    apply_request(&c, &request, 30);
+    assert(c.servo_diagnostic && c.scan_epoch == 1 && car_sonar_target(&c, FRONT) == 10);
+    assert(c.servo_mode == SERVO_CENTER && !c.sonar_disabled);
+    car_measure_echo(&c, FRONT, 45, 262, 180);
+    assert(c.sonar[FRONT].raw.heading == 10 && !c.sonar[FRONT].close_stop);
+    assert(!car_command(&c, 'F', 180));
+    assert(!car_task(&c, 'D', 1, 100, 180));
+    car_tick(&c, 190, false);
+    assert(c.state == IDLE && !c.left && !c.right);
+    char reply[REPLY_SIZE];
+    uint32_t cursor = 0;
+    assert(parse_request("2 P O", &request));
+    telemetry(reply, &c, &request, (Event){0}, false, &cursor);
+    assert(strstr(reply, " 180 45 0 0 10 ") != NULL);
+    assert(parse_request("3 P S", &request));
+    telemetry(reply, &c, &request, (Event){0}, false, &cursor);
+    assert(strstr(reply, " 180 -1 0 0 10 ") != NULL);
+    assert(parse_request("4 P M -35", &request));
+    apply_request(&c, &request, 195);
+    assert(car_sonar_target(&c, FRONT) == -35 && !c.sonar[FRONT].raw.measured);
+    assert(parse_request("5 P C 0 1", &request));
+    apply_request(&c, &request, 200);
+    assert(!c.servo_diagnostic && c.servo_mode == SERVO_AUTO && c.scan_epoch == 3);
+    assert(car_command(&c, 'F', 200));
+}
+
 static void sonar_confirmation(void) {
     Car c = {.command='S', .feedback=true, .imu_ready=true};
     // Stationary measured sequence from the 90 cm pullback.
@@ -859,6 +897,7 @@ int main(void) {
     heading_integral();
     wall_clearance();
     sonar_confirmation();
+    diagnostic_sonar_angle();
     distance_stop_lead();
     encoder_diagnostics();
     peripherals();

@@ -56,6 +56,10 @@ static const int bearing[SECTORS] = {0, 35, -35}; /* measure on fitted horn */
 
 int car_bearing(int sector) { return bearing[sector]; }
 
+int car_sonar_target(const Car *car, int sector) {
+    return car->servo_diagnostic ? car->servo_diagnostic_deg : bearing[sector];
+}
+
 double car_heading(const Car *car) { return car->angle * 180 / PI; }
 
 int car_degrees(const Car *car) { return (int)lround(car_heading(car)); }
@@ -104,7 +108,7 @@ bool car_measure_echo(Car *car, int sector, int mm, uint32_t echo_us, uint32_t n
     if (previous.measured && previous.stamp == now)
         return reading->candidate.measured;
     const Ray sample = {mm, (int)lround(car->x), (int)lround(car->y),
-                        car_degrees(car) + bearing[sector], now, true};
+                        car_degrees(car) + car_sonar_target(car, sector), now, true};
     reading->raw = sample;
     reading->echo_us = echo_us;
     if (!valid_range(mm)) {
@@ -139,7 +143,7 @@ bool car_measure_echo(Car *car, int sector, int mm, uint32_t echo_us, uint32_t n
             ++reading->disputed_groups;
     }
 
-    if (car->feedback) {
+    if (car->feedback && !car->servo_diagnostic) {
         const double gap = gap_at_pose(car, &sample, sector);
         if (near_obstacle(gap, sector)) {
             reading->close_stop = true;
@@ -256,17 +260,32 @@ void car_zero_pose(Car *car) {
 void car_configure_scan(Car *car, int mode, bool sonar_enabled) {
     if (!parked(car) || mode < SERVO_AUTO || mode > SERVO_OFF || (mode == SERVO_OFF && sonar_enabled))
         return;
-    if (car->servo_mode == mode && car->sonar_disabled == !sonar_enabled)
+    if (!car->servo_diagnostic && car->servo_mode == mode && car->sonar_disabled == !sonar_enabled)
         return;
+    car->servo_diagnostic = false;
     car->servo_mode = mode;
     car->sonar_disabled = !sonar_enabled;
     car->scan_sector = mode >= SERVO_CENTER && mode <= SERVO_RIGHT ? mode - SERVO_CENTER : FRONT;
     discard_scan(car);
 }
 
+void car_point_sonar(Car *car, int degrees) {
+    if (!parked(car) || degrees < -SERVO_DIAGNOSTIC_LIMIT || degrees > SERVO_DIAGNOSTIC_LIMIT)
+        return;
+    if (car->servo_diagnostic && car->servo_diagnostic_deg == degrees)
+        return;
+    car->servo_diagnostic = true;
+    car->servo_diagnostic_deg = degrees;
+    car->servo_mode = SERVO_CENTER;
+    car->sonar_disabled = false;
+    car->scan_sector = FRONT;
+    discard_scan(car);
+}
+
 bool car_command(Car *car, char command, uint32_t now) {
     if (car->state == OUTPUT_FAULT ||
-        (command != 'S' && (car->state == BUTTON || car->state == LINK_LOST || car->state == FEEDBACK_FAULT)))
+        (command != 'S' && (car->servo_diagnostic || car->state == BUTTON ||
+                            car->state == LINK_LOST || car->state == FEEDBACK_FAULT)))
         return false;
     if (command == 'S') {
         car->state = car->button_held ? BUTTON : IDLE;
