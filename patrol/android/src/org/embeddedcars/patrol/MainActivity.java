@@ -495,7 +495,8 @@ public final class MainActivity extends Activity {
         if (task != null) return task;
         if (manual == 'B' && reverseMotion()) return "B " + Math.min(motionPwm,60) + " 1";
         if (manual != 'S' && motionProfiles()) return manual + " " + motionPwm + " 0";
-        return pilot.wireCommand(grid, desired);
+        String navigation = pilot.wireCommand(grid, desired);
+        return motionProfiles() && !"S".equals(navigation) ? navigation + " " + motionPwm + " 0" : navigation;
     }
 
     void exchange(int generation, InputStream in, OutputStream out, boolean first, boolean reuse) {

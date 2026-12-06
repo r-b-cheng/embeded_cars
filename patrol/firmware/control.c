@@ -31,6 +31,18 @@
 #define TURN_QUIET_RATE 4.0
 #define TURN_QUIET_MS 120u
 #define DISTANCE_QUIET_MS 120u
+#define DISTANCE_STOP_LEAD_SECONDS 0.065
+#define DISTANCE_STOP_MAX_LEAD_MM 18.0
+#define DISTANCE_STOP_MIN_TRIAL_MM 500
+#define SIDE_STOP_MM 160
+#define FORWARD_SIDE_STOP_MM 220
+#define WALL_TRIGGER_MM 280
+#define WALL_CLEAR_MM 330
+#define WALL_SIDE_DIFFERENCE_MM 90
+#define WALL_SHIFT_MM 150
+#define WALL_SHIFT_LIMIT_MS 2000u
+#define WALL_REARM_MS 900u
+#define WALL_HEADING_OFFSET 8
 
 static const int bearing[SECTORS] = {0, 35, -35}; /* measure on fitted horn */
 
@@ -126,6 +138,8 @@ bool car_task(Car *car, char action, int id, int target, uint32_t now) {
     car->task_ended = false;
     car->turn_quiet = false;
     car->distance_cut = false;
+    car->wall_candidate = car->wall_direction = 0;
+    car->wall_latched = false;
     return true;
 }
 
@@ -171,6 +185,8 @@ bool car_command(Car *car, char command, uint32_t now) {
     if (command != car->command) {
         car_trace(car, now, TR_COMMAND, command, 0);
         car->heading_integral_trim = 0;
+        car->wall_candidate = car->wall_direction = 0;
+        car->wall_latched = false;
         if (command == 'F' || command == 'B')
             car->motion_heading = car->yaw_deg;
         if (command == 'B') {
@@ -210,8 +226,8 @@ static void test_forward(Car *car, uint32_t now) {
     car->left = car->right = DUTY;
 }
 
-static void hold_heading(Car *car, int direction, int duty, double integral, uint32_t elapsed) {
-    const double error = remainder(car->yaw_deg - car->motion_heading, 360.0);
+static void hold_heading(Car *car, int direction, int duty, double integral, uint32_t elapsed, int offset) {
+    const double error = remainder(car->yaw_deg - car->motion_heading - offset, 360.0);
     const double rate = HEADING_RATE_GAIN * car->imu_yaw_rate;
     const double rate_trim = fmax(-HEADING_MAX_RATE_TRIM, fmin(HEADING_MAX_RATE_TRIM, rate));
     const double forward_balance = direction > 0 ? -FORWARD_LEFT_PWM_TRIM_AT_55 * fmin(1.0, duty / 55.0) : 0;
@@ -230,6 +246,50 @@ static void hold_heading(Car *car, int direction, int duty, double integral, uin
     const int trim = (int)lround(fmax(-limit, fmin(limit, heading_trim + integral)));
     int *wheel = trim * direction > 0 ? &car->right : &car->left;
     *wheel -= direction * abs(trim);
+}
+
+static int wall_heading_offset(Car *car, uint32_t now, double remaining) {
+    const Ray *left = &car->rays[LEFT], *right = &car->rays[RIGHT];
+    if (car->wall_direction) {
+        const Ray *away = car->wall_direction > 0 ? left : right;
+        if (car->center_mm - car->wall_start_mm >= WALL_SHIFT_MM ||
+            now - car->wall_started >= WALL_SHIFT_LIMIT_MS || away->mm < WALL_TRIGGER_MM) {
+            car_trace(car, now, TR_WALL, 0, (int)lround(car->center_mm - car->wall_start_mm));
+            car->wall_direction = 0;
+        }
+    } else if (car->wall_latched) {
+        if (left->mm < WALL_CLEAR_MM || right->mm < WALL_CLEAR_MM) {
+            car->wall_clear_since = 0;
+        } else if (!car->wall_clear_since) {
+            car->wall_clear_since = now;
+        } else if (now - car->wall_clear_since >= WALL_REARM_MS) {
+            car->wall_latched = false;
+        }
+    } else {
+        int direction = 0;
+        if (remaining >= WALL_SHIFT_MM + 100) {
+            if (left->mm < WALL_TRIGGER_MM && right->mm >= WALL_CLEAR_MM &&
+                right->mm - left->mm >= WALL_SIDE_DIFFERENCE_MM)
+                direction = -1;
+            else if (right->mm < WALL_TRIGGER_MM && left->mm >= WALL_CLEAR_MM &&
+                     left->mm - right->mm >= WALL_SIDE_DIFFERENCE_MM)
+                direction = 1;
+        }
+        if (direction) {
+            const Ray *near = direction > 0 ? right : left;
+            if (car->wall_candidate == direction && car->wall_sample != near->stamp) {
+                car->wall_direction = direction;
+                car->wall_latched = true;
+                car->wall_clear_since = 0;
+                car->wall_start_mm = car->center_mm;
+                car->wall_started = now;
+                car_trace(car, now, TR_WALL, direction, near->mm);
+            }
+            car->wall_sample = near->stamp;
+        }
+        car->wall_candidate = direction;
+    }
+    return car->wall_direction * WALL_HEADING_OFFSET;
 }
 
 static bool settle_turn(Car *car, double remaining, int target, uint32_t now) {
@@ -259,18 +319,25 @@ static int turn_duty(int limit, double remaining, double rate_toward_target) {
     return (int)lround(fmin(limit, fmax(minimum, requested)));
 }
 
-static bool settle_distance(Car *car, double remaining, uint32_t now) {
+static bool settle_distance(Car *car, double remaining, uint32_t now, bool forward) {
     if (!car->distance_cut) {
-        if (remaining > 0)
+        double lead = 0;
+        if (forward && car->target >= DISTANCE_STOP_MIN_TRIAL_MM &&
+            now - car->task_start >= 250 && car->center_speed > 0)
+            lead = fmin(DISTANCE_STOP_MAX_LEAD_MM, car->center_speed * DISTANCE_STOP_LEAD_SECONDS);
+        if (remaining > lead)
             return false;
         car->distance_cut = true;
         car->distance_cut_at = now;
+        car->distance_cut_mm = car->center_mm;
     }
     car->state = DRIVING;
     if (now - car->distance_cut_at >= DISTANCE_QUIET_MS &&
         now - car->last_encoder_motion >= DISTANCE_QUIET_MS) {
         car->state = DONE;
         car->task_ended = true;
+        car_trace(car, now, TR_DISTANCE_STOP, (int)lround(car->distance_cut_mm - car->task_origin),
+                  (int)lround(car->center_mm - car->task_origin));
     }
     return true;
 }
@@ -292,6 +359,10 @@ void car_tick(Car *car, uint32_t now, bool button) {
     if (car->right) car->wheels[1].silent_ms += elapsed;
     const bool was_straight = (car->left > 0 && car->right > 0) || (car->left < 0 && car->right < 0);
     const double heading_integral = was_straight ? car->heading_integral_trim : 0;
+    if (!was_straight) {
+        car->wall_direction = car->wall_candidate = 0;
+        car->wall_clear_since = 0;
+    }
     car->heading_integral_trim = 0;
     car->left = car->right = 0;
     if (car->state == OUTPUT_FAULT)
@@ -346,7 +417,7 @@ void car_tick(Car *car, uint32_t now, bool button) {
             if (settle_turn(car, remaining, target, now))
                 return;
             turn_remaining = remaining;
-        } else if (settle_distance(car, remaining, now))
+        } else if (settle_distance(car, remaining, now, !reverse))
             return;
         motion = turn ? (target > 0 ? 'L' : 'R') : reverse ? 'B' : 'F';
     }
@@ -373,7 +444,8 @@ void car_tick(Car *car, uint32_t now, bool button) {
             return;
         }
         const bool front_blocked = forward ? r[FRONT].mm <= FRONT_STOP_MM : r[FRONT].mm < 180;
-        if (front_blocked || r[LEFT].mm < 160 || r[RIGHT].mm < 160 ||
+        const int side_stop = forward && car->feedback ? FORWARD_SIDE_STOP_MM : SIDE_STOP_MM;
+        if (front_blocked || r[LEFT].mm < side_stop || r[RIGHT].mm < side_stop ||
             (!forward && r[motion == 'L' ? LEFT : RIGHT].mm < 300)) {
             car->state = BLOCKED;
             return;
@@ -385,14 +457,23 @@ void car_tick(Car *car, uint32_t now, bool button) {
     car->state = DRIVING;
     car->left = motion == 'L' || reverse ? -duty : duty;
     car->right = motion == 'R' || reverse ? -duty : duty;
-    if (forward && !car->sonar_bypass) {
+    if (car->feedback && (car->command == 'F' || car->command == 'D' || car->command == 'B')) {
+        const int previous_direction = car->wall_direction;
+        int offset = 0;
+        if (forward && !car->sonar_bypass) {
+            const double remaining = car->command == 'D' ?
+                car->target - (car->center_mm - car->task_origin) : INFINITY;
+            offset = wall_heading_offset(car, now, remaining);
+        } else {
+            car->wall_direction = car->wall_candidate = 0;
+        }
+        const double integral = previous_direction == car->wall_direction ? heading_integral : 0;
+        hold_heading(car, reverse ? -1 : 1, duty, integral, elapsed, offset);
+    } else if (!car->feedback && forward && !car->sonar_bypass) {
         const int reduction = duty > 10 ? 10 : duty - 1;
         if (r[LEFT].mm < 350 && r[LEFT].mm + 80 < r[RIGHT].mm)
             car->right -= reduction;
         if (r[RIGHT].mm < 350 && r[RIGHT].mm + 80 < r[LEFT].mm)
             car->left -= reduction;
     }
-    if (car->feedback && (car->command == 'F' || car->command == 'D' || car->command == 'B') &&
-        abs(car->left) == duty && abs(car->right) == duty)
-        hold_heading(car, reverse ? -1 : 1, duty, heading_integral, elapsed);
 }

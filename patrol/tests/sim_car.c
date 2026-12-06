@@ -9,7 +9,7 @@ static Car car;
 static double x, y, theta, wheel_travel, right_travel;
 static uint32_t last, ping, cursor;
 static unsigned scan;
-static bool obstacle_course;
+static bool obstacle_course, narrow_course;
 static int contacts;
 static const int sequence[] = {FRONT, LEFT, FRONT, RIGHT};
 static const int degrees[] = {0, 35, -35};
@@ -22,7 +22,8 @@ static const double boxes[][4] = {{2600, -2000, 3400, 2000},
 
 static bool solid(double a, double b) {
     if (obstacle_course) {
-        return a < -1400 || a > 2500 || fabs(b) > 1400 || (a >= 700 && a <= 900 && fabs(b) <= 200);
+        return a < -1400 || a > 2500 || fabs(b) > 1400 ||
+            (a >= 700 && a <= 900 && fabs(b) <= (narrow_course ? 1300 : 200));
     }
     if (fabs(a) >= 6000 || fabs(b) >= 5000)
         return true;
@@ -32,7 +33,7 @@ static bool solid(double a, double b) {
     return false;
 }
 void sim_reset(void) {
-    obstacle_course = false;
+    obstacle_course = narrow_course = false;
     contacts = 0;
     memset(&car, 0, sizeof car);
     car.command = 'S';
@@ -40,6 +41,7 @@ void sim_reset(void) {
     last = ping = scan = cursor = 0;
 }
 void sim_set_course(void) { obstacle_course = true; }
+void sim_set_narrow_course(void) { obstacle_course = narrow_course = true; }
 int sim_true_x(void) { return (int)lround(x); }
 int sim_true_y(void) { return (int)lround(y); }
 int sim_contacts(void) { return contacts; }

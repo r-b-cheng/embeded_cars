@@ -426,7 +426,7 @@ static void heading_integral(void) {
 
     ranges(&c, 1640, 900, 250, 900);
     car_tick(&c, 1640, false);
-    assert(c.left == 55 && c.right == 45 && c.heading_integral_trim == 0);
+    assert(c.left == 43 && c.right == 55 && !c.wall_direction);
 
     c.heading_integral_trim = 3;
     c.imu_ready = false;
@@ -434,6 +434,71 @@ static void heading_integral(void) {
     assert(c.state == FEEDBACK_FAULT && !c.left && !c.right && c.heading_integral_trim == 0);
     c.heading_integral_trim = 3;
     assert(car_command(&c, 'S', 1660) && c.heading_integral_trim == 0);
+}
+
+static void wall_clearance(void) {
+    for (int direction = -1; direction <= 1; direction += 2) {
+        Car c = {.command='S', .imu_ready=true, .feedback=true};
+        assert(car_command(&c, 'F', 100));
+        ranges(&c, 100, 1000, 260, 265);
+        car_tick(&c, 100, false);
+        ranges(&c, 110, 1000, 260, 265);
+        car_tick(&c, 110, false);
+        assert(c.state == DRIVING && !c.wall_direction && !c.wall_candidate);
+
+        const int close_left = direction < 0 ? 250 : 700;
+        const int close_right = direction > 0 ? 250 : 700;
+        ranges(&c, 120, 1000, close_left, close_right);
+        car_tick(&c, 120, false);
+        car_tick(&c, 130, false);
+        assert(!c.wall_direction && c.wall_candidate == direction);
+        ranges(&c, 140, 1000, close_left, close_right);
+        car_tick(&c, 140, false);
+        assert(c.wall_direction == direction && c.wall_latched && (c.right-c.left)*direction > 0);
+
+        c.yaw_deg = direction * 8;
+        c.center_mm += 151;
+        car_tick(&c, 160, false);
+        assert(!c.wall_direction && c.wall_latched && (c.right-c.left)*direction < 0);
+        ranges(&c, 170, 1000, close_left, close_right);
+        car_tick(&c, 170, false);
+        assert(!c.wall_direction && c.wall_latched);
+        ranges(&c, 180, 1000, 410, 410);
+        car_tick(&c, 180, false);
+        assert(c.wall_latched);
+        ranges(&c, 500, 1000, 410, 410);
+        car_tick(&c, 500, false);
+        assert(c.wall_latched);
+        assert(car_command(&c, 'F', 1080));
+        ranges(&c, 1080, 1000, 410, 410);
+        car_tick(&c, 1080, false);
+        assert(!c.wall_latched);
+        ranges(&c, 1090, 1000, 219, 650);
+        car_tick(&c, 1090, false);
+        assert(c.state == BLOCKED && !c.left && !c.right);
+    }
+}
+
+static void distance_stop_lead(void) {
+    Car c = {.command='S', .imu_ready=true, .feedback=true};
+    assert(car_task(&c, 'D', 1, 2400, 100));
+    c.motion_pwm = 60;
+    c.center_speed = 160;
+    ranges(&c, 400, 1000, 900, 900);
+    c.center_mm = 2389;
+    car_tick(&c, 400, false);
+    assert(c.left && c.right && !c.distance_cut);
+    c.center_mm = 2390;
+    car_tick(&c, 410, false);
+    assert(c.distance_cut && c.distance_cut_mm == 2390 && !c.left && !c.right);
+    c.center_mm = 2402;
+    c.last_encoder_motion = 430;
+    car_tick(&c, 549, false);
+    assert(c.state == DRIVING && !c.left && !c.right);
+    car_tick(&c, 550, false);
+    assert(c.state == DONE && c.task_ended);
+    Trace stopped = c.trace[(c.trace_count - 1) % TRACE_CAPACITY];
+    assert(stopped.kind == TR_DISTANCE_STOP && stopped.a == 2390 && stopped.b == 2402);
 }
 
 static void encoder_diagnostics(void) {
@@ -663,6 +728,8 @@ int main(void) {
     damped_turn();
     heading_and_reverse();
     heading_integral();
+    wall_clearance();
+    distance_stop_lead();
     encoder_diagnostics();
     peripherals();
     at_server();

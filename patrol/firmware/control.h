@@ -19,7 +19,8 @@ typedef struct {
 } WheelReading;
 enum { TRACE_CAPACITY = 128 };
 enum { REVERSE_LIMIT_MM = 300, REVERSE_MAX_PWM = 60 };
-enum { TR_COMMAND = 1, TR_CONTROL, TR_IMU, TR_RADIO_RESET, TR_INVALID, TR_UART, TR_LINK };
+enum { TR_COMMAND = 1, TR_CONTROL, TR_IMU, TR_RADIO_RESET, TR_INVALID, TR_UART, TR_LINK,
+       TR_DISTANCE_STOP, TR_WALL };
 enum { IMU_ISSUE_NONE, IMU_ISSUE_NO_FRAME, IMU_ISSUE_TRANSFER, IMU_ISSUE_BUS_BUSY, IMU_ISSUE_LINES_LOW,
        IMU_ISSUE_BUS_CLEARED, IMU_ISSUE_BUS_CLEAR_FAILED };
 typedef struct { uint32_t ms; int kind, a, b; } Trace;
@@ -54,6 +55,10 @@ typedef struct {
     double heading_integral_trim;
     uint32_t encoder_rises[WHEELS], encoder_same_level_irqs[WHEELS];
     uint32_t link_fault_id, link_fault_ms, link_fault_reason, link_fault_detail;
+    double distance_cut_mm, wall_start_mm;
+    uint32_t wall_started, wall_sample, wall_clear_since;
+    int wall_candidate, wall_direction;
+    bool wall_latched;
 } Car;
 void car_trace(Car *car, uint32_t now, int kind, int a, int b);
 void car_feedback(Car *car, uint32_t left_edges, uint32_t right_edges, double delta_yaw_deg, uint32_t now);

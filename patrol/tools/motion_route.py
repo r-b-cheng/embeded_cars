@@ -36,6 +36,7 @@ class Frame:
     encoder_rises: tuple = ()
     encoder_same_level_irqs: tuple = ()
     link_incident: tuple = ()
+    trace: tuple = ()
 
     @classmethod
     def parse(cls, line, sequence, encoder_diagnostics=False, link_diagnostics=False, precise_heading=False):
@@ -49,7 +50,8 @@ class Frame:
         incident = tuple(int(field) for field in fields[70:74]) if link_diagnostics else ()
         heading = get(5) / 1000 if precise_heading else get(5)
         return cls(get(2), get(3), get(4), heading, get(21), get(26), get(25) == 1, get(48), get(43),
-                   (get(22), get(37)), (get(44), get(45)), fields[46], get(47), get(53), rises, same_level, incident)
+                   (get(22), get(37)), (get(44), get(45)), fields[46], get(47), get(53), rises, same_level,
+                   incident, tuple(int(value) for value in fields[58:64]))
 
     def fresh(self):
         return self.imu_ready and ((self.now - self.imu_stamp) & 0xffffffff) <= 100
@@ -239,6 +241,8 @@ class Route:
                 frame = self.link.request(command)
                 if not frame.continuous_after(previous):
                     raise RuntimeError('vehicle clock or wheel counters reset during the route')
+                if action == 'D' and frame.trace and frame.trace[2] == 8 and frame.trace[1] >= before.now:
+                    emit(event='distance_stop', cutoff_mm=frame.trace[3], settled_mm=frame.trace[4])
                 if frame.fault not in (0, 1) or frame.state in (4, 5, 8):
                     raise RuntimeError(f'motion feedback unavailable (state {frame.state}, fault {frame.fault})')
                 if not frame.fresh() or frame.fault == 1:

@@ -10,6 +10,7 @@ final class Grid {
     final byte[] evidence = new byte[N * N];
     final boolean[] visited = new boolean[N * N];
     final long[] seen = {-1, -1, -1};
+    private final long[] matched = {-1, -1, -1};
     double x, y, heading, dx, dy, rotation;
     String fix = "轮速推算";
     private double keyX, keyY, keyAngle;
@@ -54,7 +55,7 @@ final class Grid {
         y = ty(f.x, f.y);
         boolean complete = true;
         for (int i = 0; i < 3; i++)
-            if (f.rays[i].stamp == seen[i])
+            if (f.rays[i].stamp == matched[i])
                 complete = false;
         // Match the scan against the previous map, before marking the current position.
         if (complete && (Math.hypot(x - keyX, y - keyY) >= 180 || Math.abs(wrap(heading - keyAngle)) >= 18)) {
@@ -65,21 +66,38 @@ final class Grid {
             keyY = y;
             keyAngle = heading;
         }
+        if (complete)
+            for (int i = 0; i < 3; i++) matched[i] = f.rays[i].stamp;
         int here = cell(x, y);
         if (here >= 0) {
             visited[here] = true;
-            evidence[here] = -8;
+            if (evidence[here] <= 0) evidence[here] = -8;
         }
-        if (!complete)
-            return;
         for (int i = 0; i < 3; ++i) {
             Frame.Ray r = f.rays[i];
+            if (r.stamp == seen[i]) continue;
             seen[i] = r.stamp;
             if (r.mm < 20 || r.mm > 4000)
                 continue;
             double a = Math.toRadians(r.angle) + rotation;
             ray(tx(r.x, r.y), ty(r.x, r.y), a, r.mm);
         }
+    }
+
+    void confirmedObstacle(Frame.Ray r) {
+        double a = Math.toRadians(r.angle) + rotation;
+        int hit = cell(tx(r.x, r.y) + r.mm * Math.cos(a), ty(r.x, r.y) + r.mm * Math.sin(a));
+        if (hit >= 0) evidence[hit] = (byte)Math.max(evidence[hit], 5);
+    }
+
+    boolean clearApproach(int destination) {
+        double dx = xOf(destination) - x, dy = yOf(destination) - y;
+        int origin = cell(x, y), samples = Math.max(1, (int)Math.ceil(Math.hypot(dx, dy) / (CELL / 4.0)));
+        for (int i = 1; i <= samples; i++) {
+            int sample = cell(x + dx * i / samples, y + dy * i / samples);
+            if (sample != origin && (sample < 0 || !clear(sample))) return false;
+        }
+        return true;
     }
 
     void ray(double ox, double oy, double a, int mm) {

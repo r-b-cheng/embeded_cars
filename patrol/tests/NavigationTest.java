@@ -31,6 +31,15 @@ public final class NavigationTest {
         assert g.evidence[Grid.cell(1000, 0)] == 3;
         g.accept(frame(0, 0, 0, 2, -1, -1, -1));
         assert g.evidence[Grid.cell(0, 800)] == 0;
+        Frame staggered = frame(0, 0, 0, 2, 800, -1, -1);
+        staggered.rays[0].stamp = 3;
+        int before = g.evidence[Grid.cell(800, 0)];
+        g.accept(staggered);
+        assert g.evidence[Grid.cell(800, 0)] == before + 3;
+        g.accept(staggered);
+        assert g.evidence[Grid.cell(800, 0)] == before + 3;
+        g = new Grid();
+        g.accept(frame(0, 0, 0, 2, -1, -1, -1));
         // Synthetic stable vertical wall: correct normal error only.
         for (int y = -5; y <= 5; y++) g.evidence[Grid.cell(1000, y * 200)] = 8;
         g.accept(frame(200, 200, 0, 3, 950, -1, -1));
@@ -74,15 +83,24 @@ public final class NavigationTest {
         p.goals.add(goal);
         p.start(Pilot.Mode.ROUTE, g, 1);
         assert p.step(g, f, 10) == 'F';
-        f.rays[0].mm = 51;
+        f.rays[0].mm = 426;
         assert p.step(g, f, 100) == 'F';
-        f.rays[0].mm = 50;
+        f.rays[0].mm = 410;
         assert p.step(g, f, 200) == 'S';
         assert p.step(g, f, 300) != 'F'; // previous approach excluded
         f.rays[1].mm = -1;
         p.step(g, f, 500);
         p.step(g, f, 4100);
         assert p.mode == Pilot.Mode.IDLE;
+
+        Pilot narrow = new Pilot();
+        Frame wall = frame(0, 0, 0, 5, 410, 210, 210);
+        narrow.goals.add(goal);
+        narrow.start(Pilot.Mode.ROUTE, g, 500);
+        narrow.path.add(Grid.cell(200, 0));
+        g.evidence[Grid.cell(400, 0)] = -5;
+        assert narrow.step(g, wall, 510) == 'S';
+        assert narrow.step(g, wall, 520) == 'S' && narrow.mode == Pilot.Mode.IDLE;
     }
 
     static void peripheralFrames() {

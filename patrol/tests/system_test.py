@@ -12,17 +12,19 @@ root = Path(__file__).resolve().parents[1]
 sim = ct.CDLL(str(root / "build/sim_car.so"))
 sim.sim_line.argtypes = [ct.c_char_p, ct.c_uint32]
 sim.sim_line.restype = ct.c_char_p
-for mission in ("route", "explore", "detour"):
+for mission in ("route", "explore", "detour", "blocked"):
     sim.sim_reset()
     if mission == "detour":
         sim.sim_set_course()
+    elif mission == "blocked":
+        sim.sim_set_narrow_course()
     app = subprocess.Popen(["java", "-ea", "-cp", str(root/"build/java"),
                             "org.embeddedcars.patrol.NavigationTest", mission],
                            stdin=subprocess.PIPE, stdout=subprocess.PIPE)
     cmd = b"S"
     farthest = 0
     try:
-        for frame in range(1000 if mission == "detour" else 240):
+        for frame in range(1000 if mission in ("detour", "blocked") else 240):
             for j in range(10):
                 now = frame*100 + 10*j
                 sim.sim_tick(now)
@@ -33,14 +35,18 @@ for mission in ("route", "explore", "detour"):
             farthest = max(farthest, int(x))
             if state == "路线已完成":
                 break
+            if mission == "blocked" and cmd == b"S" and ("净空" in state or "未找到可达路径" in state):
+                break
         if mission == "route":
             assert cmd == b"S" and state == "路线已完成" and 700 <= int(x) <= 900
         elif mission == "detour":
             assert cmd == b"S" and state == "路线已完成" and sim.sim_contacts() == 0, (farthest, state, sim.sim_contacts())
+        elif mission == "blocked":
+            assert cmd == b"S" and state != "路线已完成" and sim.sim_true_x() < 600 and sim.sim_contacts() == 0, (farthest, state, sim.sim_contacts())
         else:
             assert farthest >= 600, (mission, farthest, state)
         gx, gy = sim.sim_true_x(), sim.sim_true_y()
-        if mission != "explore":
+        if mission in ("route", "detour"):
             target = 800 if mission == "route" else 1600
             assert math.hypot(gx-target, gy) < 250 and sim.sim_contacts() == 0, (gx, gy)
         print("true (mm)", gx, gy, mission, "max x (estimated mm)", farthest, state)
