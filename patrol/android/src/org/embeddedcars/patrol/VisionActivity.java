@@ -13,6 +13,8 @@ import android.opengl.GLES20;
 import android.opengl.GLSurfaceView;
 import android.opengl.Matrix;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.util.AtomicFile;
 import android.util.Log;
@@ -37,7 +39,10 @@ import com.google.ar.core.Session;
 import com.google.ar.core.TrackingState;
 import com.google.ar.core.exceptions.NotYetAvailableException;
 
+import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileReader;
+import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
@@ -49,17 +54,37 @@ public final class VisionActivity extends Activity {
     private static final String TAG = "PatrolVision";
     private static final int CAMERA_REQUEST = 1;
     private static final float[] TEXTURE_CORNERS = {0, 0, 1, 0, 0, 1};
-    private static final float AHEAD_MIN_METRES = .50f;
+    private static final float DIRECTION_MIN_M = .25f, ALIGNMENT_MIN_M = .50f;
+    private static final long SCAN_MEMORY_LIMIT_KIB = 1024L * 1024L;
     private static final int EXTERNAL_TEXTURE = 0x8d65;
     private static final float[] SCREEN = {-1, -1, 1, -1, -1, 1, 1, 1};
     private final Scanner scanner = new Scanner();
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private long nextMemoryCheck;
+    private final Runnable renderTick = new Runnable() {
+        @Override public void run() {
+            if (!running) return;
+            long now = SystemClock.elapsedRealtime();
+            if (now >= nextMemoryCheck) {
+                nextMemoryCheck = now + 1500;
+                long memory = residentMemoryKiB();
+                if (memory >= SCAN_MEMORY_LIMIT_KIB) {
+                    Log.w(TAG, "Pausing AR camera at RSS " + memory + " KiB");
+                    holdCamera("相机内存增长过快，已暂停。可保存已扫地图或重启相机。");
+                    return;
+                }
+            }
+            preview.requestRender();
+            ui.postDelayed(this, 66);
+        }
+    };
     private GLSurfaceView preview;
     private MarkOverlay marks;
     private TextView status;
-    private Button save, cameraHeading;
+    private Button save, cameraHeading, reset;
     private MapView map;
     private Session session;
-    private boolean installRequested, permissionRequested;
+    private boolean installRequested, permissionRequested, closing, held;
     private volatile boolean running;
     private byte[] candidate, baseMap;
     private int scanGeneration;
@@ -113,6 +138,7 @@ public final class VisionActivity extends Activity {
         preview.setEGLContextClientVersion(2);
         preview.setPreserveEGLContextOnPause(true);
         preview.setRenderer(scanner);
+        preview.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY);
         preview.setOnTouchListener((view, event) -> {
             if (event.getActionMasked() == MotionEvent.ACTION_UP && running) {
                 float x = event.getX(), y = event.getY();
@@ -135,7 +161,7 @@ public final class VisionActivity extends Activity {
         map.setContentDescription("视觉网格预览，白格为已确认地面，浅黄格为预览，深色为障碍");
         page.addView(map, new LinearLayout.LayoutParams(-1, 0, 1));
         LinearLayout actions = new LinearLayout(this);
-        Button reset = new Button(this);
+        reset = new Button(this);
         reset.setText("重选起点");
         reset.setOnClickListener(view -> {
             if (running) {
@@ -144,15 +170,19 @@ public final class VisionActivity extends Activity {
                 marks.show(false, null, null, false);
                 cameraHeading.setVisibility(View.GONE);
                 diagnostics = null;
-                update(baseMap == null ? "慢慢横移手机，准星变绿后可点空地标记起点"
+                update(baseMap == null ? "慢慢横移手机，在画面里点空地标记起点"
                     : "请重新点旧图起点，然后点原车头方向的地面", null);
-            } else {
+            } else if (!closing) {
+                held = false;
+                reset.setText("重选起点");
                 resumeCamera();
             }
         });
         actions.addView(reset, new LinearLayout.LayoutParams(0, -2, 1));
         cameraHeading = new Button(this);
-        cameraHeading.setText("用镜头方向");
+        cameraHeading.setText("用画面朝向");
+        cameraHeading.setTextSize(13);
+        cameraHeading.setSingleLine(true);
         cameraHeading.setVisibility(View.GONE);
         cameraHeading.setOnClickListener(view -> preview.queueEvent(() -> scanner.useCameraHeading = true));
         actions.addView(cameraHeading, new LinearLayout.LayoutParams(0, -2, 1));
@@ -196,11 +226,11 @@ public final class VisionActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        resumeCamera();
+        if (!held) resumeCamera();
     }
 
     private void resumeCamera() {
-        if (running) return;
+        if (running || closing || held) return;
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             status.setText("视觉建图需要相机权限");
             if (!permissionRequested) {
@@ -225,7 +255,8 @@ public final class VisionActivity extends Activity {
                     return;
                 }
                 Config config = new Config(opened);
-                config.setDepthMode(Config.DepthMode.AUTOMATIC);
+                config.setDepthMode(Config.DepthMode.DISABLED);
+                config.setUpdateMode(Config.UpdateMode.LATEST_CAMERA_IMAGE);
                 config.setPlaneFindingMode(Config.PlaneFindingMode.HORIZONTAL);
                 try {
                     opened.configure(config);
@@ -234,12 +265,16 @@ public final class VisionActivity extends Activity {
                     throw e;
                 }
                 session = opened;
-                Log.i(TAG, "ARCore session configured; raw depth is supported");
+                scanner.depthEnabled = false;
+                scanner.updateTexture = scanner.updateGeometry = true;
+                Log.i(TAG, "ARCore session started for ground selection");
             }
             scanner.rotation = getWindowManager().getDefaultDisplay().getRotation();
             session.resume();
             running = true;
             preview.onResume();
+            nextMemoryCheck = SystemClock.elapsedRealtime() + 2000;
+            ui.post(renderTick);
         } catch (Exception e) {
             showError(e);
         }
@@ -257,25 +292,78 @@ public final class VisionActivity extends Activity {
         return context.getSharedPreferences("vision-diagnostics", MODE_PRIVATE).getString("last", null);
     }
 
-    @Override protected void onPause() {
-        if (running) {
-            preview.onPause();
-            session.pause();
-            running = false;
-        }
+    private void pauseCamera() {
+        if (!running) return;
+        running = false;
+        ui.removeCallbacks(renderTick);
+        preview.onPause();
+        session.pause();
+    }
+
+    private void rememberDiagnostics() {
         if (diagnostics != null)
             getSharedPreferences("vision-diagnostics", MODE_PRIVATE).edit().putString("last", diagnostics).apply();
+    }
+
+    @Override protected void onPause() {
+        pauseCamera();
+        rememberDiagnostics();
         super.onPause();
     }
 
     @Override protected void onDestroy() {
-        if (session != null) session.close();
+        if (session != null) {
+            Session closingSession = session;
+            new Thread(closingSession::close, "patrol-ar-close").start();
+        }
         super.onDestroy();
+    }
+
+    private static long residentMemoryKiB() {
+        try (BufferedReader in = new BufferedReader(new FileReader("/proc/self/status"))) {
+            String line;
+            while ((line = in.readLine()) != null)
+                if (line.startsWith("VmRSS:")) return Long.parseLong(new java.util.StringTokenizer(line.substring(6)).nextToken());
+        } catch (IOException | NumberFormatException ignored) {
+            // Collection can be restricted on some Android builds.
+        }
+        return 0;
+    }
+
+    private void holdCamera(String message) {
+        pauseCamera();
+        held = true;
+        byte[] current = candidate;
+        if (session != null) {
+            Session opened = session;
+            session = null;
+            ++scanGeneration;
+            scanner.start = null;
+            scanner.reset(scanGeneration);
+            closing = true;
+            reset.setEnabled(false);
+            new Thread(() -> {
+                try {
+                    opened.close();
+                } finally {
+                    runOnUiThread(() -> {
+                        closing = false;
+                        if (!isDestroyed()) reset.setEnabled(true);
+                    });
+                }
+            }, "patrol-ar-close").start();
+        }
+        marks.show(false, null, null, false);
+        cameraHeading.setVisibility(View.GONE);
+        reset.setText("重启相机");
+        if (diagnostics != null) diagnostics += "\n" + message;
+        rememberDiagnostics();
+        update(message, current);
     }
 
     private void showError(Exception e) {
         Log.e(TAG, "ARCore camera error", e);
-        update("相机建图暂不可用 · " + e.getClass().getSimpleName(), null);
+        holdCamera("相机建图暂停 · " + e.getClass().getSimpleName());
     }
 
     private void update(String message, byte[] cells) {
@@ -365,7 +453,8 @@ public final class VisionActivity extends Activity {
             rawZ = new float[RAW_SAMPLE_LIMIT];
         private final byte[] rawConfidence = new byte[RAW_SAMPLE_LIMIT];
         private long nextPlaneSample;
-        private int planeHits, planeDepthHits, rejectedDepthFrames, directionCm;
+        private int planeHits, planeDepthHits, rejectedDepthFrames, directionCm, centreCm;
+        private boolean depthEnabled;
         private Pose lastPlaneView;
         private boolean depthMisaligned;
         private VisionGrid grid;
@@ -383,7 +472,7 @@ public final class VisionActivity extends Activity {
         private int previewFrames, previewGroundSamples, previewWithoutPose;
         private boolean markedOrigin, markedDirection;
         private Pose lastLowConfidenceView, lastPreviewView;
-        private long previewTimestamp = -1;
+        private long previewTimestamp = -1, nextDiagnosticsSave;
         private boolean useCameraHeading;
         private int texture, width, height, program, position, texcoord;
         private boolean updateTexture, updateGeometry, failed;
@@ -491,15 +580,19 @@ public final class VisionActivity extends Activity {
                 useCameraHeading = false;
                 if (tracking == TrackingState.TRACKING && start != null && forwardOffset == null
                     && start.getTrackingState() == TrackingState.TRACKING) {
-                    float[] backward = camera.getPose().getZAxis();
-                    double length = Math.hypot(backward[0], backward[2]);
+                    Pose display = camera.getDisplayOrientedPose();
+                    float[] axis = display.getZAxis();
+                    float sign = -1;
+                    double length = Math.hypot(axis[0], axis[2]);
+                    if (length < .35) {
+                        axis = display.getYAxis();
+                        sign = 1;
+                        length = Math.hypot(axis[0], axis[2]);
+                    }
                     if (length >= .25) {
                         Pose origin = start.getPose();
-                        setForward((float)(origin.tx() - backward[0] / length),
-                            (float)(origin.tz() - backward[2] / length));
-                    } else {
-                        notice = "请把手机斜向车头方向，再点「用镜头方向」。";
-                        noticeUntil = now + 3500;
+                        setForward((float)(origin.tx() + sign * axis[0] / length),
+                            (float)(origin.tz() + sign * axis[2] / length));
                     }
                     nextMarks = nextStatus = 0;
                 }
@@ -513,8 +606,12 @@ public final class VisionActivity extends Activity {
                 planeHits = 0;
                 nextPlaneSample = 0;
             }
-            if (tracking == TrackingState.TRACKING && now >= nextSample) {
-                nextSample = now + 120;
+            if (depthEnabled != (forwardOffset != null)) {
+                setDepthEnabled(forwardOffset != null);
+                return;
+            }
+            if (depthEnabled && tracking == TrackingState.TRACKING && now >= nextSample) {
+                nextSample = now + 220;
                 sample(frame, camera, basis);
             }
             if (now >= nextMarks) {
@@ -525,6 +622,14 @@ public final class VisionActivity extends Activity {
                 nextStatus = now + 650;
                 publish(camera, basis != null, now);
             }
+        }
+
+        private void setDepthEnabled(boolean enabled) {
+            Config config = session.getConfig();
+            config.setDepthMode(enabled ? Config.DepthMode.AUTOMATIC : Config.DepthMode.DISABLED);
+            session.configure(config);
+            depthEnabled = enabled;
+            Log.i(TAG, enabled ? "Direction set; depth capture enabled" : "Depth capture paused for ground selection");
         }
 
         private HitResult groundHit(com.google.ar.core.Frame frame, Pose cameraPose, float x, float y) {
@@ -598,10 +703,13 @@ public final class VisionActivity extends Activity {
                 && Math.abs(ax * bz - az * bx) > .0003f;
         }
 
-        private boolean farEnough(Pose destination) {
-            if (start == null) return true;
+        private float directionDistance(Pose destination) {
             Pose origin = start.getPose();
-            return Math.hypot(destination.tx() - origin.tx(), destination.tz() - origin.tz()) >= AHEAD_MIN_METRES;
+            return (float)Math.hypot(destination.tx() - origin.tx(), destination.tz() - origin.tz());
+        }
+
+        private boolean farEnough(Pose destination) {
+            return directionDistance(destination) >= (baseMap == null ? DIRECTION_MIN_M : ALIGNMENT_MIN_M);
         }
 
         private void mark(com.google.ar.core.Frame frame, Camera camera, long now) {
@@ -617,9 +725,14 @@ public final class VisionActivity extends Activity {
                 }
             } else {
                 Pose ahead = groundDirection(camera, tap[0], tap[1]);
+                if (start.getTrackingState() == TrackingState.TRACKING && (ahead == null || !farEnough(ahead))) {
+                    HitResult hit = groundHit(frame, camera.getPose(), tap[0], tap[1]);
+                    if (hit != null && farEnough(hit.getHitPose())) ahead = hit.getHitPose();
+                }
                 if (ahead == null) notice = "将镜头斜向同一块地面，再点前方。";
                 else if (farEnough(ahead)) setForward(ahead.tx(), ahead.tz());
-                else notice = "前方点离起点太近。30 cm 地砖可选前方两格。";
+                else notice = "选点离起点约 " + Math.round(directionDistance(ahead) * 100)
+                    + " cm。请点更远的地砖缝。";
             }
             noticeUntil = now + 3500;
         }
@@ -635,11 +748,15 @@ public final class VisionActivity extends Activity {
 
         private void showMarks(com.google.ar.core.Frame frame, Camera camera, boolean tracking) {
             boolean available = false;
+            centreCm = 0;
             if (tracking && forwardOffset == null) {
                 if (start == null) available = groundHit(frame, camera.getPose(), width * .5f, height * .5f) != null;
                 else {
                     Pose centre = groundDirection(camera, width * .5f, height * .5f);
-                    available = centre != null && farEnough(centre);
+                    if (centre != null) {
+                        centreCm = Math.round(directionDistance(centre) * 100);
+                        available = farEnough(centre);
+                    }
                 }
             }
             float[] origin = null, ahead = null;
@@ -675,7 +792,7 @@ public final class VisionActivity extends Activity {
             if (start == null || forwardOffset == null || start.getTrackingState() != TrackingState.TRACKING) return null;
             Pose origin = start.getPose();
             float[] ahead = origin.transformPoint(forwardOffset);
-            if (Math.hypot(ahead[0] - origin.tx(), ahead[2] - origin.tz()) < .45) return null;
+            if (Math.hypot(ahead[0] - origin.tx(), ahead[2] - origin.tz()) < .20) return null;
             return new VisionGrid.Basis(origin.tx(), origin.ty(), origin.tz(), ahead[0], ahead[2]);
         }
 
@@ -875,14 +992,17 @@ public final class VisionActivity extends Activity {
                     default: hint = "正在定位。镜头斜向地面，缓慢横移手机。";
                 }
             } else if (notice != null && noticeUntil > now) hint = notice;
-            else if (start == null) hint = baseMap == null ? "准星变绿后，点空地设为小车起点。"
+            else if (start == null) hint = baseMap == null ? "点一处可识别的空地设为起点。"
                 : "请点旧图的原起点。位置和朝向用来对齐旧图。";
             else if (start.getTrackingState() == TrackingState.STOPPED)
                 hint = hasMap ? "起点跟踪已结束。可保存已扫地图。" : "起点跟踪已结束。请重新选起点。";
             else if (start.getTrackingState() == TrackingState.PAUSED)
                 hint = "起点暂停跟踪。将镜头移回选点处。";
-            else if (forwardOffset == null) hint = baseMap == null ? "起点已选。点前方半米的地面，或用镜头方向。"
-                : "沿旧图车头方向点前方至少半米。30 cm 地砖选两格。";
+            else if (forwardOffset == null) {
+                String distance = centreCm > 0 ? "准星距起点 " + centreCm + " cm。 " : "";
+                hint = baseMap == null ? distance + "点前方的地砖缝，或用画面朝向。"
+                    : distance + "沿旧图方向点前方两格地砖。";
+            }
             else if (!anchored) hint = "地面标记暂未跟踪，请将镜头移回起点附近。";
             else if (baseMap != null) hint = hasMap ? "已更新 " + changed + " 格，可保存补扫结果。"
                 : "对齐后慢慢横移，扫描要修正的地面。";
@@ -890,8 +1010,10 @@ public final class VisionActivity extends Activity {
             else if (!canNavigate(cells)) hint = "可保存部分地图。浅黄为预览，导航需要白格。";
             else hint = "继续扫通道和障碍物底部。白格为已确认地面。";
             if (anchored && depthMisaligned) hint = "原始深度偏离已识别地面，保留平面扫图。";
-            String message = hint + "\n深度 " + depthFrames + " 帧 · 原始 " + rawPoints + " 点 · 采样 " + usablePoints
-                + " 点\n白格 " + floor + " · 预览 " + provisional + " · 障碍 " + obstacle;
+            String depthStatus = depthEnabled ? "深度 " + depthFrames + " 帧 · 原始 " + rawPoints + " 点 · 采样 "
+                + usablePoints + " 点" : "方向确认后开始采集深度";
+            String message = hint + "\n" + depthStatus
+                + "\n白格 " + floor + " · 预览 " + provisional + " · 障碍 " + obstacle;
             boolean offerHeading = baseMap == null && forwardOffset == null && start != null
                 && start.getTrackingState() == TrackingState.TRACKING
                 && camera.getTrackingState() == TrackingState.TRACKING;
@@ -907,10 +1029,13 @@ public final class VisionActivity extends Activity {
                 + "\n白格 " + floor + " · 预览 " + provisional + " · 障碍 " + obstacle
                 + (baseMap == null ? "" : " · 修正 " + changed + " 格");
             boolean hasDiagnostic = markedOrigin || depthFrames > 0;
+            boolean persist = hasDiagnostic && now >= nextDiagnosticsSave;
+            if (persist) nextDiagnosticsSave = now + 3000;
             int scan = generation;
             runOnUiThread(() -> {
                 if (running && scan == scanGeneration) {
                     if (hasDiagnostic) diagnostics = detail;
+                    if (persist) rememberDiagnostics();
                     update(message, cells);
                     cameraHeading.setVisibility(offerHeading ? View.VISIBLE : View.GONE);
                 }
@@ -938,7 +1063,8 @@ public final class VisionActivity extends Activity {
             markedOrigin = markedDirection = depthMisaligned = false;
             lastPlaneView = null;
             nextPlaneSample = 0;
-            planeHits = planeDepthHits = rejectedDepthFrames = directionCm = 0;
+            planeHits = planeDepthHits = rejectedDepthFrames = directionCm = centreCm = 0;
+            nextDiagnosticsSave = 0;
         }
     }
 

@@ -54,7 +54,7 @@ final class VisionGrid {
             this.y = y;
             this.z = z;
             double length = Math.hypot(aheadX - x, aheadZ - z);
-            if (length < .45) throw new IllegalArgumentException("Forward mark too close");
+            if (length < .20) throw new IllegalArgumentException("Forward mark too close");
             forwardX = (float)((aheadX - x) / length);
             forwardZ = (float)((aheadZ - z) / length);
         }

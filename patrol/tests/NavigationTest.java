@@ -337,6 +337,8 @@ public final class NavigationTest {
     }
 
     static void validateDepthAgainstGround() {
+        VisionGrid.Basis shortHeading = new VisionGrid.Basis(0, 0, 0, .25f, 0);
+        assert shortHeading.cell(.2f, 0) == Grid.cell(200, 0);
         assert !VisionGrid.depthAgreesWithFloor(12, 8, 32392, 0);
         assert VisionGrid.depthAgreesWithFloor(12, 300, 30, 0);
         assert VisionGrid.depthAgreesWithFloor(0, 0, 100, 0);
