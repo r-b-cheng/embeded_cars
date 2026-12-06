@@ -738,8 +738,12 @@ static void at_server(void) {
     assert(strstr(out, "T 1 "));
     bytes("+IPD,4,6:2 V F\n+IPD,4,9:invalid!\nSEND OK\r\n", 7530);
     assert(c.command == 'S');
-    bytes("+IPD,4,6:3 V F\nWIFI DISCONNECT\r\n", 7540);
-    assert(c.command == 'S' && c.disconnects == 1);
+    c.feedback = c.imu_ready = c.sonar_stop_only = true;
+    car_route_begin(&c, 1, 1, 60);
+    car_route_waypoint(&c, 1, 0, 600, 0);
+    car_route_start(&c, 1, 7535);
+    bytes("WIFI DISCONNECT\r\n", 7540);
+    assert(c.command == 'G' && c.route_status == ROUTE_ACTIVE && c.disconnects == 1);
     assert(c.link_fault_id == 1 && c.link_fault_reason == RADIO_WIFI_DISCONNECTED && c.link_fault_ms == 7540);
     return;
 #endif
@@ -747,7 +751,7 @@ static void at_server(void) {
         bytes("OK\r\n", 1500);
     bytes("0,CONNECT\r\n+IPD,0,4:1 F\n", 1600);
     assert(c.command == 'S');
-    bytes("+IPD,0,4:1 S\n", 1600);
+    bytes("+IPD,0,6:1 K Q\n", 1600);
     assert(strstr(out, "AT+CIPSEND=0,"));
     bytes("OK\r\n> ", 1601);
     assert(strstr(out, "T 1 "));
@@ -887,6 +891,68 @@ static void dual_wheels(void) {
     car_tick(&c,1220,false);
     assert(car_command(&c,'S',1221) && c.state == IDLE);
 }
+static void stop_only_and_board_route(void) {
+    Car c = {.command = 'S', .feedback = true, .imu_ready = true};
+    Request r;
+    assert(!parse_request("1 I C 0 2", &r));
+    assert(!parse_request("1 K C 1 2", &r));
+    assert(parse_request("1 K R 60 0", &r) && r.action == 'R' && r.pwm == 60);
+    assert(parse_request("1 K C 0 2", &r));
+    apply_request(&c, &r, 100);
+    assert(c.sonar_stop_only && !c.sonar_disabled && c.servo_mode == SERVO_AUTO);
+    assert(parse_request("2 K F 80 0", &r));
+    apply_request(&c, &r, 110);
+    car_tick(&c, 110, false);
+    assert(c.state == DRIVING && c.motion_pwm == 60); /* Open space without any echo. */
+    ranges(&c, 120, 85, 280, 300);
+    car_tick(&c, 120, false);
+    assert(c.state == DRIVING && (c.left == 60 || c.right == 60) && !c.wall_candidate);
+    ranges(&c, 130, 50, 280, 300);
+    assert(parse_request("3 K D 9 100 55 1", &r));
+    apply_request(&c, &r, 130);
+    car_tick(&c, 130, false);
+    assert(c.state == BLOCKED && !c.left && !c.right && !c.sonar_bypass);
+
+    c = (Car){.command = 'S', .feedback = true, .imu_ready = true, .sonar_stop_only = true};
+    assert(parse_request("4 K H 6 2 60", &r));
+    apply_request(&c, &r, 200);
+    assert(parse_request("5 K T 6", &r));
+    apply_request(&c, &r, 201);
+    assert(c.route_status == ROUTE_LOADING && c.command == 'S');
+    assert(parse_request("6 K W 6 0 600 0", &r));
+    apply_request(&c, &r, 202);
+    assert(parse_request("7 K W 6 1 600 600", &r));
+    apply_request(&c, &r, 203);
+    assert(parse_request("8 K T 6", &r));
+    apply_request(&c, &r, 204);
+    assert(c.route_status == ROUTE_ACTIVE && c.goal_x == 600);
+    car_tick(&c, 860, false); /* The manual lease expired, with no requests in between. */
+    assert(c.state == DRIVING && c.route_status == ROUTE_ACTIVE);
+    c.x = 580;
+    car_tick(&c, 870, false);
+    assert(c.route_index == 1 && c.goal_y == 600);
+    c.y = 575;
+    car_tick(&c, 880, false);
+    assert(c.route_status == ROUTE_DONE && c.route_index == 2 && !c.left && !c.right);
+    car_tick(&c, 890, false);
+    car_route_begin(&c, 7, 1, 60);
+    car_route_waypoint(&c, 7, 0, 900, 600);
+    car_route_start(&c, 7, 900);
+    ranges(&c, 901, 600, 210, 900);
+    car_tick(&c, 902, false);
+    assert(c.route_status == ROUTE_BLOCKED && c.command == 'S' && !c.left && !c.right);
+
+    c = (Car){.command = 'S', .feedback = true, .imu_ready = true, .sonar_stop_only = true};
+    car_route_begin(&c, 8, 1, 60);
+    car_route_waypoint(&c, 8, 0, 600, 0);
+    car_route_start(&c, 8, 100);
+    car_tick(&c, 120, true);
+    assert(c.route_status == ROUTE_ABORTED && c.state == BUTTON && !c.left && !c.right);
+    c = (Car){.command = 'F', .feedback = true, .imu_ready = true, .sonar_stop_only = true};
+    car_tick(&c, 651, false);
+    assert(c.state == LINK_LOST && !c.left && !c.right);
+}
+
 int main(void) {
     safety();
     api();
@@ -897,6 +963,7 @@ int main(void) {
     heading_integral();
     wall_clearance();
     sonar_confirmation();
+    stop_only_and_board_route();
     diagnostic_sonar_angle();
     distance_stop_lead();
     encoder_diagnostics();

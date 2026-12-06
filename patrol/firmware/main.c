@@ -168,6 +168,7 @@ static void scan(uint32_t now) {
 
 int main(void) {
     car.command = 'S';
+    car.sonar_stop_only = true;
     FPUEnable();
     Board_Init();
     Wheel_Init(&g_board_port);
@@ -203,6 +204,7 @@ int main(void) {
                         car.state = OUTPUT_FAULT;
                         car.fault = 6;
                         car.command = 'S';
+                        if (car.route_status == ROUTE_ACTIVE) car.route_status = ROUTE_ABORTED;
                     }
                 }
                 if (car.disconnects != disconnects) {

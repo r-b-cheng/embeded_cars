@@ -428,6 +428,8 @@ public final class NavigationTest {
         assert Pilot.manualPath(g, leftBottle).isEmpty() && Pilot.manualPath(g, rightBottle).isEmpty();
         assert Pilot.manualPath(g, g.tile(1, 1)).isEmpty(); // No immediate turn at the back edge.
         assert Pilot.manualPath(g, forward).equals(Arrays.asList(g.tile(2, 2), forward));
+        assert Pilot.boardPath(g, new ArrayList<>(List.of(forward))).equals(List.of(g.tile(2, 2), forward));
+        assert Pilot.boardPath(g, new ArrayList<>(List.of(leftBottle))).isEmpty();
         List<Integer> around = Pilot.manualPath(g, g.tile(7, 4));
         assert !around.isEmpty() && around.get(around.size() - 1) == g.tile(7, 4);
         assert around.stream().allMatch(g::passable);

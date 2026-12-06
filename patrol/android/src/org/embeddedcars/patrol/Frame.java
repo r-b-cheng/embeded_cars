@@ -22,7 +22,9 @@ final class Frame {
     static final String[] STATES = {"待命","行驶","障碍停车","回波无效","指令超时","SW1停车","目标完成","反馈异常","驱动线异常"};
     static final String[] FAULTS = {"正常","IMU未就绪","左轮无脉冲","右轮无脉冲","任务超时或无反馈","转向相反","停车电平异常"};
     static final String[] SERVO_MODES = {"自动扫描", "固定正前", "固定左侧", "固定右侧", "关闭舵机信号"};
-    boolean extended, imuReady, logFailed;
+    boolean extended, imuReady, logFailed, sonarStopOnly;
+    static final int ROUTE_LOADING = 1, ROUTE_ACTIVE = 2, ROUTE_DONE = 3, ROUTE_ABORTED = 4, ROUTE_BLOCKED = 5;
+    int routeId, routeStatus, routeIndex, routeCount;
     int speed, taskId;
     long pulses, travel;
 
@@ -41,7 +43,8 @@ final class Frame {
     static Frame parse(String line, int seq, String command) {
         String[] t = line.split(" ", -1);
         boolean rawSonar = "P O".equals(command);
-        boolean validLength = rawSonar ? t.length == 74 :
+        boolean routeProtocol = command.startsWith("K ");
+        boolean validLength = rawSonar || routeProtocol ? t.length == 74 :
             t.length == 21 || t.length == 37 || t.length == 64 || t.length == 67 || t.length == 70;
         if (!validLength || !t[0].equals("T") || Integer.parseInt(t[1]) != seq)
             throw new IllegalArgumentException("响应序号或格式错误");
@@ -74,15 +77,26 @@ final class Frame {
             f.servoMode = Integer.parseInt(t[64]);
             int sonar = Integer.parseInt(t[65]);
             f.scanEpoch = Long.parseLong(t[66]);
-            if (f.servoMode < 0 || f.servoMode >= SERVO_MODES.length || sonar < 0 || sonar > 1 ||
-                    (f.servoMode == SERVO_MODES.length - 1 && sonar == 1))
+            if (f.servoMode < 0 || f.servoMode >= SERVO_MODES.length || sonar < 0 ||
+                    sonar > (routeProtocol ? 2 : 1) ||
+                    (f.servoMode == SERVO_MODES.length - 1 && sonar != 0) || (sonar == 2 && f.servoMode != 0))
                 throw new IllegalArgumentException("外设状态");
-            f.sonarEnabled = sonar == 1;
+            f.sonarEnabled = sonar != 0;
+            f.sonarStopOnly = sonar == 2;
         }
         if (f.diagnostics) {
             f.imuDiag = Integer.parseInt(t[67]);
             f.imuReconfigs = Long.parseLong(t[68]);
             f.imuBusResets = Long.parseLong(t[69]);
+        }
+        if (routeProtocol) {
+            f.routeId = Integer.parseInt(t[70]);
+            f.routeStatus = Integer.parseInt(t[71]);
+            f.routeIndex = Integer.parseInt(t[72]);
+            f.routeCount = Integer.parseInt(t[73]);
+            if (f.routeStatus < 0 || f.routeStatus > ROUTE_BLOCKED || f.routeCount < 0 || f.routeCount > 48 ||
+                    f.routeIndex < 0 || f.routeIndex > f.routeCount)
+                throw new IllegalArgumentException("路线状态");
         }
         if (f.full) {
             f.rightPulses = Long.parseLong(t[37]);

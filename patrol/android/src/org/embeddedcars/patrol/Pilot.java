@@ -45,6 +45,10 @@ final class Pilot {
     char step(Grid g, Frame f, long now) {
         if (mode == Mode.IDLE)
             return 'S';
+        if (f.sonarStopOnly && f.state == 2) {
+            stop("5 cm 超声保护停车");
+            return 'S';
+        }
         if (f.state == 5 || f.state == 4 || f.state >= 7) {
             stop("车端已停止，请重新启动任务");
             return 'S';
@@ -102,8 +106,8 @@ final class Pilot {
                 stop("未找到有净空的绕行路线");
                 return 'S';
             }
-            if (path.isEmpty() && g.fixed()) {
-                stop(g.manual() ? "没有净空足够的路线" : "没有连通的已扫描路线 · 请补扫地面");
+            if (path.isEmpty() && (g.fixed() || f.sonarStopOnly)) {
+                stop(g.manual() ? "没有净空足够的路线" : "没有连通的已知路线");
                 return 'S';
             }
             if (path.isEmpty())
@@ -118,6 +122,14 @@ final class Pilot {
         if (g.manual() && !manualApproach(g, g.x, g.y, aim)) {
             stop("车身离障碍或地图边界太近，已停车");
             return 'S';
+        }
+        if (f.sonarStopOnly) {
+            if (cmd != 'F' && !g.clearTurn(TURN_CLEAR_RADIUS_MM)) {
+                stop("地图转向净空不足，已停车");
+                return 'S';
+            }
+            status = "执行路线 · 超声仅 5 cm 停车";
+            return cmd;
         }
         double left = sideGap(f, 1), right = sideGap(f, 2);
         double side = Math.min(left, right);
@@ -214,12 +226,38 @@ final class Pilot {
     }
 
     static ArrayList<Integer> manualPath(Grid g, int target) {
+        return clearancePath(g, target, TURN_CLEAR_RADIUS_MM);
+    }
+
+    static ArrayList<Integer> boardPath(Grid grid, ArrayList<Integer> goals) {
+        ArrayList<Integer> route = new ArrayList<>();
+        Grid pose = grid.restarted();
+        if (!pose.manual()) pose.visionReference = true;
+        pose.x = grid.x;
+        pose.y = grid.y;
+        pose.heading = grid.heading;
+        for (int goal : goals) {
+            ArrayList<Integer> leg = clearancePath(pose, goal, TURN_CLEAR_RADIUS_MM + 50);
+            if (leg.isEmpty()) return leg;
+            for (int id : leg) {
+                double x = pose.worldX(id), y = pose.worldY(id);
+                if (Math.hypot(x - pose.x, y - pose.y) < 50) continue;
+                pose.heading = Math.toDegrees(Math.atan2(y - pose.y, x - pose.x));
+                pose.x = x;
+                pose.y = y;
+                route.add(id);
+            }
+        }
+        return route;
+    }
+
+    private static ArrayList<Integer> clearancePath(Grid g, int target, int turnRadius) {
         ArrayList<Integer> route = new ArrayList<>();
         int start = g.cellAt(g.x, g.y);
         if (!g.passable(start) || !g.passable(target)) return route;
         if (start == target && manualApproach(g, g.x, g.y, target)) {
             double angle = Math.toDegrees(Math.atan2(g.worldY(target) - g.y, g.worldX(target) - g.x));
-            if (Math.abs(Grid.wrap(angle - g.heading)) <= 17 || g.clearTurn(TURN_CLEAR_RADIUS_MM))
+            if (Math.abs(Grid.wrap(angle - g.heading)) <= 17 || g.clearTurn(turnRadius))
                 route.add(target);
             return route;
         }
@@ -246,7 +284,7 @@ final class Pilot {
                 if (parent[candidate] >= 0) continue;
                 double angle = Math.toDegrees(Math.atan2(g.worldY(next) - y, g.worldX(next) - x));
                 boolean turn = initial ? Math.abs(Grid.wrap(angle - g.heading)) > 17 : state % DIRECTIONS.length != dir;
-                if (turn && !g.clearFootprint(x, y, TURN_CLEAR_RADIUS_MM)) continue;
+                if (turn && !g.clearFootprint(x, y, turnRadius)) continue;
                 if (!manualApproach(g, x, y, next)) continue;
                 queue[tail++] = candidate;
                 parent[candidate] = state;

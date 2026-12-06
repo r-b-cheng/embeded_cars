@@ -61,7 +61,8 @@ final class Telemetry {
             "trace_id_ms_kind_a_b",array(f.traceId,f.traceMs,f.traceKind,f.traceA,f.traceB),"trace_skipped",f.skipped,
             "map_pose_mm_deg",array(Math.round(g.x),Math.round(g.y),Math.round(g.heading)),
             "cell_mm",g.cellMm,"map_origin_mm",array(g.centerX + (cx-5)*g.cellMm,g.centerY + (cy-5)*g.cellMm),"map_rows",rows);
-        if (f.peripherals) snapshot.put("servo_mode",Frame.SERVO_MODES[f.servoMode]).put("sonar_enabled",f.sonarEnabled);
+        if (f.peripherals) snapshot.put("servo_mode",Frame.SERVO_MODES[f.servoMode])
+            .put("sonar_enabled",f.sonarEnabled).put("sonar_stop_only",f.sonarStopOnly);
         if (f.diagnostics) snapshot.put("imu_last_issue",imuDiagnostic(f.imuDiag))
             .put("imu_reconfigurations",f.imuReconfigs).put("i2c_controller_resets",f.imuBusResets);
         return snapshot;

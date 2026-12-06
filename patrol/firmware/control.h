@@ -6,8 +6,11 @@
 enum { FRONT, LEFT, RIGHT, SECTORS };
 enum { SONAR_DISPUTE_LIMIT = 2 };
 enum { SERVO_AUTO, SERVO_CENTER, SERVO_LEFT, SERVO_RIGHT, SERVO_OFF };
+enum { SONAR_OFF, SONAR_FULL, SONAR_STOP_ONLY };
 enum { SERVO_DIAGNOSTIC_LIMIT = 35 };
 enum { IDLE, DRIVING, BLOCKED, NO_RANGE, LINK_LOST, BUTTON, DONE, FEEDBACK_FAULT, OUTPUT_FAULT };
+enum { ROUTE_NONE, ROUTE_LOADING, ROUTE_ACTIVE, ROUTE_DONE, ROUTE_ABORTED, ROUTE_BLOCKED };
+enum { ROUTE_WAYPOINTS = 48 };
 typedef struct {
     int mm, x, y, heading; /* beam origin in mm, absolute angle in degrees */
     uint32_t stamp;
@@ -53,7 +56,7 @@ typedef struct {
     double motion_heading;
     uint32_t scan_epoch;
     int servo_mode;
-    bool sonar_disabled;
+    bool sonar_disabled, sonar_stop_only;
     uint32_t imu_diag, imu_reconfigs, imu_bus_resets;
     double imu_yaw_rate;
     uint32_t turn_quiet_since;
@@ -67,6 +70,8 @@ typedef struct {
     uint32_t wall_sample;
     int wall_candidate, wall_direction;
     SonarReading sonar[SECTORS];
+    int route[ROUTE_WAYPOINTS][2], route_id, route_status, route_index, route_count, route_pwm;
+    uint32_t route_started, route_leg_started;
     int servo_diagnostic_deg;
     bool servo_diagnostic;
 } Car;
@@ -74,9 +79,12 @@ void car_trace(Car *car, uint32_t now, int kind, int a, int b);
 void car_feedback(Car *car, uint32_t left_edges, uint32_t right_edges, double delta_yaw_deg, uint32_t now);
 bool car_task(Car *car, char action, int id, int target, uint32_t now);
 void car_zero_pose(Car *car);
-void car_configure_scan(Car *car, int mode, bool sonar_enabled);
+void car_configure_scan(Car *car, int mode, int sonar_mode);
 void car_point_sonar(Car *car, int degrees);
 bool car_command(Car *car, char command, uint32_t now);
+void car_route_begin(Car *car, int id, int count, int pwm);
+void car_route_waypoint(Car *car, int id, int index, int x, int y);
+void car_route_start(Car *car, int id, uint32_t now);
 void car_tick(Car *car, uint32_t now, bool button);
 void car_measure(Car *car, int sector, int mm, uint32_t now);
 bool car_measure_echo(Car *car, int sector, int mm, uint32_t echo_us, uint32_t now);

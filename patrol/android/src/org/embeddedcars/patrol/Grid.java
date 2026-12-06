@@ -45,6 +45,7 @@ final class Grid {
 
     boolean manual() { return manualBlocks != null; }
     boolean fixed() { return manual() || visionReference; }
+    boolean hasAnchor() { return anchored; }
 
     Grid restarted() {
         Grid next = new Grid(cellMm, manualRows, manualColumns, startRow, startColumn,
@@ -104,8 +105,9 @@ final class Grid {
         heading = wrap(f.angle + Math.toDegrees(rotation));
         x = tx(f.x, f.y);
         y = ty(f.x, f.y);
-        if (fixed()) {
+        if (fixed() || f.sonarStopOnly) {
             if (visionReference) fix = "视觉地图 · 里程定位";
+            else if (!manual()) fix = "轮速推算";
             return;
         }
         boolean complete = true;

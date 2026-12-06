@@ -52,7 +52,8 @@ static void record_link_fault(uint32_t now, enum RadioFault reason, unsigned det
 static void release(void) {
     if (handshaken) ++vehicle->disconnects;
     cursor = trace_cursor = 0;
-    car_command(vehicle, 'S', vehicle->last_tick);
+    if (vehicle->route_status != ROUTE_ACTIVE)
+        car_command(vehicle, 'S', vehicle->last_tick);
     has_deferred = false;
     owner = -1;
     handshaken = false;
@@ -165,9 +166,10 @@ static void command_byte(char c, uint32_t now) {
         return;
     }
     if (phase != LISTEN && r.action != 'S') return;
-    if (!handshaken && r.action != 'S')
+    const bool handshake = r.action == 'S' || (valid && r.sonar_profile && r.action == 'Q');
+    if (!handshaken && !handshake)
         return;
-    if (valid && r.action == 'S')
+    if (valid && handshake)
         handshaken = true;
     apply_request(vehicle, &r, now);
     if (phase == LISTEN && valid)

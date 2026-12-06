@@ -240,6 +240,42 @@ static bool parked(const Car *car) {
     return car->command == 'S' && car->state == IDLE && !car->left && !car->right;
 }
 
+void car_route_begin(Car *car, int id, int count, int pwm) {
+    if (!parked(car) || !car->sonar_stop_only || count < 1 || count > ROUTE_WAYPOINTS || pwm < 1 || pwm > REVERSE_MAX_PWM)
+        return;
+    car->route_id = id;
+    car->route_status = ROUTE_LOADING;
+    car->route_index = 0;
+    car->route_count = count;
+    car->route_pwm = pwm;
+}
+
+void car_route_waypoint(Car *car, int id, int index, int x, int y) {
+    if (car->route_status != ROUTE_LOADING || car->route_id != id ||
+        index != car->route_index || index >= car->route_count)
+        return;
+    car->route[index][0] = x;
+    car->route[index][1] = y;
+    ++car->route_index;
+}
+
+static void load_route_leg(Car *car, uint32_t now) {
+    car->goal_x = car->route[car->route_index][0];
+    car->goal_y = car->route[car->route_index][1];
+    car->route_leg_started = now;
+}
+
+void car_route_start(Car *car, int id, uint32_t now) {
+    if (car->route_status != ROUTE_LOADING || car->route_id != id || car->route_index != car->route_count ||
+        !parked(car) || !car->feedback || !car->imu_ready || !car->sonar_stop_only || !car_command(car, 'G', now))
+        return;
+    car->route_status = ROUTE_ACTIVE;
+    car->route_started = now;
+    car->route_index = 0;
+    car->motion_pwm = car->route_pwm;
+    load_route_leg(car, now);
+}
+
 static void discard_scan(Car *car) {
     ++car->scan_epoch;
     for (int sector = FRONT; sector < SECTORS; ++sector) {
@@ -257,20 +293,24 @@ void car_zero_pose(Car *car) {
     discard_scan(car);
 }
 
-void car_configure_scan(Car *car, int mode, bool sonar_enabled) {
-    if (!parked(car) || mode < SERVO_AUTO || mode > SERVO_OFF || (mode == SERVO_OFF && sonar_enabled))
+void car_configure_scan(Car *car, int mode, int sonar_mode) {
+    const bool disabled = sonar_mode == SONAR_OFF, stop_only = sonar_mode == SONAR_STOP_ONLY;
+    if (!parked(car) || mode < SERVO_AUTO || mode > SERVO_OFF || (mode == SERVO_OFF && !disabled) ||
+        (stop_only && mode != SERVO_AUTO))
         return;
-    if (!car->servo_diagnostic && car->servo_mode == mode && car->sonar_disabled == !sonar_enabled)
+    if (!car->servo_diagnostic && car->servo_mode == mode && car->sonar_disabled == disabled &&
+        car->sonar_stop_only == stop_only)
         return;
     car->servo_diagnostic = false;
     car->servo_mode = mode;
-    car->sonar_disabled = !sonar_enabled;
+    car->sonar_disabled = disabled;
+    car->sonar_stop_only = stop_only;
     car->scan_sector = mode >= SERVO_CENTER && mode <= SERVO_RIGHT ? mode - SERVO_CENTER : FRONT;
     discard_scan(car);
 }
 
 void car_point_sonar(Car *car, int degrees) {
-    if (!parked(car) || degrees < -SERVO_DIAGNOSTIC_LIMIT || degrees > SERVO_DIAGNOSTIC_LIMIT)
+    if (!parked(car) || car->sonar_stop_only || degrees < -SERVO_DIAGNOSTIC_LIMIT || degrees > SERVO_DIAGNOSTIC_LIMIT)
         return;
     if (car->servo_diagnostic && car->servo_diagnostic_deg == degrees)
         return;
@@ -283,11 +323,14 @@ void car_point_sonar(Car *car, int degrees) {
 }
 
 bool car_command(Car *car, char command, uint32_t now) {
-    if (car->state == OUTPUT_FAULT ||
+    if (car->route_status == ROUTE_ACTIVE && command != 'S') return false;
+    if (car->state == OUTPUT_FAULT || (car->sonar_stop_only && command == 'J') ||
         (command != 'S' && (car->servo_diagnostic || car->state == BUTTON ||
                             car->state == LINK_LOST || car->state == FEEDBACK_FAULT)))
         return false;
     if (command == 'S') {
+        if (car->route_status == ROUTE_ACTIVE || car->route_status == ROUTE_LOADING)
+            car->route_status = ROUTE_ABORTED;
         car->state = car->button_held ? BUTTON : IDLE;
         car->wheels[0].silent_ms = car->wheels[1].silent_ms = 0;
         car->fault = 0;
@@ -445,7 +488,7 @@ static bool settle_distance(Car *car, double remaining, uint32_t now, bool forwa
     return true;
 }
 
-void car_tick(Car *car, uint32_t now, bool button) {
+static void control_tick(Car *car, uint32_t now, bool button) {
     car->button_held = button;
     uint32_t elapsed = now - car->last_tick;
     car->last_tick = now;
@@ -469,7 +512,8 @@ void car_tick(Car *car, uint32_t now, bool button) {
     car->left = car->right = 0;
     if (car->state == OUTPUT_FAULT)
         return;
-    if (button || (car->command != 'S' && now - car->last_command > LEASE_MS)) {
+    const bool running_route = car->route_status == ROUTE_ACTIVE;
+    if (button || (!running_route && car->command != 'S' && now - car->last_command > LEASE_MS)) {
         car->state = button ? BUTTON : LINK_LOST;
         car->command = 'S';
         car->motion_pwm = 0;
@@ -478,6 +522,12 @@ void car_tick(Car *car, uint32_t now, bool button) {
     }
     if (car->state == BUTTON || car->state == LINK_LOST || car->state == FEEDBACK_FAULT)
         return;
+    if (running_route && (!car->feedback || !car->imu_ready || now - car->route_started > 180000u ||
+                          now - car->route_leg_started > 30000u)) {
+        car->fault = car->imu_ready ? 4 : 1;
+        car->state = FEEDBACK_FAULT;
+        return;
+    }
     char motion = car->command;
     double turn_remaining = 0, forward_remaining = INFINITY;
     double heading = car->motion_heading;
@@ -486,7 +536,7 @@ void car_tick(Car *car, uint32_t now, bool button) {
     if (motion != 'S' && (car->feedback || testing || reverse || car->sonar_bypass)) {
         if (!car->feedback) car->fault = 4;
         else if (!testing && !car->imu_ready) car->fault = 1;
-        else if (reverse && (!car->sonar_bypass || car->motion_pwm > REVERSE_MAX_PWM)) car->fault = 4;
+        else if (reverse && ((!car->sonar_bypass && !car->sonar_stop_only) || car->motion_pwm > REVERSE_MAX_PWM)) car->fault = 4;
         else if (car->wheels[0].silent_ms > 1000) car->fault = 2;
         else if (car->wheels[1].silent_ms > 1000) car->fault = 3;
         if (car->fault) {
@@ -530,6 +580,17 @@ void car_tick(Car *car, uint32_t now, bool button) {
     if (motion == 'G') {
         double gx = car->goal_x - car->x, gy = car->goal_y - car->y;
         forward_remaining = hypot(gx, gy);
+        if (forward_remaining < 50 && running_route) {
+            if (++car->route_index == car->route_count) {
+                car->route_status = ROUTE_DONE;
+                car->command = 'S';
+                car->state = DONE;
+            } else {
+                load_route_leg(car, now);
+                car->state = IDLE;
+            }
+            return;
+        }
         if (forward_remaining < 50)
             motion = 'S';
         else {
@@ -546,7 +607,7 @@ void car_tick(Car *car, uint32_t now, bool button) {
     const bool forward = motion == 'F';
     double left_gap = INFINITY, right_gap = INFINITY;
     int duty = car->motion_pwm ? car->motion_pwm : DUTY;
-    if (!car->sonar_bypass && car->feedback) {
+    if (!car->sonar_bypass && (car->feedback || car->sonar_stop_only)) {
         double safe_gap[SECTORS], confirmed_gap[SECTORS];
         for (int i = FRONT; i < SECTORS; ++i) {
             SonarReading *reading = &car->sonar[i];
@@ -566,26 +627,28 @@ void car_tick(Car *car, uint32_t now, bool button) {
             }
         }
 
-        const bool front_ok = isfinite(confirmed_gap[FRONT]);
-        left_gap = confirmed_gap[LEFT];
-        right_gap = confirmed_gap[RIGHT];
-        const double closest = fmin(safe_gap[LEFT], safe_gap[RIGHT]);
-        if (!forward && (safe_gap[FRONT] < TURN_CLEAR_RADIUS_MM ||
-                         closest < TURN_CLEAR_RADIUS_MM - BODY_HALF_WIDTH_MM)) {
-            car->state = BLOCKED;
-            return;
+        if (!car->sonar_stop_only) {
+            const bool front_ok = isfinite(confirmed_gap[FRONT]);
+            left_gap = confirmed_gap[LEFT];
+            right_gap = confirmed_gap[RIGHT];
+            const double closest = fmin(safe_gap[LEFT], safe_gap[RIGHT]);
+            if (!forward && (safe_gap[FRONT] < TURN_CLEAR_RADIUS_MM ||
+                             closest < TURN_CLEAR_RADIUS_MM - BODY_HALF_WIDTH_MM)) {
+                car->state = BLOCKED;
+                return;
+            }
+            const bool both_sides = isfinite(left_gap) && isfinite(right_gap);
+            const bool unresolved_turn = !forward && (car->sonar[FRONT].candidate.measured ||
+                car->sonar[LEFT].candidate.measured || car->sonar[RIGHT].candidate.measured ||
+                car->sonar[FRONT].disputed_groups >= SONAR_DISPUTE_LIMIT || car->sonar[LEFT].disputed_groups >= SONAR_DISPUTE_LIMIT ||
+                car->sonar[RIGHT].disputed_groups >= SONAR_DISPUTE_LIMIT);
+            if (!front_ok || unresolved_turn || (!both_sides && (!forward || !isfinite(fmin(left_gap, right_gap))))) {
+                car->state = NO_RANGE;
+                return;
+            }
+            if (forward && (closest < SIDE_SLOW_MM || safe_gap[FRONT] < FRONT_SLOW_MM))
+                duty -= (int)fmin(6, duty / 5);
         }
-        const bool both_sides = isfinite(left_gap) && isfinite(right_gap);
-        const bool unresolved_turn = !forward && (car->sonar[FRONT].candidate.measured ||
-            car->sonar[LEFT].candidate.measured || car->sonar[RIGHT].candidate.measured ||
-            car->sonar[FRONT].disputed_groups >= SONAR_DISPUTE_LIMIT || car->sonar[LEFT].disputed_groups >= SONAR_DISPUTE_LIMIT ||
-            car->sonar[RIGHT].disputed_groups >= SONAR_DISPUTE_LIMIT);
-        if (!front_ok || unresolved_turn || (!both_sides && (!forward || !isfinite(fmin(left_gap, right_gap))))) {
-            car->state = NO_RANGE;
-            return;
-        }
-        if (forward && (closest < SIDE_SLOW_MM || safe_gap[FRONT] < FRONT_SLOW_MM))
-            duty -= (int)fmin(6, duty / 5);
     } else if (!car->sonar_bypass) {
         if (!fresh(car, &r[FRONT], FRONT, now, FRONT_MAX_AGE) ||
             !fresh(car, &r[LEFT], LEFT, now, SIDE_MAX_AGE) ||
@@ -609,18 +672,27 @@ void car_tick(Car *car, uint32_t now, bool button) {
         const int previous_direction = car->wall_direction;
         double offset = 0;
 
-        if (forward && !car->sonar_bypass && car->sonar[LEFT].disputed_groups < SONAR_DISPUTE_LIMIT &&
+        if (forward && !car->sonar_bypass && !car->sonar_stop_only && car->sonar[LEFT].disputed_groups < SONAR_DISPUTE_LIMIT &&
             car->sonar[RIGHT].disputed_groups < SONAR_DISPUTE_LIMIT)
             offset = wall_heading_offset(car, now, left_gap, right_gap, forward_remaining);
         else
             car->wall_direction = car->wall_candidate = 0;
         const double integral = previous_direction == car->wall_direction ? heading_integral : 0;
         hold_heading(car, reverse ? -1 : 1, duty, integral, elapsed, heading, offset);
-    } else if (!car->feedback && forward && !car->sonar_bypass) {
+    } else if (!car->feedback && forward && !car->sonar_bypass && !car->sonar_stop_only) {
         const int reduction = duty > 10 ? 10 : duty - 1;
         if (r[LEFT].mm < 350 && r[LEFT].mm + 80 < r[RIGHT].mm)
             car->right -= reduction;
         if (r[RIGHT].mm < 350 && r[RIGHT].mm + 80 < r[LEFT].mm)
             car->left -= reduction;
+    }
+}
+
+void car_tick(Car *car, uint32_t now, bool button) {
+    control_tick(car, now, button);
+    if (car->route_status == ROUTE_ACTIVE && car->state != DRIVING && car->state != IDLE) {
+        car->route_status = car->state == BLOCKED ? ROUTE_BLOCKED : ROUTE_ABORTED;
+        car->command = 'S';
+        car->motion_pwm = 0;
     }
 }

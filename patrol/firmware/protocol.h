@@ -6,10 +6,10 @@
 typedef struct {
     unsigned seq;
     char action;
-    int x, y;
+    int x, y, route_id, route_index;
     int pwm;
     bool sonar_bypass;
-    bool extended, full, peripherals, diagnostics, precise_heading;
+    bool extended, full, peripherals, diagnostics, precise_heading, sonar_profile;
 } Request;
 bool parse_request(const char *line, Request *request);
 void apply_request(Car *car, const Request *request, uint32_t now);

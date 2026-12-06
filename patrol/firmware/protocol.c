@@ -42,7 +42,8 @@ bool parse_request(const char *line, Request *r) {
         return false;
     *r = (Request){.seq = (unsigned)seq};
     r->precise_heading = strncmp(line, "P ", 2) == 0;
-    r->diagnostics = r->precise_heading || strncmp(line, "I ", 2) == 0;
+    r->sonar_profile = strncmp(line, "K ", 2) == 0;
+    r->diagnostics = r->precise_heading || r->sonar_profile || strncmp(line, "I ", 2) == 0;
     r->peripherals = r->diagnostics || strncmp(line, "H ", 2) == 0;
     const bool reverse_supported = r->peripherals || strncmp(line, "U ", 2) == 0;
     const bool profiles = reverse_supported || strncmp(line, "Y ", 2) == 0;
@@ -51,12 +52,23 @@ bool parse_request(const char *line, Request *r) {
     r->extended = r->full || strncmp(line, "V ", 2) == 0;
     if (r->extended) line += 2;
     r->action = *line++;
+    if (r->sonar_profile && r->action && strchr("HWT", r->action)) {
+        if (*line++ != ' ' || !integer(&line, 1, 65535, &r->route_id)) return false;
+        if (r->action == 'T') return !*line;
+        if (r->action == 'H') return *line++ == ' ' && integer(&line, 1, ROUTE_WAYPOINTS, &r->route_index) &&
+            *line++ == ' ' && integer(&line, 1, REVERSE_MAX_PWM, &r->pwm) && !*line;
+        return *line++ == ' ' && integer(&line, 0, ROUTE_WAYPOINTS - 1, &r->route_index) &&
+            *line++ == ' ' && integer(&line, -1000000, 1000000, &r->x) &&
+            *line++ == ' ' && integer(&line, -1000000, 1000000, &r->y) && !*line;
+    }
     if (r->precise_heading && r->action == 'M')
         return *line++ == ' ' && integer(&line, -SERVO_DIAGNOSTIC_LIMIT, SERVO_DIAGNOSTIC_LIMIT, &r->x)
             && !*line;
     if (r->peripherals && r->action == 'C')
         return *line++ == ' ' && integer(&line, SERVO_AUTO, SERVO_OFF, &r->x) &&
-            *line++ == ' ' && integer(&line, 0, 1, &r->y) && !*line && (r->x != SERVO_OFF || !r->y);
+            *line++ == ' ' && integer(&line, SONAR_OFF, r->sonar_profile ? SONAR_STOP_ONLY : SONAR_FULL, &r->y) &&
+            !*line && (r->x != SERVO_OFF || r->y == SONAR_OFF) &&
+            (r->y != SONAR_STOP_ONLY || r->x == SERVO_AUTO);
     if (r->extended && (r->action == 'D' || r->action == 'A')) {
         bool distance = r->action == 'D';
         const int low = distance ? (reverse_supported ? -REVERSE_LIMIT_MM : 10) : -360;
@@ -76,6 +88,11 @@ bool parse_request(const char *line, Request *r) {
 }
 
 void apply_request(Car *car, const Request *r, uint32_t now) {
+    if (r->sonar_profile) {
+        if (r->action == 'H') { car_route_begin(car, r->route_id, r->route_index, r->pwm); return; }
+        if (r->action == 'W') { car_route_waypoint(car, r->route_id, r->route_index, r->x, r->y); return; }
+        if (r->action == 'T') { car_route_start(car, r->route_id, now); return; }
+    }
     if (r->action == 'Q' || r->action == 'E' || r->action == 'N' || r->action == 'O')
         return;
     if (r->action == 'M') {
@@ -83,7 +100,7 @@ void apply_request(Car *car, const Request *r, uint32_t now) {
         return;
     }
     if (r->action == 'C') {
-        car_configure_scan(car, r->x, r->y != 0);
+        car_configure_scan(car, r->x, r->y);
         return;
     }
     if (r->action == 'Z') {
@@ -107,8 +124,8 @@ void apply_request(Car *car, const Request *r, uint32_t now) {
             car->goal_y = r->y;
         }
     }
-    car->motion_pwm = r->pwm;
-    car->sonar_bypass = r->sonar_bypass;
+    car->motion_pwm = car->sonar_stop_only && r->pwm > REVERSE_MAX_PWM ? REVERSE_MAX_PWM : r->pwm;
+    car->sonar_bypass = !car->sonar_stop_only && r->sonar_bypass;
 }
 
 int telemetry(char reply[REPLY_SIZE], const Car *v, const Request *request, Event e, bool log_failed, uint32_t *trace_cursor) {
@@ -161,10 +178,14 @@ int telemetry(char reply[REPLY_SIZE], const Car *v, const Request *request, Even
     }
     if (request->peripherals)
         n += snprintf(reply + n, REPLY_SIZE - (size_t)n, " %d %d %lu", v->servo_mode,
-            !v->sonar_disabled, (unsigned long)v->scan_epoch);
+            request->sonar_profile && v->sonar_stop_only ? SONAR_STOP_ONLY : !v->sonar_disabled,
+            (unsigned long)v->scan_epoch);
     if (request->diagnostics)
         n += snprintf(reply + n, REPLY_SIZE - (size_t)n, " %lu %lu %lu", (unsigned long)v->imu_diag,
             (unsigned long)v->imu_reconfigs, (unsigned long)v->imu_bus_resets);
+    if (request->sonar_profile)
+        n += snprintf(reply + n, REPLY_SIZE - (size_t)n, " %d %d %d %d", v->route_id,
+            v->route_status, v->route_index, v->route_count);
     if (request->diagnostics && request->action == 'E')
         n += snprintf(reply + n, REPLY_SIZE - (size_t)n, " %lu %lu %lu %lu",
             (unsigned long)v->encoder_rises[WHEEL_LEFT], (unsigned long)v->encoder_rises[WHEEL_RIGHT],

@@ -34,6 +34,9 @@ public final class MainActivity extends Activity {
     volatile int session;
     int seq, taskId;
     String task, pendingPeripheral;
+    final java.util.ArrayList<Integer> boardRoute = new java.util.ArrayList<>();
+    int boardRouteId, uploadedWaypoints, observedRouteId;
+    boolean boardRouteStop, skipReconnectAnchor;
     Integer diagnosticAngle;
     DriveLog log;
     SmartPilot smart;
@@ -42,7 +45,7 @@ public final class MainActivity extends Activity {
     String sent = "S", wirePrefix = "";
     static final int EXPORT_LOG = 7, VISION_MAP = 8, MANUAL_MAP = 9;
     boolean online, connecting;
-    int motionPwm = 40;
+    int motionPwm;
     char manual = 'S', desired = 'S';
     String address;
     Frame last, latestImuEvent;
@@ -57,6 +60,7 @@ public final class MainActivity extends Activity {
         file = new AtomicFile(new File(getFilesDir(), "survey-v1"));
         manualFile = new AtomicFile(new File(getFilesDir(), "manual-map-v1.json"));
         address = getPreferences(0).getString("host", "192.168.4.1");
+        motionPwm = getPreferences(0).getInt("motion_pwm", 60);
         log = new DriveLog(getFilesDir());
         smart = new SmartPilot(this);
         load();
@@ -89,7 +93,7 @@ public final class MainActivity extends Activity {
         map.pilot = pilot;
         page.addView(map, new LinearLayout.LayoutParams(-1, 0, 1));
         map.tap = id -> {
-            if (pilot.mode == Pilot.Mode.IDLE && pilot.goals.size() < 48) {
+            if (!boardRouteRunning() && boardRoute.isEmpty() && pilot.mode == Pilot.Mode.IDLE && pilot.goals.size() < 48) {
                 if (grid.manual() && grid.evidence[id] >= 0) {
                     pilot.status = "请选择白色通行格";
                     render();
@@ -142,7 +146,10 @@ public final class MainActivity extends Activity {
             map.invalidate();
         });
         peripheralControl = button(actions, "外设", this::peripheralDialog);
-        Button stop = button(actions, "停车", () -> halt("已请求停车"));
+        Button stop = button(actions, "停车", () -> {
+            boardRouteStop = true;
+            halt("已请求停车");
+        });
         stop.setTextColor(Color.rgb(156, 47, 38));
         render();
     }
@@ -186,7 +193,19 @@ public final class MainActivity extends Activity {
         return reverseMotion() || "Y ".equals(wirePrefix);
     }
     boolean reverseMotion() {
-        return "I ".equals(wirePrefix) || "H ".equals(wirePrefix) || "U ".equals(wirePrefix);
+        return "K ".equals(wirePrefix) || "I ".equals(wirePrefix) || "H ".equals(wirePrefix) || "U ".equals(wirePrefix);
+    }
+    boolean stopOnly() {
+        return last != null && last.sonarStopOnly;
+    }
+    boolean boardRouteRunning() {
+        return last != null && last.routeStatus == Frame.ROUTE_ACTIVE;
+    }
+    boolean angleSupported() {
+        return !stopOnly() && ("K ".equals(wirePrefix) || "I ".equals(wirePrefix));
+    }
+    int activePwm() {
+        return stopOnly() ? Math.min(motionPwm, 60) : motionPwm;
     }
 
     void peripheralDialog() {
@@ -206,20 +225,29 @@ public final class MainActivity extends Activity {
         sonar.setText("开启超声测距");
         sonar.setChecked(last.sonarEnabled);
         form.addView(sonar);
+        CheckBox stopOnly = new CheckBox(this);
+        stopOnly.setText("仅保留 5 cm 停车保护");
+        stopOnly.setChecked(stopOnly());
+        if ("K ".equals(wirePrefix)) form.addView(stopOnly);
+        Button custom = new Button(this);
+        custom.setText("自定义角度");
+        form.addView(custom);
+        Runnable updateControls = () -> {
+            servoMode.setEnabled(!stopOnly.isChecked());
+            sonar.setEnabled(!stopOnly.isChecked() && servoMode.getSelectedItemPosition() != Frame.SERVO_MODES.length - 1);
+            custom.setEnabled(!stopOnly.isChecked() && angleSupported());
+        };
+        stopOnly.setOnCheckedChangeListener((view, checked) -> updateControls.run());
         servoMode.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                boolean active = position != Frame.SERVO_MODES.length - 1;
-                sonar.setEnabled(active);
-                if (!active) sonar.setChecked(false);
+                if (position == Frame.SERVO_MODES.length - 1) sonar.setChecked(false);
+                updateControls.run();
             }
             public void onNothingSelected(AdapterView<?> parent) {}
         });
-        Button custom = new Button(this);
-        custom.setText("自定义角度");
-        custom.setEnabled("I ".equals(wirePrefix));
-        form.addView(custom);
+        updateControls.run();
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle("舵机和超声测距")
-            .setMessage("自动导航需要开启自动扫描和超声测距。")
+            .setMessage("5 cm 停车保护会扫描车前和两侧。普通超声模式可用来测距、建图和绕行。")
             .setView(form).setNegativeButton("取消", null)
             .setNeutralButton("坐标归零", (d,w) -> new AlertDialog.Builder(this)
                 .setTitle("从当前位置开始新测区？")
@@ -228,7 +256,8 @@ public final class MainActivity extends Activity {
                 .setPositiveButton("开始新测区", (a,b) -> queuePeripheral("Z")).show())
             .setPositiveButton("应用", (d,w) -> {
                 int mode = servoMode.getSelectedItemPosition();
-                queuePeripheral("C " + mode + " " + (mode != Frame.SERVO_MODES.length - 1 && sonar.isChecked() ? 1 : 0));
+                queuePeripheral(stopOnly.isChecked() ? "C 0 2"
+                    : "C " + mode + " " + (mode != Frame.SERVO_MODES.length - 1 && sonar.isChecked() ? 1 : 0));
             }).create();
         custom.setOnClickListener(v -> {
             dialog.dismiss();
@@ -243,7 +272,7 @@ public final class MainActivity extends Activity {
     }
 
     void servoAngleDialog() {
-        if (!online || last == null || !"I ".equals(wirePrefix)) return;
+        if (!online || last == null || !angleSupported()) return;
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(dp(20), dp(8), dp(20), 0);
@@ -314,8 +343,9 @@ public final class MainActivity extends Activity {
             }
         } else {
             String[] requested = action.split(" ");
+            int sonarMode = Integer.parseInt(requested[2]);
             boolean accepted = after.servoMode == Integer.parseInt(requested[1]) &&
-                after.sonarEnabled == "1".equals(requested[2]);
+                after.sonarEnabled == (sonarMode != 0) && after.sonarStopOnly == (sonarMode == 2);
             if (accepted) diagnosticAngle = null;
             halt(accepted ? "外设设置已生效" : "车端未确认外设设置");
         }
@@ -326,17 +356,19 @@ public final class MainActivity extends Activity {
         EditText input = new EditText(this);
         input.setSingleLine();
         input.setInputType(InputType.TYPE_CLASS_NUMBER);
-        input.setText(Integer.toString(motionPwm));
+        int limit = stopOnly() ? 60 : 100;
+        input.setText(Integer.toString(activePwm()));
         input.selectAll();
-        new AlertDialog.Builder(this).setTitle("手动和定量运动 PWM（%）")
-            .setMessage("输入 1 至 100。路线和自主探索使用默认值。")
+        new AlertDialog.Builder(this).setTitle("运动 PWM 上限（%）")
+            .setMessage("输入 1 至 " + limit + "。手动、定量和图上导航使用此设置。")
             .setView(input).setNegativeButton("取消", null).setPositiveButton("保存", (d, w) -> {
                 try {
                     int value = Integer.parseInt(input.getText().toString().trim());
-                    if (value < 1 || value > 100) throw new NumberFormatException();
+                    if (value < 1 || value > limit) throw new NumberFormatException();
                     motionPwm = value;
+                    getPreferences(0).edit().putInt("motion_pwm", value).apply();
                     halt("PWM 已设为 " + motionPwm + "%");
-                } catch (NumberFormatException e) { halt("PWM 应为 1 至 100"); }
+                } catch (NumberFormatException e) { halt("PWM 应为 1 至 " + limit); }
                 render();
             }).show();
     }
@@ -359,7 +391,7 @@ public final class MainActivity extends Activity {
         form.addView(input);
         CheckBox bypass = new CheckBox(this);
         bypass.setText("本次旁路超声波，保留 IMU");
-        if (motionProfiles() && !reverse) form.addView(bypass);
+        if (motionProfiles() && !reverse && !stopOnly()) form.addView(bypass);
         new AlertDialog.Builder(this).setTitle(turn ? "相对转角（度）" : reverse ? "倒车距离（厘米）" : "前进距离（厘米）")
             .setMessage(turn ? "左转为正，右转为负，最多一圈。" : reverse ?
                 "车尾没有测距。确认后方空旷，输入 1 至 30 厘米，PWM 最高 60%。" : "输入 1 至 1000 厘米。")
@@ -373,16 +405,16 @@ public final class MainActivity extends Activity {
                         return;
                     }
                     boolean profile = motionProfiles();
-                    boolean skip = reverse || (profile && bypass.isChecked());
+                    boolean skip = reverse || (profile && !stopOnly() && bypass.isChecked());
                     if (!reverse && skip && (motionPwm > 60 || Math.abs(value) > (turn ? 90 : 30))) {
                         halt(turn ? "旁路时最多转 90°，PWM 不超过 60%" : "旁路时最多前进 30 cm，PWM 不超过 60%");
                         return;
                     }
                     taskId = taskId % 65535 + 1;
                     task = (turn ? "A " : "D ") + taskId + " " + (turn ? value : value * (reverse ? -10 : 10));
-                    if (profile) task += " " + (reverse ? Math.min(motionPwm,60) : motionPwm) + " " + (skip ? 1 : 0);
+                    if (profile) task += " " + (reverse ? Math.min(activePwm(),60) : activePwm()) + " " + (skip ? 1 : 0);
                     pilot.status = (turn ? "转动 " + value + "°" : (reverse ? "倒车 " : "前进 ") + value + " cm")
-                        + (skip ? " · 本次旁路超声波" : "");
+                        + (skip && !stopOnly() ? " · 本次旁路超声波" : "");
                     render();
                 } catch (NumberFormatException e) { halt("数值超出范围"); }
             }).show();
@@ -401,6 +433,10 @@ public final class MainActivity extends Activity {
         return input;
     }
     void smartDialog() {
+        if (stopOnly()) {
+            halt("超声仅用于停车，请使用图上导航或手动控制");
+            return;
+        }
         halt("设置智能任务");
         LinearLayout form = new LinearLayout(this); form.setOrientation(1);
         form.setPadding(dp(16),0,dp(16),0);
@@ -434,6 +470,7 @@ public final class MainActivity extends Activity {
         startActivityForResult(intent, EXPORT_LOG);
     }
     void mapDialog() {
+        if (boardRouteRunning()) return;
         java.util.ArrayList<String> names = new java.util.ArrayList<>();
         java.util.ArrayList<Runnable> actions = new java.util.ArrayList<>();
         if (manualFile.getBaseFile().isFile()) {
@@ -491,6 +528,8 @@ public final class MainActivity extends Activity {
 
     void setManualMap(Grid loaded) {
         grid = loaded;
+        observedRouteId = 0;
+        skipReconnectAnchor = false;
         getPreferences(0).edit().putBoolean("manual_map_active", true).apply();
         if (map != null) {
             map.grid = grid;
@@ -550,6 +589,7 @@ public final class MainActivity extends Activity {
     }
     void halt(String why) {
         smart.cancel();
+        boardRoute.clear();
         if (!why.equals(pilot.status)) note("STATUS",why);
         noRangeSince = 0;
         task = null;
@@ -559,12 +599,21 @@ public final class MainActivity extends Activity {
         render();
     }
     void start(Pilot.Mode m) {
+        if (stopOnly() && m != Pilot.Mode.ROUTE) {
+            halt("超声仅用于停车，请使用图上导航");
+            return;
+        }
         if (grid.fixed() && m != Pilot.Mode.ROUTE) {
             halt("当前地图请使用「图上导航」");
             return;
         }
         if (!online || last == null) {
             halt("请先连接小车");
+            return;
+        }
+        if (boardRouteRunning() || !boardRoute.isEmpty()) return;
+        if (stopOnly() && m == Pilot.Mode.ROUTE) {
+            startBoardRoute();
             return;
         }
         noRangeSince = 0;
@@ -574,6 +623,43 @@ public final class MainActivity extends Activity {
         smart.cancel();
         pilot.start(m, grid, SystemClock.elapsedRealtime());
         render();
+    }
+
+    void startBoardRoute() {
+        if (!last.parked() || !last.imuReady || skipReconnectAnchor) {
+            halt("请先停稳并确认地图起点和 IMU");
+            return;
+        }
+        if (pilot.goals.isEmpty()) { halt("先点地图添加途经点"); return; }
+        java.util.ArrayList<Integer> path = Pilot.boardPath(grid, pilot.goals);
+        if (path.isEmpty() || path.size() > 48) {
+            halt(path.isEmpty() ? "没有净空足够的路线" : "路线太长，请分段选择目标");
+            return;
+        }
+        halt("正在上传整条路线");
+        boardRoute.addAll(path);
+        pilot.path.addAll(path);
+        boardRouteId = last.routeId % 65535 + 1;
+        uploadedWaypoints = -1;
+        boardRouteStop = false;
+        render();
+    }
+
+    void confirmBoardUpload(String action, Frame frame) {
+        if (boardRoute.isEmpty() || "HWT".indexOf(action.charAt(0)) < 0) return;
+        char type = action.charAt(0);
+        int expected = type == 'H' ? 0 : uploadedWaypoints + 1;
+        boolean confirmed = frame.routeId == boardRouteId && frame.routeCount == boardRoute.size() &&
+            (type == 'T' ? frame.routeStatus == Frame.ROUTE_ACTIVE || frame.routeStatus == Frame.ROUTE_DONE
+                : frame.routeStatus == Frame.ROUTE_LOADING && frame.routeIndex == expected);
+        if (!confirmed) {
+            boardRouteStop = true;
+            halt("车端未确认完整路线，已请求停车");
+        } else if (type == 'T') {
+            boardRoute.clear();
+        } else {
+            uploadedWaypoints = expected;
+        }
     }
     void connectDialog() {
         EditText field = new EditText(this);
@@ -670,6 +756,14 @@ public final class MainActivity extends Activity {
         });
     }
     String nextCommand() {
+        if (boardRouteStop) return "S";
+        if (boardRouteRunning()) return "Q";
+        if (!boardRoute.isEmpty()) {
+            if (uploadedWaypoints < 0) return "H " + boardRouteId + " " + boardRoute.size() + " " + activePwm();
+            if (uploadedWaypoints == boardRoute.size()) return "T " + boardRouteId;
+            return "W " + boardRouteId + " " + uploadedWaypoints + " " +
+                grid.waypoint(boardRoute.get(uploadedWaypoints)).substring(2);
+        }
         if (pendingPeripheral != null) {
             boolean parked = last != null && last.parked();
             return parked ? pendingPeripheral : "S";
@@ -681,10 +775,10 @@ public final class MainActivity extends Activity {
             return "O";
         }
         if (task != null) return task;
-        if (manual == 'B' && reverseMotion()) return "B " + Math.min(motionPwm,60) + " 1";
-        if (manual != 'S' && motionProfiles()) return manual + " " + motionPwm + " 0";
+        if (manual == 'B' && reverseMotion()) return "B " + Math.min(activePwm(),60) + " 1";
+        if (manual != 'S' && motionProfiles()) return manual + " " + activePwm() + " 0";
         String navigation = pilot.wireCommand(grid, desired);
-        return motionProfiles() && !"S".equals(navigation) ? navigation + " " + motionPwm + " 0" : navigation;
+        return motionProfiles() && !"S".equals(navigation) ? navigation + " " + activePwm() + " 0" : navigation;
     }
 
     void exchange(int generation, InputStream in, OutputStream out, boolean first, boolean reuse) {
@@ -692,9 +786,9 @@ public final class MainActivity extends Activity {
             return;
         final boolean negotiate = first && initialStopSince == 0;
         final Frame before = last;
-        final String action = first ? "S" : nextCommand();
+        final String action = negotiate ? "Q" : first ? "S" : nextCommand();
         final boolean settingAngle = action.startsWith("M ");
-        final String prefix = negotiate ? "I " : settingAngle || "O".equals(action) ? "P " : wirePrefix;
+        final String prefix = negotiate ? "K " : settingAngle || "O".equals(action) ? "P " : wirePrefix;
         final int id = seq = (seq + 1) & 65535;
         worker.execute(() -> {
             try {
@@ -708,6 +802,7 @@ public final class MainActivity extends Activity {
                     } catch (SocketTimeoutException e) {
                         if (!negotiate) throw e;
                         switch (command) {
+                            case "K Q": command = "I S"; break;
                             case "I S": command = "H S"; break;
                             case "H S": command = "U S"; break;
                             case "U S": command = "Y S"; break;
@@ -727,7 +822,10 @@ public final class MainActivity extends Activity {
                         return;
                     if (first) {
                         wirePrefix = accepted.substring(0, accepted.length() - 1);
-                        if (!f.parked()) {
+                        boolean continueRoutePose = f.routeId != 0 && observedRouteId == f.routeId && reuse;
+                        if (f.routeStatus == Frame.ROUTE_ACTIVE || continueRoutePose) {
+                            skipReconnectAnchor = skipReconnectAnchor || !grid.hasAnchor();
+                        } else if (!f.parked()) {
                             long now = SystemClock.elapsedRealtime();
                             if (initialStopSince == 0) initialStopSince = now;
                             if (f.state == 8 || now - initialStopSince >= 2500) {
@@ -740,7 +838,11 @@ public final class MainActivity extends Activity {
                             return;
                         }
                         initialStopSince = 0;
-                        resetMap(reuse);
+                        if (f.routeStatus != Frame.ROUTE_ACTIVE && !continueRoutePose) {
+                            resetMap(reuse);
+                            skipReconnectAnchor = false;
+                            observedRouteId = 0;
+                        }
                         latestImuEvent = null;
                         if (f.peripherals && f.servoMode == 1 && f.sonarEnabled && f.servo != f.bearing[0])
                             diagnosticAngle = f.servo;
@@ -751,9 +853,21 @@ public final class MainActivity extends Activity {
                     if (f.eventId != 0 && (event == 8 || event == 9)) latestImuEvent = f;
                     sent = accepted;
                     received = SystemClock.elapsedRealtime();
+                    confirmBoardUpload(action, f);
+                    if (boardRouteStop && "S".equals(action) && f.parked()) boardRouteStop = false;
                     if (action.equals(pendingPeripheral))
                         confirmPeripheral(action, before, f);
-                    if (!f.rawSonar) grid.accept(f);
+                    if (!f.rawSonar && !skipReconnectAnchor) grid.accept(f);
+                    if (f.routeStatus == Frame.ROUTE_ACTIVE) {
+                        observedRouteId = f.routeId;
+                        manual = desired = 'S';
+                        task = null;
+                        pilot.status = "车端导航 " + f.routeIndex + "/" + f.routeCount;
+                    } else if (before != null && before.routeStatus == Frame.ROUTE_ACTIVE) {
+                        if (f.routeStatus == Frame.ROUTE_DONE) pilot.goals.clear();
+                        halt(f.routeStatus == Frame.ROUTE_DONE ? "车端路线已完成"
+                            : f.routeStatus == Frame.ROUTE_BLOCKED ? "5 cm 超声保护停车" : "车端路线已停止");
+                    }
                     long now = SystemClock.elapsedRealtime();
                     desired = manual == 'S' ? pilot.step(grid, f, now) : manual;
                     if (f.state != 3) noRangeSince = 0;
@@ -766,7 +880,7 @@ public final class MainActivity extends Activity {
                     else if (manual == 'B' && "B".equals(f.applied) && f.state == 6)
                         halt("已到单次倒车距离上限");
                     else if ((task != null || manual != 'S') && (f.state == 2 || (f.state == 3 && now - noRangeSince > 1800)))
-                        halt(f.state == 2 ? "遇障停车" : "回波无效，已停车");
+                        halt(f.state == 2 ? (f.sonarStopOnly ? "5 cm 超声保护停车" : "遇障停车") : "回波无效，已停车");
                     smart.tick();
                     render();
                     if (now - saved > 5000) {
@@ -802,7 +916,8 @@ public final class MainActivity extends Activity {
     void failed(int generation, Exception e) {
         ui.post(() -> {
             if (generation == session)
-                disconnect("连接中断 · " + e.getClass().getSimpleName());
+                disconnect(boardRouteRunning() || (!boardRoute.isEmpty() && uploadedWaypoints == boardRoute.size())
+                    ? "连接中断 · 请重连查看车端路线" : "连接中断 · " + e.getClass().getSimpleName());
         });
     }
     static void close(Socket s) {
@@ -825,6 +940,7 @@ public final class MainActivity extends Activity {
         wirePrefix = "";
         diagnosticAngle = null;
         initialStopSince = 0;
+        boardRouteStop = false;
         halt(why);
     }
     void render() {
@@ -832,7 +948,7 @@ public final class MainActivity extends Activity {
             return;
         link.setText(online ? "断开" : connecting ? "取消" : "连接");
         pwmControl.setEnabled(online && last != null && motionProfiles());
-        pwmControl.setText("PWM " + motionPwm + "%");
+        pwmControl.setText("PWM " + activePwm() + "%");
         final boolean allowReverse = online && last != null && last.imuReady && reverseMotion();
         reverseHold.setEnabled(allowReverse);
         reverseDistance.setEnabled(allowReverse);
@@ -862,6 +978,8 @@ public final class MainActivity extends Activity {
                 if ((last.sonarFlags & 64) != 0) text += " · 回波跳变";
                 else if ((last.sonarFlags & 1) != 0) text += " · 待确认";
                 text += "\n小车停车 · 固定角度测距";
+            } else if (last.sonarStopOnly) {
+                text += "\n超声仅 5 cm 停车";
             } else if (last.peripherals && (last.servoMode != 0 || !last.sonarEnabled)) {
                 text += "\n" + Frame.SERVO_MODES[last.servoMode] + (last.sonarEnabled ? " · 测距开启" : " · 测距关闭");
             }

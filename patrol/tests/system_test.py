@@ -54,6 +54,19 @@ for mission in ("route", "explore", "detour", "blocked"):
         app.stdin.close()
         assert app.wait(timeout=5)==0
 
+sim.sim_reset()
+upload = (b"K C 0 2", b"K H 11 2 60", b"K W 11 0 600 0", b"K W 11 1 600 600", b"K T 11")
+for i, action in enumerate(upload, 1):
+    reply = sim.sim_line(str(i).encode() + b" " + action, 10*i).split()
+assert reply[65] == b"2" and reply[-4:] == [b"11", b"2", b"0", b"2"]
+# Drive both legs without any incoming Wi-Fi commands or progress queries.
+for now in range(60, 10010, 10):
+    sim.sim_tick(now)
+reply = sim.sim_line(b"6 K Q", 10010).split()
+assert reply[-4:] == [b"11", b"3", b"2", b"2"] and reply[44:46] == [b"0", b"0"]
+assert math.hypot(sim.sim_true_x() - 600, sim.sim_true_y() - 600) < 60 and sim.sim_contacts() == 0
+print("Two onboard navigation legs completed and stopped with no link traffic")
+
 sys.path.insert(0, str(root / "tools"))
 import motion_route
 
