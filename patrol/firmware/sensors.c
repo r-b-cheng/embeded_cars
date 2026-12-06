@@ -16,7 +16,7 @@ enum {
     MPU_INT_PIN_CFG = 0x37, MPU_INT_ENABLE = 0x38, MPU_INT_STATUS = 0x3a,
     MPU_DATA_START = 0x3b, MPU_DATA_READY = 1,
     I2C_STEP_TIMEOUT_US = 1800, I2C_TRANSACTION_TIMEOUT_US = 4000,
-    I2C_STOP_TIMEOUT_US = 250, I2C_STUCK_BUS_MS = 100,
+    I2C_STOP_TIMEOUT_US = 250, I2C_STUCK_BUS_MS = 100, I2C_RESIDUAL_BUSY_MS = 30,
     I2C_CLEAR_PULSES = 9, I2C_CLEAR_HALF_PERIOD_US = 5, I2C_CLEAR_SCL_TIMEOUT_US = 100,
     IMU_POLL_MS = 10, IMU_SETTLE_MS = 100, IMU_MAX_AGE_MS = 100,
     IMU_RECONFIGURE_AGE_MS = 300, IMU_RETRY_MS = 500,
@@ -191,6 +191,7 @@ static bool imu_clear_bus(void) {
 
 static bool imu_bus_ready(Car *car, uint32_t now) {
     static bool awaiting_reset, tracking_stall, tracking_sda, tried_clear;
+    static bool tracking_residual_busy;
     static uint32_t stalled_since, sda_low_since, last_clear;
     if (awaiting_reset) {
         if (!SysCtlPeripheralReady(SYSCTL_PERIPH_I2C1))
@@ -222,14 +223,18 @@ static bool imu_bus_ready(Car *car, uint32_t now) {
         }
     } else {
         tracking_sda = false;
+        const bool master_busy = I2CMasterBusy(I2C1_BASE);
+        const bool residual_busy = released && !master_busy;
         if (!idle || !released)
             imu_issue(car, released ? IMU_ISSUE_BUS_BUSY : IMU_ISSUE_LINES_LOW, lines);
-        if (idle || (!released && !I2CMasterBusy(I2C1_BASE))) {
+        if (idle || (!released && !master_busy)) {
             tracking_stall = false;
-        } else if (!tracking_stall) {
+        } else if (!tracking_stall || tracking_residual_busy != residual_busy) {
             tracking_stall = true;
+            tracking_residual_busy = residual_busy;
             stalled_since = now;
-        } else if (now - stalled_since >= I2C_STUCK_BUS_MS) {
+        } else if (now - stalled_since >= (residual_busy ? I2C_RESIDUAL_BUSY_MS : I2C_STUCK_BUS_MS)) {
+            /* Reinitialize an idle master with stale BUSBSY before the last IMU frame expires. */
             reset = true;
         }
     }

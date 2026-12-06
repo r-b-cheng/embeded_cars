@@ -434,10 +434,10 @@ int main(void) {
     assert(resets == 0 && !car.imu_ready && car.imu_stamp == 1420);
 
     line_state = I2C_MBMON_SDA | I2C_MBMON_SCL;
-    for (uint32_t now = 1600; now < 1700; now += 10)
+    for (uint32_t now = 1600; now < 1630; now += 10)
         sample(&car, now, true);
     assert(resets == 0 && car.imu_stamp == 1420);
-    sample(&car, 1700, true);
+    sample(&car, 1630, true);
     assert(resets == 1 && !car.imu_ready && car.imu_stamp == 1420);
     sample(&car, 1710, true);
     assert(!master_initialized && !car.imu_ready && car.imu_stamp == 1420);
@@ -538,5 +538,20 @@ int main(void) {
     assert(clocks == 14 && stop_conditions == 1 && !bus_outputs && micros - started < 150);
     assert(resets == resets_before_clear + 3 && !car.imu_ready &&
         (car.imu_diag & 0xff) == IMU_ISSUE_BUS_CLEAR_FAILED);
+
+    /* A residual BUSBSY with both lines high must recover within the freshness budget. */
+    line_state = I2C_MBMON_SDA | I2C_MBMON_SCL;
+    sample(&car, 11680, true);
+    assert(car.imu_ready && car.imu_stamp == 11680);
+    const unsigned resets_before_residual = resets;
+    bus_busy = true;
+    for (uint32_t now = 11690; now <= 11710; now += 10) {
+        sample(&car, now, true);
+        assert(car.imu_ready && resets == resets_before_residual);
+    }
+    sample(&car, 11720, true);
+    assert(resets == resets_before_residual + 1 && car.imu_ready && car.imu_stamp == 11680);
+    sample(&car, 11730, true);
+    assert(car.imu_ready && car.imu_stamp == 11730 && (car.imu_diag & 0xff) == IMU_ISSUE_BUS_BUSY);
     puts("IMU bus clear, reconfiguration, parked bias refresh, stale-feedback stop, and encoder filtering passed");
 }
