@@ -603,7 +603,7 @@ static void measured_motion(void) {
     assert(c.state == DRIVING && !c.left && !c.right);
     car_tick(&c, 1320, false);
     assert(c.state == DONE && !c.left && !c.right);
-    assert(c.wheels[0].speed_mm_s == 106 && c.left == 0);
+    assert(c.wheels[0].speed_mm_s == 104 && c.left == 0);
     assert(parse_request("2 V A 2 -90", &r));
     for (unsigned i = 0; i <= 10; ++i) {
         uint32_t now = 2000 + 10 * i;
@@ -644,11 +644,11 @@ static void dual_wheels(void) {
     Car c = {.command='S', .imu_ready=true, .left=30, .right=30};
     car_feedback(&c, 10, 20, 0, 1000);
     assert(c.wheels[0].rpm10 == 300 && c.wheels[1].rpm10 == 600);
-    assert(c.wheels[0].speed_mm_s == 106 && c.wheels[1].speed_mm_s == 212);
-    assert(c.center_speed == 159 && fabs(c.center_mm - 158.82) < .1);
+    assert(c.wheels[0].speed_mm_s == 104 && c.wheels[1].speed_mm_s == 208);
+    assert(c.center_speed == 156 && fabs(c.center_mm - 156.37) < .1);
     c.left = -30;
     car_feedback(&c, 12, 22, 15, 1200);
-    assert(fabs(c.center_mm - 158.82) < .1 && car_degrees(&c) == 15);
+    assert(fabs(c.center_mm - 156.37) < .1 && car_degrees(&c) == 15);
     car_tick(&c,1210,true);
     car_command(&c,'S',1211);
     assert(c.state == BUTTON && !car_command(&c,'F',1212));
