@@ -55,6 +55,13 @@ final class DepthAlignment {
             && Math.abs(expected - measured * scale) <= Math.min(75, 25 + expected * .025);
     }
 
+    static boolean localFloorMatch(int expected, int measured, int confidence, double scale,
+        float verticalPerMetre, double rayErrorMm, boolean calibrated) {
+        int minimum = calibrated ? VisionGrid.LOW_CONFIDENCE : VisionGrid.HIGH_CONFIDENCE;
+        return confidence >= minimum && rayErrorMm <= 35 && matches(expected, measured, scale)
+            && Math.abs(measured * scale - expected) * verticalPerMetre <= VisionGrid.FLOOR_TOLERANCE * 1000;
+    }
+
     Result result() {
         return result;
     }

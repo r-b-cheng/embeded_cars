@@ -396,6 +396,21 @@ public final class NavigationTest {
         int[][] noise = {raw[0], raw[1], raw[0], raw[3]};
         for (int i = 0; i < 5; ++i) incoherent.observe(i * .10f, 0, expected, noise, ground.length);
         assert incoherent.result() == null;
+        assert DepthAlignment.localFloorMatch(840, 855, 190, 1, .75f, 8, false);
+        assert !DepthAlignment.localFloorMatch(840, 855, 105, 1, .75f, 8, false);
+        assert DepthAlignment.localFloorMatch(840, 955, 105, .88, .75f, 8, true);
+        assert !DepthAlignment.localFloorMatch(840, 891, 190, 1, .95f, 8, false);
+        assert !DepthAlignment.localFloorMatch(840, 855, 190, 1, .75f, 40, false);
+        assert !DepthAlignment.localFloorMatch(840, 0, 190, 1, .75f, 8, false);
+
+        VisionGrid local = new VisionGrid();
+        VisionGrid.Basis basis = new VisionGrid.Basis(0, 0, 0, 1, 0);
+        int origin = Grid.cell(0, 0);
+        for (int view = 0; view < 3; ++view) {
+            boolean confirmed = DepthAlignment.localFloorMatch(840, 855, 190, 1, .75f, 8, false);
+            local.observePlane(basis, 0, 0, confirmed, view * .14f, 0);
+            assert (local.snapshot()[origin] < 0) == (view == 2);
+        }
     }
 
     public static void main(String[] args) throws Exception {
