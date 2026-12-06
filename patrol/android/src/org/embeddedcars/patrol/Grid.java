@@ -7,6 +7,7 @@ import java.util.Collections;
 /** World x = initial forward, y = initial left, all distances in mm. */
 final class Grid {
     static final int N = 201, CELL = 200, MID = N / 2;
+    static final byte VISUAL_PREVIEW = 1;
     final byte[] evidence = new byte[N * N];
     final boolean[] visited = new boolean[N * N];
     final long[] seen = {-1, -1, -1};
@@ -230,6 +231,18 @@ final class Grid {
         for (int id = found; id >= 0 && id != start; id = parent[id]) result.add(id);
         Collections.reverse(result);
         return result;
+    }
+
+    boolean visualStartReady() {
+        return visualStartReady(evidence, cell(x, y));
+    }
+
+    static boolean visualStartReady(byte[] cells, int start) {
+        if (start < 0 || start >= cells.length || cells[start] >= 0) return false;
+        return (start >= N && cells[start - N] < 0)
+            || (start + N < cells.length && cells[start + N] < 0)
+            || (start % N > 0 && cells[start - 1] < 0)
+            || (start % N < N - 1 && cells[start + 1] < 0);
     }
 
     int temporaryBlock = -1;

@@ -244,6 +244,26 @@ public final class NavigationTest {
             assert frame == 3 ? weak.snapshot()[origin] < 0 : weak.snapshot()[origin] == 0;
         }
 
+        VisionGrid preview = new VisionGrid();
+        for (int frame = 0; frame < 2; ++frame) {
+            for (int pixel = 0; pixel < 4; ++pixel) {
+                preview.observePreview(facing, 2 + pixel * .01f, .1f, 3);
+                preview.observePreview(facing, 2 + pixel * .01f, .1f, 2.8f);
+            }
+            preview.finishFrame();
+        }
+        byte[] tentative = preview.snapshot();
+        assert tentative[origin] == Grid.VISUAL_PREVIEW && tentative[ahead] == Grid.VISUAL_PREVIEW;
+        assert !Grid.visualStartReady(tentative, origin);
+        Grid draft = new Grid();
+        draft.visionReference = true;
+        System.arraycopy(tentative, 0, draft.evidence, 0, tentative.length);
+        assert !draft.passable(ahead) && draft.plan(origin, ahead, false, false).isEmpty();
+        Pilot draftPilot = new Pilot();
+        draftPilot.goals.add(ahead);
+        draftPilot.start(Pilot.Mode.ROUTE, draft, 5);
+        assert draftPilot.mode == Pilot.Mode.IDLE;
+
         Grid g = new Grid();
         g.visionReference = true;
         System.arraycopy(survey.snapshot(), 0, g.evidence, 0, g.evidence.length);

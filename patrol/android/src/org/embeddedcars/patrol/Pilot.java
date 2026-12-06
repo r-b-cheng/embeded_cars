@@ -21,6 +21,10 @@ final class Pilot {
     }
     void start(Mode m, Grid g, long now) {
         path.clear();
+        if (g.visionReference && !g.visualStartReady()) {
+            stop("起点周围还没有连通的已确认地面");
+            return;
+        }
         if (m != Mode.EXPLORE && goals.isEmpty()) {
             stop("先点地图添加途经点");
             return;

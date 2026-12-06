@@ -426,7 +426,8 @@ public final class MainActivity extends Activity {
         startActivityForResult(intent, EXPORT_LOG);
     }
     void visionDialog() {
-        AtomicFile vision = VisionActivity.mapFile(this);
+        boolean complete = VisionActivity.mapFile(this, false).getBaseFile().exists();
+        boolean draft = VisionActivity.mapFile(this, true).getBaseFile().exists();
         AlertDialog.Builder dialog = new AlertDialog.Builder(this)
             .setTitle("视觉建图")
             .setMessage("用手机扫描地面。请在地上标好小车的起点和朝向，以便之后放回原位。")
@@ -435,32 +436,50 @@ public final class MainActivity extends Activity {
                 startActivityForResult(new Intent(this, VisionActivity.class), VISION_MAP);
             })
             .setNegativeButton("取消", null);
-        if (grid.visionReference) {
-            dialog.setNeutralButton("打开超声地图", (d, w) -> {
-                disconnect("已切换地图");
-                if (loadMap(file, false)) halt("已打开超声地图");
-                else {
-                    resetMap(false);
-                    halt("已打开空白超声地图");
+        if (complete || draft || grid.visionReference) {
+            dialog.setNeutralButton("打开地图", (d, w) -> {
+                java.util.ArrayList<String> names = new java.util.ArrayList<>();
+                java.util.ArrayList<Runnable> opens = new java.util.ArrayList<>();
+                if (complete) {
+                    names.add("已保存的视觉地图");
+                    opens.add(() -> openVisionMap(false));
                 }
+                if (draft) {
+                    names.add("部分视觉地图");
+                    opens.add(() -> openVisionMap(true));
+                }
+                if (grid.visionReference) {
+                    names.add("超声地图");
+                    opens.add(() -> {
+                        disconnect("已切换地图");
+                        if (loadMap(file, false)) halt("已打开超声地图");
+                        else {
+                            resetMap(false);
+                            halt("已打开空白超声地图");
+                        }
+                    });
+                }
+                new AlertDialog.Builder(this).setTitle("打开地图")
+                    .setItems(names.toArray(new String[0]), (picker, selected) -> opens.get(selected).run())
+                    .show();
             });
-        } else if (vision.getBaseFile().exists()) {
-            dialog.setNeutralButton("打开已保存地图", (d, w) -> openVisionMap());
         }
         dialog.show();
     }
 
-    void openVisionMap() {
+    void openVisionMap(boolean draft) {
         disconnect("已停止控制");
-        if (loadMap(VisionActivity.mapFile(this), true))
-            halt("视觉地图已载入 · 将车放回标记起点");
+        if (loadMap(VisionActivity.mapFile(this, draft), true))
+            halt(grid.visualStartReady() ? "视觉地图已载入 · 将车放回标记起点"
+                : "部分视觉地图已保存 · 起点周围还不能导航");
         else
             halt("无法读取视觉地图");
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request == VISION_MAP && result == RESULT_OK) openVisionMap();
+        if (request == VISION_MAP && result == RESULT_OK)
+            openVisionMap(data != null && data.getBooleanExtra(VisionActivity.SAVE_DRAFT, false));
         if (request == EXPORT_LOG && result == RESULT_OK && data != null && data.getData() != null) {
             new Thread(() -> {
                 try (OutputStream out = getContentResolver().openOutputStream(data.getData(), "wt")) {
@@ -760,7 +779,8 @@ public final class MainActivity extends Activity {
         reverseDistance.setEnabled(allowReverse);
         peripheralControl.setEnabled(online && last != null && last.peripherals);
         info.setText((online ? "在线" : "离线") + "  ·  " + pilot.status + "  ·  " + grid.fix);
-        String text = "灰色 未知　白色 可通行　深色 障碍";
+        String text = grid.visionReference ? "白色 已确认　浅黄 预览　灰色 未知　深色 障碍"
+            : "灰色 未知　白色 可通行　深色 障碍";
         if (last != null) {
             String[] names = {"待命", "行驶", "障碍停车", "回波无效", "失联停车", "按键停车", "目标完成", "反馈异常", "驱动线异常"};
             text = names[last.state] + "   前 " + distance(0) + "   左 " + distance(1) + "   右 "

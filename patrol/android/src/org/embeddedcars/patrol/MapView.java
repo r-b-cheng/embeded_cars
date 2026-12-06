@@ -50,7 +50,8 @@ final class MapView extends View {
             for (int b = minB; b <= maxB; b++) {
                 int id = a * Grid.N + b, value = grid.evidence[id];
                 float x = sx(Grid.yOf(id)), y = sy(Grid.xOf(id));
-                p.setColor(value >= 2 ? 0xff23424d : value < 0 ? 0xfffafcf8 : 0xffdbe4e4);
+                if (grid.visionReference && value == Grid.VISUAL_PREVIEW) p.setColor(0xffe5d7a7);
+                else p.setColor(value >= 2 ? 0xff23424d : value < 0 ? 0xfffafcf8 : 0xffdbe4e4);
                 c.drawRect(x - h, y - h, x + h, y + h, p);
                 if (b % 5 == 0 || a % 5 == 0) {
                     p.setColor(0x33759291);

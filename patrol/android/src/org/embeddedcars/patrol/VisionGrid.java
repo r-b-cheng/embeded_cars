@@ -5,11 +5,12 @@ final class VisionGrid {
     // Heights in metres above the selected ground plane.
     private static final float FLOOR_TOLERANCE = .04f, OBSTACLE_TOP = .40f;
     static final int LOW_CONFIDENCE = 77, HIGH_CONFIDENCE = 128;
-    private static final int FLOOR = 1, OBSTACLE = 2, WEAK = 4;
+    private static final int FLOOR = 1, OBSTACLE = 2, WEAK = 4, PREVIEW = 8;
     private static final int REQUIRED_VOTES = 4, WEAK_SAMPLES = 3;
     private final byte[] floor = new byte[Grid.N * Grid.N], obstacle = new byte[floor.length];
     private final byte[] observed = new byte[floor.length];
     private final byte[] weakFloor = new byte[floor.length], weakObstacle = new byte[floor.length];
+    private final byte[] previews = new byte[floor.length], previewSamples = new byte[floor.length];
     private final int[] touched = new int[floor.length];
     private int count;
 
@@ -50,6 +51,15 @@ final class VisionGrid {
         }
     }
 
+    void observePreview(Basis basis, float x, float y, float z) {
+        if (Math.abs(y - basis.y) > FLOOR_TOLERANCE) return;
+        int cell = basis.cell(x, z);
+        if (cell < 0) return;
+        if (observed[cell] == 0) touched[count++] = cell;
+        observed[cell] |= PREVIEW;
+        if (previewSamples[cell] < 4) ++previewSamples[cell];
+    }
+
     void finishFrame() {
         for (int i = 0; i < count; ++i) {
             int cell = touched[i];
@@ -58,7 +68,8 @@ final class VisionGrid {
             int obstacleVote = (mask & OBSTACLE) != 0 ? 2 : weakObstacle[cell] >= WEAK_SAMPLES ? 1 : 0;
             floor[cell] = (byte)Math.min(REQUIRED_VOTES, floor[cell] + floorVote);
             obstacle[cell] = (byte)Math.min(REQUIRED_VOTES, obstacle[cell] + obstacleVote);
-            observed[cell] = weakFloor[cell] = weakObstacle[cell] = 0;
+            if (previewSamples[cell] >= 4 && previews[cell] < 2) ++previews[cell];
+            observed[cell] = weakFloor[cell] = weakObstacle[cell] = previewSamples[cell] = 0;
         }
         count = 0;
     }
@@ -69,6 +80,7 @@ final class VisionGrid {
             // A single obstacle observation also suspends the free classification.
             if (obstacle[i] >= REQUIRED_VOTES) cells[i] = 8;
             else if (obstacle[i] == 0 && floor[i] >= REQUIRED_VOTES) cells[i] = -8;
+            else if (obstacle[i] == 0 && previews[i] >= 2) cells[i] = Grid.VISUAL_PREVIEW;
         }
         return cells;
     }
