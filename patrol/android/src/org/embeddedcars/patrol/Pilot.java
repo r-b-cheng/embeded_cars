@@ -92,6 +92,10 @@ final class Pilot {
                 stop("未找到有净空的绕行路线");
                 return 'S';
             }
+            if (path.isEmpty() && g.visionReference) {
+                stop("没有连通的已扫描路线 · 请补扫地面");
+                return 'S';
+            }
             if (path.isEmpty())
                 return search(g, f, now);
         }

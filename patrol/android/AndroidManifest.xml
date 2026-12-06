@@ -1,8 +1,22 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.embeddedcars.patrol" android:versionCode="13" android:versionName="0.13">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.embeddedcars.patrol" android:versionCode="14" android:versionName="0.14">
   <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="35"/>
   <uses-permission android:name="android.permission.INTERNET"/>
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
-  <application android:networkSecurityConfig="@xml/network_security" android:label="小车巡逻" android:allowBackup="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+  <uses-permission android:name="android.permission.CAMERA"/>
+  <uses-feature android:name="android.hardware.camera" android:required="false"/>
+  <uses-feature android:name="android.hardware.camera.ar" android:required="false"/>
+  <queries>
+    <package android:name="com.google.ar.core"/>
+    <package android:name="com.android.vending"/>
+    <intent><action android:name="com.google.android.play.core.install.BIND_INSTALL_SERVICE"/></intent>
+  </queries>
+  <application android:extractNativeLibs="false" android:networkSecurityConfig="@xml/network_security" android:label="小车巡逻" android:allowBackup="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+    <meta-data android:name="com.google.ar.core" android:value="optional"/>
+    <meta-data android:name="com.google.ar.core.min_apk_version" android:value="262070000"/>
+    <activity android:name="com.google.ar.core.InstallActivity"
+        android:configChanges="keyboardHidden|orientation|screenSize" android:excludeFromRecents="true"
+        android:exported="false" android:launchMode="singleTop" android:theme="@android:style/Theme.Material.Light.Dialog.Alert"/>
+    <activity android:name=".VisionActivity" android:exported="false" android:screenOrientation="portrait"/>
     <provider android:name=".PilotProvider" android:authorities="org.embeddedcars.patrol.pilot" android:permission="android.permission.DUMP" android:exported="true"/>
     <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="portrait">
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>

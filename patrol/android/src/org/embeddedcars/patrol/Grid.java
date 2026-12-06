@@ -15,6 +15,7 @@ final class Grid {
     String fix = "轮速推算";
     private double keyX, keyY, keyAngle;
     private boolean anchored;
+    boolean visionReference;
 
     static int cell(double x, double y) {
         int a = MID + (int) Math.round(x / CELL), b = MID + (int) Math.round(y / CELL);
@@ -53,6 +54,10 @@ final class Grid {
         heading = wrap(f.angle + Math.toDegrees(rotation));
         x = tx(f.x, f.y);
         y = ty(f.x, f.y);
+        if (visionReference) {
+            fix = "视觉地图 · 里程定位";
+            return;
+        }
         boolean complete = true;
         for (int i = 0; i < 3; i++)
             if (f.rays[i].stamp == matched[i])
@@ -101,7 +106,7 @@ final class Grid {
                 double dy = Math.max(0, Math.abs(y - cy) - CELL / 2.0);
                 if (Math.hypot(dx, dy) >= radius) continue;
                 int id = cell(cx, cy);
-                if (id < 0 || evidence[id] >= 2) return false;
+                if (id < 0 || evidence[id] >= 2 || (visionReference && evidence[id] >= 0)) return false;
             }
         return true;
     }
@@ -229,7 +234,8 @@ final class Grid {
 
     int temporaryBlock = -1;
     boolean passable(int id) {
-        return id >= 0 && id < evidence.length && id != temporaryBlock && evidence[id] < 2;
+        return id >= 0 && id < evidence.length && id != temporaryBlock
+            && evidence[id] < (visionReference ? 0 : 2);
     }
 
     boolean clear(int id) {

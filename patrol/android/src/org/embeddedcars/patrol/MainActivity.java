@@ -40,7 +40,7 @@ public final class MainActivity extends Activity {
     TextView details;
     long received;
     String sent = "S", wirePrefix = "";
-    static final int EXPORT_LOG = 7;
+    static final int EXPORT_LOG = 7, VISION_MAP = 8;
     boolean online, connecting;
     int motionPwm = 40;
     char manual = 'S', desired = 'S';
@@ -100,6 +100,7 @@ public final class MainActivity extends Activity {
         button(routes, "走路线", () -> start(Pilot.Mode.SURVEY));
         button(routes, "图上导航", () -> start(Pilot.Mode.ROUTE));
         button(routes, "自主探索", () -> start(Pilot.Mode.EXPLORE));
+        button(routes, "视觉建图", this::visionDialog);
         LinearLayout drive = row(page);
         hold(drive, "左转", 'L');
         hold(drive, "前进", 'F');
@@ -273,10 +274,13 @@ public final class MainActivity extends Activity {
 
     void resetMap(boolean reuse) {
         Grid next = new Grid();
-        if (reuse)
+        if (reuse) {
             System.arraycopy(grid.evidence, 0, next.evidence, 0, next.evidence.length);
-        else
+            next.visionReference = grid.visionReference;
+            next.fix = grid.visionReference ? "视觉地图 · 里程定位" : next.fix;
+        } else {
             pilot.goals.clear();
+        }
         grid = next;
         map.grid = grid;
         map.panX = map.panY = 0;
@@ -421,8 +425,42 @@ public final class MainActivity extends Activity {
             .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, "patrol-drive.tsv");
         startActivityForResult(intent, EXPORT_LOG);
     }
+    void visionDialog() {
+        AtomicFile vision = VisionActivity.mapFile(this);
+        AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+            .setTitle("视觉建图")
+            .setMessage("用手机扫描地面。请在地上标好小车的起点和朝向，以便之后放回原位。")
+            .setPositiveButton("开始扫描", (d, w) -> {
+                disconnect("视觉建图 · 已停止控制");
+                startActivityForResult(new Intent(this, VisionActivity.class), VISION_MAP);
+            })
+            .setNegativeButton("取消", null);
+        if (grid.visionReference) {
+            dialog.setNeutralButton("打开超声地图", (d, w) -> {
+                disconnect("已切换地图");
+                if (loadMap(file, false)) halt("已打开超声地图");
+                else {
+                    resetMap(false);
+                    halt("已打开空白超声地图");
+                }
+            });
+        } else if (vision.getBaseFile().exists()) {
+            dialog.setNeutralButton("打开已保存地图", (d, w) -> openVisionMap());
+        }
+        dialog.show();
+    }
+
+    void openVisionMap() {
+        disconnect("已停止控制");
+        if (loadMap(VisionActivity.mapFile(this), true))
+            halt("视觉地图已载入 · 将车放回标记起点");
+        else
+            halt("无法读取视觉地图");
+    }
+
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == VISION_MAP && result == RESULT_OK) openVisionMap();
         if (request == EXPORT_LOG && result == RESULT_OK && data != null && data.getData() != null) {
             new Thread(() -> {
                 try (OutputStream out = getContentResolver().openOutputStream(data.getData(), "wt")) {
@@ -444,6 +482,10 @@ public final class MainActivity extends Activity {
         render();
     }
     void start(Pilot.Mode m) {
+        if (grid.visionReference && m != Pilot.Mode.ROUTE) {
+            halt("视觉地图请使用「图上导航」");
+            return;
+        }
         if (!online || last == null) {
             halt("请先连接小车");
             return;
@@ -472,7 +514,9 @@ public final class MainActivity extends Activity {
     }
     void mapChoice(String host) {
         new AlertDialog.Builder(this).setTitle("巡逻地图")
-            .setMessage("复用原图时，将车放回原起点并朝原方向。")
+            .setMessage(grid.visionReference
+                ? "将车轴中点放在扫描起点，车头对准前方标记，再复用原图。"
+                : "复用原图时，将车放回原起点并朝原方向。")
             .setPositiveButton("新测区", (d, w) -> connect(host, false))
             .setNeutralButton("复用原图", (d, w) -> connect(host, true))
             .setNegativeButton("取消", null).show();
@@ -760,12 +804,13 @@ public final class MainActivity extends Activity {
         return mm < 0 ? "—" : (mm / 10) + " cm";
     }
     void save() {
+        if (grid.visionReference) return;
         final byte[] evidence = grid.evidence.clone();
         final double x = grid.x, y = grid.y, heading = grid.heading;
         final AtomicFile destination = file;
         mapWrites.execute(() -> saveMap(destination,x,y,heading,evidence));
     }
-    static void saveMap(AtomicFile file,double x,double y,double heading,byte[] evidence) {
+    static boolean saveMap(AtomicFile file,double x,double y,double heading,byte[] evidence) {
         FileOutputStream fos = null;
         try {
             fos = file.startWrite();
@@ -777,22 +822,36 @@ public final class MainActivity extends Activity {
             out.write(evidence);
             out.flush();
             file.finishWrite(fos);
+            return true;
         } catch (IOException e) {
             if (fos != null)
                 file.failWrite(fos);
+            return false;
         }
     }
     void load() {
-        try (DataInputStream in = new DataInputStream(file.openRead())) {
-            if (in.readInt() != Grid.N)
-                return;
+        loadMap(file, false);
+    }
+
+    boolean loadMap(AtomicFile source, boolean vision) {
+        try (DataInputStream in = new DataInputStream(source.openRead())) {
+            if (in.readInt() != Grid.N) return false;
             Grid old = new Grid();
             old.x = in.readDouble();
             old.y = in.readDouble();
             old.heading = in.readDouble();
             in.readFully(old.evidence);
+            old.visionReference = vision;
+            if (vision) old.fix = "视觉地图 · 里程定位";
             grid = old;
+            if (map != null) {
+                map.grid = grid;
+                map.panX = map.panY = 0;
+                pilot.goals.clear();
+            }
+            return true;
         } catch (IOException ignored) {
+            return false;
         }
     }
     protected void onPause() {

@@ -206,6 +206,48 @@ public final class NavigationTest {
             tick++;
         }
     }
+    static void visualMapping() {
+        VisionGrid survey = new VisionGrid();
+        VisionGrid.Basis facing = new VisionGrid.Basis(2, .1f, 3, 2, 2);
+        int origin = Grid.cell(0, 0), ahead = Grid.cell(200, 0), left = Grid.cell(200, 200);
+        assert facing.cell(1.8f, 2.8f) == left;
+        for (int i = 0; i < 2; ++i) {
+            survey.observe(facing, 2, .10f, 3);
+            survey.observe(facing, 2, .10f, 2.8f);
+            survey.observe(facing, 1.8f, .10f, 2.8f);
+            survey.observe(facing, 2.4f, .80f, 2.8f);
+            assert survey.snapshot()[left] == 0;
+            survey.finishFrame();
+        }
+        byte[] cells = survey.snapshot();
+        assert cells[origin] < 0 && cells[ahead] < 0 && cells[left] < 0;
+        assert cells[Grid.cell(200, -400)] == 0;
+        survey.observe(facing, 1.8f, .22f, 2.8f);
+        survey.observe(facing, 1.8f, .22f, 2.8f);
+        survey.finishFrame();
+        assert survey.snapshot()[left] == 0;
+        survey.observe(facing, 1.8f, .22f, 2.8f);
+        survey.finishFrame();
+        assert survey.snapshot()[left] >= 2;
+
+        Grid g = new Grid();
+        g.visionReference = true;
+        System.arraycopy(survey.snapshot(), 0, g.evidence, 0, g.evidence.length);
+        g.accept(frame(1000, 500, 90, 1, 200, 1600, 1600));
+        assert g.evidence[ahead] < 0 && g.evidence[left] >= 2;
+        assert Math.hypot(g.x, g.y) < 1e-6;
+        assert g.waypoint(ahead).equals("G 1000 700");
+        assert g.plan(origin, ahead, false, false, false).equals(Collections.singletonList(ahead));
+        assert !g.clearTurn(200);
+        assert !g.passable(Grid.cell(400, 0));
+
+        Pilot p = new Pilot();
+        p.goals.add(Grid.cell(800, 0));
+        p.start(Pilot.Mode.ROUTE, g, 10);
+        assert p.step(g, frame(1000, 500, 90, 2, 2000, 2000, 2000), 20) == 'S';
+        assert p.mode == Pilot.Mode.IDLE;
+    }
+
     public static void main(String[] args) throws Exception {
         if (args.length > 0) {
             serve(args[0]);
@@ -214,6 +256,7 @@ public final class NavigationTest {
         mapping();
         paths();
         narrowCorridor();
+        visualMapping();
         peripheralFrames();
         System.out.println("Android mapping, landmark correction and replanning passed");
     }
