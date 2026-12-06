@@ -212,23 +212,37 @@ public final class NavigationTest {
         int origin = Grid.cell(0, 0), ahead = Grid.cell(200, 0), left = Grid.cell(200, 200);
         assert facing.cell(1.8f, 2.8f) == left;
         for (int i = 0; i < 2; ++i) {
-            survey.observe(facing, 2, .10f, 3);
-            survey.observe(facing, 2, .10f, 2.8f);
-            survey.observe(facing, 1.8f, .10f, 2.8f);
-            survey.observe(facing, 2.4f, .80f, 2.8f);
+            survey.observe(facing, 2, .10f, 3, 255);
+            survey.observe(facing, 2, .10f, 2.8f, 255);
+            survey.observe(facing, 1.8f, .10f, 2.8f, 255);
+            survey.observe(facing, 2.4f, .80f, 2.8f, 255);
             assert survey.snapshot()[left] == 0;
             survey.finishFrame();
         }
         byte[] cells = survey.snapshot();
         assert cells[origin] < 0 && cells[ahead] < 0 && cells[left] < 0;
         assert cells[Grid.cell(200, -400)] == 0;
-        survey.observe(facing, 1.8f, .22f, 2.8f);
-        survey.observe(facing, 1.8f, .22f, 2.8f);
+        survey.observe(facing, 1.8f, .22f, 2.8f, 255);
+        survey.observe(facing, 1.8f, .22f, 2.8f, 255);
         survey.finishFrame();
         assert survey.snapshot()[left] == 0;
-        survey.observe(facing, 1.8f, .22f, 2.8f);
+        survey.observe(facing, 1.8f, .22f, 2.8f, 255);
         survey.finishFrame();
         assert survey.snapshot()[left] >= 2;
+
+        VisionGrid weak = new VisionGrid();
+        for (int frame = 0; frame < 6; ++frame) {
+            weak.observe(facing, 2, .10f, 3, 100);
+            weak.observe(facing, 2, .10f, 3, 100);
+            weak.finishFrame();
+        }
+        assert weak.snapshot()[origin] == 0;
+        for (int frame = 0; frame < 4; ++frame) {
+            for (int pixel = -1; pixel <= 1; ++pixel)
+                weak.observe(facing, 2 + pixel * .02f, .10f, 3, 100);
+            weak.finishFrame();
+            assert frame == 3 ? weak.snapshot()[origin] < 0 : weak.snapshot()[origin] == 0;
+        }
 
         Grid g = new Grid();
         g.visionReference = true;

@@ -4,9 +4,12 @@ package org.embeddedcars.patrol;
 final class VisionGrid {
     // Heights in metres above the selected ground plane.
     private static final float FLOOR_TOLERANCE = .04f, OBSTACLE_TOP = .40f;
-    private static final int FLOOR = 1, OBSTACLE = 2;
+    static final int LOW_CONFIDENCE = 77, HIGH_CONFIDENCE = 128;
+    private static final int FLOOR = 1, OBSTACLE = 2, WEAK = 4;
+    private static final int REQUIRED_VOTES = 4, WEAK_SAMPLES = 3;
     private final byte[] floor = new byte[Grid.N * Grid.N], obstacle = new byte[floor.length];
     private final byte[] observed = new byte[floor.length];
+    private final byte[] weakFloor = new byte[floor.length], weakObstacle = new byte[floor.length];
     private final int[] touched = new int[floor.length];
     private int count;
 
@@ -30,22 +33,32 @@ final class VisionGrid {
         }
     }
 
-    void observe(Basis basis, float x, float y, float z) {
+    void observe(Basis basis, float x, float y, float z, int confidence) {
+        if (confidence < LOW_CONFIDENCE) return;
         float height = y - basis.y;
         if (height < -FLOOR_TOLERANCE || height > OBSTACLE_TOP) return;
         int cell = basis.cell(x, z);
         if (cell < 0) return;
         if (observed[cell] == 0) touched[count++] = cell;
-        observed[cell] |= height <= FLOOR_TOLERANCE ? FLOOR : OBSTACLE;
+        boolean floorHeight = height <= FLOOR_TOLERANCE;
+        if (confidence >= HIGH_CONFIDENCE) {
+            observed[cell] |= floorHeight ? FLOOR : OBSTACLE;
+        } else {
+            observed[cell] |= WEAK;
+            byte[] samples = floorHeight ? weakFloor : weakObstacle;
+            if (samples[cell] < WEAK_SAMPLES) ++samples[cell];
+        }
     }
 
     void finishFrame() {
         for (int i = 0; i < count; ++i) {
             int cell = touched[i];
             int mask = observed[cell];
-            if ((mask & FLOOR) != 0 && floor[cell] < 2) ++floor[cell];
-            if ((mask & OBSTACLE) != 0 && obstacle[cell] < 2) ++obstacle[cell];
-            observed[cell] = 0;
+            int floorVote = (mask & FLOOR) != 0 ? 2 : weakFloor[cell] >= WEAK_SAMPLES ? 1 : 0;
+            int obstacleVote = (mask & OBSTACLE) != 0 ? 2 : weakObstacle[cell] >= WEAK_SAMPLES ? 1 : 0;
+            floor[cell] = (byte)Math.min(REQUIRED_VOTES, floor[cell] + floorVote);
+            obstacle[cell] = (byte)Math.min(REQUIRED_VOTES, obstacle[cell] + obstacleVote);
+            observed[cell] = weakFloor[cell] = weakObstacle[cell] = 0;
         }
         count = 0;
     }
@@ -54,8 +67,8 @@ final class VisionGrid {
         byte[] cells = new byte[floor.length];
         for (int i = 0; i < cells.length; ++i) {
             // A single obstacle observation also suspends the free classification.
-            if (obstacle[i] >= 2) cells[i] = 8;
-            else if (obstacle[i] == 0 && floor[i] >= 2) cells[i] = -8;
+            if (obstacle[i] >= REQUIRED_VOTES) cells[i] = 8;
+            else if (obstacle[i] == 0 && floor[i] >= REQUIRED_VOTES) cells[i] = -8;
         }
         return cells;
     }
