@@ -17,11 +17,60 @@ final class Grid {
     private double keyX, keyY, keyAngle;
     private boolean anchored;
     boolean visionReference;
+    final int cellMm, centerX, centerY;
+    final int manualRows, manualColumns, startRow, startColumn;
+    private final boolean[] manualBlocks;
+
+    Grid() {
+        this(CELL, 0, 0, 0, 0, 0, 0, null);
+    }
+
+    Grid(int cellMm, int rows, int columns, int startRow, int startColumn,
+            int forwardOffset, int rightOffset, boolean[] blocks) {
+        this.cellMm = cellMm;
+        manualRows = rows;
+        manualColumns = columns;
+        this.startRow = startRow;
+        this.startColumn = startColumn;
+        centerX = -forwardOffset;
+        centerY = rightOffset;
+        manualBlocks = blocks;
+        if (manual()) {
+            for (int row = 1; row <= rows; row++)
+                for (int col = 1; col <= columns; col++)
+                    evidence[tile(row, col)] = blocks[(row - 1) * columns + col - 1] ? (byte)8 : (byte)-8;
+            fix = "手动地图 · 里程定位";
+        }
+    }
+
+    boolean manual() { return manualBlocks != null; }
+    boolean fixed() { return manual() || visionReference; }
+
+    Grid restarted() {
+        Grid next = new Grid(cellMm, manualRows, manualColumns, startRow, startColumn,
+            -centerX, centerY, manualBlocks);
+        if (!manual()) {
+            System.arraycopy(evidence, 0, next.evidence, 0, evidence.length);
+            next.visionReference = visionReference;
+            if (visionReference) next.fix = "视觉地图 · 里程定位";
+        }
+        return next;
+    }
+
+    int tile(int row, int col) { return (MID + row - startRow) * N + MID + startColumn - col; }
+    int rowOf(int id) { return id / N - MID + startRow; }
+    int columnOf(int id) { return MID + startColumn - id % N; }
 
     static int cell(double x, double y) {
-        int a = MID + (int) Math.round(x / CELL), b = MID + (int) Math.round(y / CELL);
+        return index(x / CELL, y / CELL);
+    }
+    private static int index(double x, double y) {
+        int a = MID + (int) Math.round(x), b = MID + (int) Math.round(y);
         return a < 0 || b < 0 || a >= N || b >= N ? -1 : a * N + b;
     }
+    int cellAt(double x, double y) { return index((x - centerX) / cellMm, (y - centerY) / cellMm); }
+    int worldX(int id) { return centerX + (id / N - MID) * cellMm; }
+    int worldY(int id) { return centerY + (id % N - MID) * cellMm; }
     static int xOf(int id) {
         return (id / N - MID) * CELL;
     }
@@ -40,7 +89,7 @@ final class Grid {
     }
 
     String waypoint(int cell) {
-        double a = xOf(cell) - dx, b = yOf(cell) - dy;
+        double a = worldX(cell) - dx, b = worldY(cell) - dy;
         return "G " + Math.round(a * Math.cos(rotation) + b * Math.sin(rotation)) + " "
             + Math.round(-a * Math.sin(rotation) + b * Math.cos(rotation));
     }
@@ -55,8 +104,8 @@ final class Grid {
         heading = wrap(f.angle + Math.toDegrees(rotation));
         x = tx(f.x, f.y);
         y = ty(f.x, f.y);
-        if (visionReference) {
-            fix = "视觉地图 · 里程定位";
+        if (fixed()) {
+            if (visionReference) fix = "视觉地图 · 里程定位";
             return;
         }
         boolean complete = true;
@@ -91,32 +140,38 @@ final class Grid {
     }
 
     void confirmedObstacle(Frame.Ray r) {
+        if (manual()) return;
         double a = Math.toRadians(r.angle) + rotation;
         int hit = cell(tx(r.x, r.y) + r.mm * Math.cos(a), ty(r.x, r.y) + r.mm * Math.sin(a));
         if (hit >= 0) evidence[hit] = (byte)Math.max(evidence[hit], 5);
     }
 
     boolean clearTurn(int radius) {
-        int rings = (int)Math.ceil(radius / (double)CELL + 0.5);
-        int here = cell(x, y);
+        return clearFootprint(x, y, radius);
+    }
+
+    boolean clearFootprint(double x, double y, int radius) {
+        int rings = (int)Math.ceil(radius / (double)cellMm + 0.5);
+        int here = cellAt(x, y);
         if (here < 0) return false;
         for (int a = -rings; a <= rings; a++)
             for (int b = -rings; b <= rings; b++) {
-                double cx = xOf(here) + a * CELL, cy = yOf(here) + b * CELL;
-                double dx = Math.max(0, Math.abs(x - cx) - CELL / 2.0);
-                double dy = Math.max(0, Math.abs(y - cy) - CELL / 2.0);
+                double cx = worldX(here) + a * cellMm, cy = worldY(here) + b * cellMm;
+                double dx = Math.max(0, Math.abs(x - cx) - cellMm / 2.0);
+                double dy = Math.max(0, Math.abs(y - cy) - cellMm / 2.0);
                 if (Math.hypot(dx, dy) >= radius) continue;
-                int id = cell(cx, cy);
-                if (id < 0 || evidence[id] >= 2 || (visionReference && evidence[id] >= 0)) return false;
+                int id = cellAt(cx, cy);
+                if (id < 0 || evidence[id] >= 2 || (fixed() && evidence[id] >= 0)
+                    || (manual() && id == temporaryBlock)) return false;
             }
         return true;
     }
 
     boolean clearApproach(int destination) {
-        double dx = xOf(destination) - x, dy = yOf(destination) - y;
-        int origin = cell(x, y), samples = Math.max(1, (int)Math.ceil(Math.hypot(dx, dy) / (CELL / 4.0)));
+        double dx = worldX(destination) - x, dy = worldY(destination) - y;
+        int origin = cellAt(x, y), samples = Math.max(1, (int)Math.ceil(Math.hypot(dx, dy) / (cellMm / 4.0)));
         for (int i = 1; i <= samples; i++) {
-            int sample = cell(x + dx * i / samples, y + dy * i / samples);
+            int sample = cellAt(x + dx * i / samples, y + dy * i / samples);
             if (sample != origin && (sample < 0 || !clear(sample))) return false;
         }
         return true;
@@ -215,7 +270,7 @@ final class Grid {
             int cur = queue[head++];
             if ((!frontier && cur == goal)
                 || (frontier && cur != start && !visited[cur]
-                    && Math.hypot(xOf(cur) - x, yOf(cur) - y) >= 600 && nearUnknown(cur))) {
+                    && Math.hypot(worldX(cur) - x, worldY(cur) - y) >= 600 && nearUnknown(cur))) {
                 found = cur;
                 break;
             }
@@ -234,7 +289,7 @@ final class Grid {
     }
 
     boolean visualStartReady() {
-        return visualStartReady(evidence, cell(x, y));
+        return visualStartReady(evidence, cellAt(x, y));
     }
 
     static boolean visualStartReady(byte[] cells, int start) {
@@ -248,7 +303,7 @@ final class Grid {
     int temporaryBlock = -1;
     boolean passable(int id) {
         return id >= 0 && id < evidence.length && id != temporaryBlock
-            && evidence[id] < (visionReference ? 0 : 2);
+            && evidence[id] < (fixed() ? 0 : 2);
     }
 
     boolean clear(int id) {

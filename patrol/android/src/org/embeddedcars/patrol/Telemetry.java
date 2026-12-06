@@ -38,11 +38,11 @@ final class Telemetry {
             gyro.put(f.imu[3+i] / 131.0);
         }
         JSONArray rows = new JSONArray();
-        int cx = (int)Math.round(g.x / Grid.CELL), cy = (int)Math.round(g.y / Grid.CELL);
+        int cx = (int)Math.round((g.x - g.centerX) / g.cellMm), cy = (int)Math.round((g.y - g.centerY) / g.cellMm);
         for (int x = cx-5; x <= cx+5; x++) {
             StringBuilder row = new StringBuilder();
             for (int y = cy-5; y <= cy+5; y++) {
-                int id = Grid.cell(x*Grid.CELL, y*Grid.CELL);
+                int id = g.cellAt(g.centerX + x*g.cellMm, g.centerY + y*g.cellMm);
                 int e = id < 0 ? 0 : g.evidence[id];
                 row.append(x == cx && y == cy ? '@' : e >= 3 ? '#' : e < 0 ? '.' : '?');
             }
@@ -60,7 +60,7 @@ final class Telemetry {
             "flash_event_id_ms_code",array(f.eventId,f.eventMs,f.eventCode),
             "trace_id_ms_kind_a_b",array(f.traceId,f.traceMs,f.traceKind,f.traceA,f.traceB),"trace_skipped",f.skipped,
             "map_pose_mm_deg",array(Math.round(g.x),Math.round(g.y),Math.round(g.heading)),
-            "cell_mm",Grid.CELL,"map_origin_mm",array((cx-5)*Grid.CELL,(cy-5)*Grid.CELL),"map_rows",rows);
+            "cell_mm",g.cellMm,"map_origin_mm",array(g.centerX + (cx-5)*g.cellMm,g.centerY + (cy-5)*g.cellMm),"map_rows",rows);
         if (f.peripherals) snapshot.put("servo_mode",Frame.SERVO_MODES[f.servoMode]).put("sonar_enabled",f.sonarEnabled);
         if (f.diagnostics) snapshot.put("imu_last_issue",imuDiagnostic(f.imuDiag))
             .put("imu_reconfigurations",f.imuReconfigs).put("i2c_controller_resets",f.imuBusResets);

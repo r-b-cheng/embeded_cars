@@ -413,6 +413,40 @@ public final class NavigationTest {
         }
     }
 
+    static void manualMapping() {
+        boolean[] blocked = new boolean[8 * 4];
+        blocked[2 * 4] = true;
+        blocked[4 * 4 + 3] = true;
+        Grid g = new Grid(300, 8, 4, 1, 2, 0, 75, blocked);
+        int start = g.tile(1, 2), forward = g.tile(3, 2), leftBottle = g.tile(3, 1), rightBottle = g.tile(5, 4);
+        assert g.cellAt(0, 0) == start && g.worldY(start) == 75;
+        assert g.cellAt(0, -76) == g.tile(1, 3);
+        assert g.worldX(g.tile(8, 4)) == 2100 && g.worldY(g.tile(8, 4)) == -525;
+        assert g.rowOf(rightBottle) == 5 && g.columnOf(rightBottle) == 4;
+        assert !g.passable(leftBottle) && !g.passable(rightBottle);
+        assert !g.passable(g.tile(0, 2)) && !g.passable(g.tile(8, 5));
+        assert Pilot.manualPath(g, leftBottle).isEmpty() && Pilot.manualPath(g, rightBottle).isEmpty();
+        assert Pilot.manualPath(g, g.tile(1, 1)).isEmpty(); // No immediate turn at the back edge.
+        assert Pilot.manualPath(g, forward).equals(Arrays.asList(g.tile(2, 2), forward));
+        List<Integer> around = Pilot.manualPath(g, g.tile(7, 4));
+        assert !around.isEmpty() && around.get(around.size() - 1) == g.tile(7, 4);
+        assert around.stream().allMatch(g::passable);
+        Frame initial = frame(1300, 500, 90, 1, 2200, 1100, 1100);
+        g.accept(initial);
+        assert g.cellAt(g.x, g.y) == start && Math.abs(g.heading) < 1e-9;
+        assert g.waypoint(forward).equals("G 1225 1100");
+        Pilot p = new Pilot();
+        p.goals.add(forward);
+        p.start(Pilot.Mode.ROUTE, g, 2);
+        assert p.step(g, initial, 3) == 'F' && p.wireCommand(g, 'F').equals("G 1225 800");
+        initial.rays[0].mm = 200;
+        assert p.step(g, initial, 4) == 'S';
+        assert g.evidence[leftBottle] == 8 && g.evidence[rightBottle] == 8;
+        Grid restarted = g.restarted();
+        assert restarted.cellAt(0, 0) == start && restarted.temporaryBlock == -1;
+        assert restarted.evidence[leftBottle] == 8 && restarted.evidence[rightBottle] == 8;
+    }
+
     public static void main(String[] args) throws Exception {
         if (args.length > 0) {
             serve(args[0]);
@@ -420,6 +454,7 @@ public final class NavigationTest {
         }
         mapping();
         paths();
+        manualMapping();
         narrowCorridor();
         visualMapping();
         supplementVisualMap();

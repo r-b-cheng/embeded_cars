@@ -40,13 +40,13 @@ public final class MainActivity extends Activity {
     TextView details;
     long received;
     String sent = "S", wirePrefix = "";
-    static final int EXPORT_LOG = 7, VISION_MAP = 8;
+    static final int EXPORT_LOG = 7, VISION_MAP = 8, MANUAL_MAP = 9;
     boolean online, connecting;
     int motionPwm = 40;
     char manual = 'S', desired = 'S';
     String address;
     Frame last, latestImuEvent;
-    AtomicFile file;
+    AtomicFile file, manualFile;
     long saved, noRangeSince, initialStopSince;
     int dp(int n) {
         return Math.round(getResources().getDisplayMetrics().density * n);
@@ -55,6 +55,7 @@ public final class MainActivity extends Activity {
     public void onCreate(Bundle b) {
         super.onCreate(b);
         file = new AtomicFile(new File(getFilesDir(), "survey-v1"));
+        manualFile = new AtomicFile(new File(getFilesDir(), "manual-map-v1.json"));
         address = getPreferences(0).getString("host", "192.168.4.1");
         log = new DriveLog(getFilesDir());
         smart = new SmartPilot(this);
@@ -89,8 +90,19 @@ public final class MainActivity extends Activity {
         page.addView(map, new LinearLayout.LayoutParams(-1, 0, 1));
         map.tap = id -> {
             if (pilot.mode == Pilot.Mode.IDLE && pilot.goals.size() < 48) {
+                if (grid.manual() && grid.evidence[id] >= 0) {
+                    pilot.status = "请选择白色通行格";
+                    render();
+                    return;
+                }
                 pilot.goals.add(id);
-                pilot.status = "已选 " + pilot.goals.size() + " 个途经点";
+                pilot.status = grid.manual() ? "目标 " + grid.rowOf(id) + " 行 " + grid.columnOf(id) + " 列 · 已选 " + pilot.goals.size() + " 点"
+                    : "已选 " + pilot.goals.size() + " 个途经点";
+                if (grid.manual() && pilot.goals.size() == 1) {
+                    pilot.path.clear();
+                    pilot.path.addAll(Pilot.manualPath(grid, id));
+                    if (pilot.path.isEmpty() && id != grid.cellAt(grid.x, grid.y)) pilot.status += " · 暂无可行路线";
+                }
                 render();
             }
         };
@@ -100,7 +112,7 @@ public final class MainActivity extends Activity {
         button(routes, "走路线", () -> start(Pilot.Mode.SURVEY));
         button(routes, "图上导航", () -> start(Pilot.Mode.ROUTE));
         button(routes, "自主探索", () -> start(Pilot.Mode.EXPLORE));
-        button(routes, "视觉建图", this::visionDialog);
+        button(routes, "地图", this::mapDialog);
         LinearLayout drive = row(page);
         hold(drive, "左转", 'L');
         hold(drive, "前进", 'F');
@@ -273,15 +285,11 @@ public final class MainActivity extends Activity {
     }
 
     void resetMap(boolean reuse) {
-        Grid next = new Grid();
-        if (reuse) {
-            System.arraycopy(grid.evidence, 0, next.evidence, 0, next.evidence.length);
-            next.visionReference = grid.visionReference;
-            next.fix = grid.visionReference ? "视觉地图 · 里程定位" : next.fix;
-        } else {
+        if (!reuse) {
             pilot.goals.clear();
+            getPreferences(0).edit().remove("manual_map_active").apply();
         }
-        grid = next;
+        grid = reuse ? grid.restarted() : new Grid();
         map.grid = grid;
         map.panX = map.panY = 0;
     }
@@ -425,10 +433,16 @@ public final class MainActivity extends Activity {
             .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, "patrol-drive.tsv");
         startActivityForResult(intent, EXPORT_LOG);
     }
-    void visionDialog() {
+    void mapDialog() {
         java.util.ArrayList<String> names = new java.util.ArrayList<>();
         java.util.ArrayList<Runnable> actions = new java.util.ArrayList<>();
-        names.add("开始新扫描");
+        if (manualFile.getBaseFile().isFile()) {
+            names.add("打开手动地图");
+            actions.add(this::openManualMap);
+        }
+        names.add("导入手动地图");
+        actions.add(this::importManualMap);
+        names.add("开始新视觉扫描");
         actions.add(() -> startVisionScan(null));
         for (VisionActivity.SavedMap source : VisionActivity.SavedMap.values()) {
             if (!source.file(this).getBaseFile().exists()) continue;
@@ -437,7 +451,7 @@ public final class MainActivity extends Activity {
             names.add("打开" + source.title);
             actions.add(() -> openVisionMap(source));
         }
-        if (grid.visionReference) {
+        if (grid.fixed()) {
             names.add("打开超声地图");
             actions.add(() -> {
                 disconnect("已切换地图");
@@ -454,9 +468,37 @@ public final class MainActivity extends Activity {
             actions.add(() -> new AlertDialog.Builder(this).setTitle("上次扫描诊断")
                 .setMessage(diagnostics).setPositiveButton("确定", null).show());
         }
-        new AlertDialog.Builder(this).setTitle("视觉建图")
+        new AlertDialog.Builder(this).setTitle("地图")
             .setItems(names.toArray(new String[0]), (dialog, selected) -> actions.get(selected).run())
             .setNegativeButton("取消", null).show();
+    }
+
+    void importManualMap() {
+        disconnect("选择手动地图");
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
+            .addCategory(Intent.CATEGORY_OPENABLE);
+        startActivityForResult(intent, MANUAL_MAP);
+    }
+
+    void openManualMap() {
+        disconnect("已切换地图");
+        try (InputStream in = manualFile.openRead()) {
+            setManualMap(ManualMap.parse(ManualMap.read(in)));
+        } catch (IOException | org.json.JSONException e) {
+            halt("无法读取手动地图");
+        }
+    }
+
+    void setManualMap(Grid loaded) {
+        grid = loaded;
+        getPreferences(0).edit().putBoolean("manual_map_active", true).apply();
+        if (map != null) {
+            map.grid = grid;
+            map.panX = map.panY = 0;
+            map.zoom = 1;
+            pilot.goals.clear();
+        }
+        halt("已载入 " + grid.manualColumns + " × " + grid.manualRows + " 手动地图");
     }
 
     void startVisionScan(VisionActivity.SavedMap source) {
@@ -484,6 +526,16 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == MANUAL_MAP && result == RESULT_OK && data != null && data.getData() != null) {
+            try (InputStream in = getContentResolver().openInputStream(data.getData())) {
+                byte[] mapData = ManualMap.read(in);
+                Grid loaded = ManualMap.parse(mapData);
+                ManualMap.write(manualFile, mapData);
+                setManualMap(loaded);
+            } catch (IOException | org.json.JSONException e) {
+                halt("导入失败，请选择有效的手动地图 JSON");
+            }
+        }
         if (request == VISION_MAP && result == RESULT_OK && data != null)
             openVisionMap(VisionActivity.SavedMap.valueOf(data.getStringExtra(VisionActivity.MAP_RESULT)));
         if (request == EXPORT_LOG && result == RESULT_OK && data != null && data.getData() != null) {
@@ -507,8 +559,8 @@ public final class MainActivity extends Activity {
         render();
     }
     void start(Pilot.Mode m) {
-        if (grid.visionReference && m != Pilot.Mode.ROUTE) {
-            halt("视觉地图请使用「图上导航」");
+        if (grid.fixed() && m != Pilot.Mode.ROUTE) {
+            halt("当前地图请使用「图上导航」");
             return;
         }
         if (!online || last == null) {
@@ -539,8 +591,9 @@ public final class MainActivity extends Activity {
     }
     void mapChoice(String host) {
         new AlertDialog.Builder(this).setTitle("巡逻地图")
-            .setMessage(grid.visionReference
-                ? "将车轴中点放在扫描起点，车头对准前方标记，再复用原图。"
+            .setMessage(grid.manual()
+                ? "把车轴中点放回手动地图标记的位置，车头按地图起点箭头摆正，再选择「复用原图」。"
+                : grid.visionReference ? "将车轴中点放在扫描起点，车头对准前方标记，再复用原图。"
                 : "复用原图时，将车放回原起点并朝原方向。")
             .setPositiveButton("新测区", (d, w) -> connect(host, false))
             .setNeutralButton("复用原图", (d, w) -> connect(host, true))
@@ -785,7 +838,8 @@ public final class MainActivity extends Activity {
         reverseDistance.setEnabled(allowReverse);
         peripheralControl.setEnabled(online && last != null && last.peripherals);
         info.setText((online ? "在线" : "离线") + "  ·  " + pilot.status + "  ·  " + grid.fix);
-        String text = grid.visionReference ? "白色 已确认　浅黄 预览　灰色 未知　深色 障碍"
+        String text = grid.manual() ? "白格 可选　深色 障碍　箭头 小车朝向"
+            : grid.visionReference ? "白色 已确认　浅黄 预览　灰色 未知　深色 障碍"
             : "灰色 未知　白色 可通行　深色 障碍";
         if (last != null) {
             String[] names = {"待命", "行驶", "障碍停车", "回波无效", "失联停车", "按键停车", "目标完成", "反馈异常", "驱动线异常"};
@@ -830,7 +884,7 @@ public final class MainActivity extends Activity {
         return mm < 0 ? "—" : (mm / 10) + " cm";
     }
     void save() {
-        if (grid.visionReference) return;
+        if (grid.fixed()) return;
         final byte[] evidence = grid.evidence.clone();
         final double x = grid.x, y = grid.y, heading = grid.heading;
         final AtomicFile destination = file;
@@ -856,6 +910,14 @@ public final class MainActivity extends Activity {
         }
     }
     void load() {
+        if (getPreferences(0).getBoolean("manual_map_active", false)) {
+            try (InputStream in = manualFile.openRead()) {
+                grid = ManualMap.parse(ManualMap.read(in));
+                return;
+            } catch (IOException | org.json.JSONException ignored) {
+                getPreferences(0).edit().remove("manual_map_active").apply();
+            }
+        }
         loadMap(file, false);
     }
 
@@ -877,6 +939,7 @@ public final class MainActivity extends Activity {
             loaded.visionReference = vision;
             if (vision) loaded.fix = "视觉地图 · 里程定位";
             grid = loaded;
+            getPreferences(0).edit().remove("manual_map_active").apply();
             if (map != null) {
                 map.grid = grid;
                 map.panX = map.panY = 0;
