@@ -34,6 +34,7 @@ public final class MainActivity extends Activity {
     volatile int session;
     int seq, taskId;
     String task, pendingPeripheral;
+    Integer diagnosticAngle;
     DriveLog log;
     SmartPilot smart;
     TextView details;
@@ -200,7 +201,11 @@ public final class MainActivity extends Activity {
             }
             public void onNothingSelected(AdapterView<?> parent) {}
         });
-        new AlertDialog.Builder(this).setTitle("舵机和超声测距")
+        Button custom = new Button(this);
+        custom.setText("自定义角度");
+        custom.setEnabled("I ".equals(wirePrefix));
+        form.addView(custom);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("舵机和超声测距")
             .setMessage("自动导航需要开启自动扫描和超声测距。")
             .setView(form).setNegativeButton("取消", null)
             .setNeutralButton("坐标归零", (d,w) -> new AlertDialog.Builder(this)
@@ -211,7 +216,53 @@ public final class MainActivity extends Activity {
             .setPositiveButton("应用", (d,w) -> {
                 int mode = servoMode.getSelectedItemPosition();
                 queuePeripheral("C " + mode + " " + (mode != Frame.SERVO_MODES.length - 1 && sonar.isChecked() ? 1 : 0));
-            }).show();
+            }).create();
+        custom.setOnClickListener(v -> {
+            dialog.dismiss();
+            servoAngleDialog();
+        });
+        dialog.show();
+    }
+
+    static String servoAngleLabel(int angle) {
+        if (angle == 0) return "中位 0°";
+        return (angle > 0 ? "左偏 " : "右偏 ") + Math.abs(angle) + "°";
+    }
+
+    void servoAngleDialog() {
+        if (!online || last == null || !"I ".equals(wirePrefix)) return;
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(20), dp(8), dp(20), 0);
+        TextView selected = new TextView(this);
+        selected.setGravity(Gravity.CENTER);
+        selected.setTextSize(20);
+        form.addView(selected);
+        SeekBar slider = new SeekBar(this);
+        slider.setContentDescription("探头目标角度");
+        slider.setMax(2 * Frame.MAX_SERVO_ANGLE);
+        int angle = diagnosticAngle != null ? diagnosticAngle : last.servoMode == 0 ? 0 : last.servo;
+        slider.setProgress(Frame.MAX_SERVO_ANGLE - angle);
+        selected.setText(servoAngleLabel(Frame.MAX_SERVO_ANGLE - slider.getProgress()));
+        form.addView(slider);
+        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                selected.setText(servoAngleLabel(Frame.MAX_SERVO_ANGLE - progress));
+            }
+            public void onStartTrackingTouch(SeekBar bar) {}
+            public void onStopTrackingTouch(SeekBar bar) {}
+        });
+        LinearLayout adjust = row(form);
+        button(adjust, "左移 1°", () -> slider.setProgress(slider.getProgress() - 1));
+        button(adjust, "回中", () -> slider.setProgress(Frame.MAX_SERVO_ANGLE));
+        button(adjust, "右移 1°", () -> slider.setProgress(slider.getProgress() + 1));
+        new AlertDialog.Builder(this).setTitle("舵机角度")
+            .setMessage("停稳后固定探头并显示原始回波。角度为舵机标称值。")
+            .setView(form)
+            .setNegativeButton("取消", null)
+            .setNeutralButton("关闭舵机", (d,w) -> queuePeripheral("C 4 0"))
+            .setPositiveButton("应用", (d,w) -> queuePeripheral("M " + (Frame.MAX_SERVO_ANGLE - slider.getProgress())))
+            .show();
     }
 
     void queuePeripheral(String command) {
@@ -241,10 +292,19 @@ public final class MainActivity extends Activity {
             resetMap(false);
             save();
             halt("相对坐标已归零 · 新测区");
+        } else if (action.startsWith("M ")) {
+            int angle = Integer.parseInt(action.substring(2));
+            if (after.fixedSonarAt(angle)) {
+                diagnosticAngle = angle;
+                halt("探头已固定 · " + servoAngleLabel(angle));
+            } else {
+                halt("车端未确认角度");
+            }
         } else {
             String[] requested = action.split(" ");
             boolean accepted = after.servoMode == Integer.parseInt(requested[1]) &&
                 after.sonarEnabled == "1".equals(requested[2]);
+            if (accepted) diagnosticAngle = null;
             halt(accepted ? "外设设置已生效" : "车端未确认外设设置");
         }
     }
@@ -492,6 +552,12 @@ public final class MainActivity extends Activity {
             boolean parked = last != null && last.parked();
             return parked ? pendingPeripheral : "S";
         }
+        if (diagnosticAngle != null) {
+            if (task != null || manual != 'S' || pilot.mode != Pilot.Mode.IDLE ||
+                smart.mode != SmartPilot.Mode.OFF)
+                halt("探头固定测距中 · 请先恢复自动扫描");
+            return "O";
+        }
         if (task != null) return task;
         if (manual == 'B' && reverseMotion()) return "B " + Math.min(motionPwm,60) + " 1";
         if (manual != 'S' && motionProfiles()) return manual + " " + motionPwm + " 0";
@@ -503,9 +569,10 @@ public final class MainActivity extends Activity {
         if (generation != session || !online)
             return;
         final boolean negotiate = first && initialStopSince == 0;
-        final String prefix = negotiate ? "I " : wirePrefix;
         final Frame before = last;
         final String action = first ? "S" : nextCommand();
+        final boolean settingAngle = action.startsWith("M ");
+        final String prefix = negotiate ? "I " : settingAngle || "O".equals(action) ? "P " : wirePrefix;
         final int id = seq = (seq + 1) & 65535;
         worker.execute(() -> {
             try {
@@ -531,7 +598,7 @@ public final class MainActivity extends Activity {
                     }
                 }
                 final String accepted = command;
-                Frame f = Frame.parse(line, id);
+                Frame f = Frame.parse(line, id, accepted);
                 log.append(id, command, line);
                 ui.post(() -> {
                     if (generation != session)
@@ -553,6 +620,8 @@ public final class MainActivity extends Activity {
                         initialStopSince = 0;
                         resetMap(reuse);
                         latestImuEvent = null;
+                        if (f.peripherals && f.servoMode == 1 && f.sonarEnabled && f.servo != f.bearing[0])
+                            diagnosticAngle = f.servo;
                         pilot.status = "已连接";
                     }
                     last = f;
@@ -562,7 +631,7 @@ public final class MainActivity extends Activity {
                     received = SystemClock.elapsedRealtime();
                     if (action.equals(pendingPeripheral))
                         confirmPeripheral(action, before, f);
-                    grid.accept(f);
+                    if (!f.rawSonar) grid.accept(f);
                     long now = SystemClock.elapsedRealtime();
                     desired = manual == 'S' ? pilot.step(grid, f, now) : manual;
                     if (f.state != 3) noRangeSince = 0;
@@ -585,7 +654,13 @@ public final class MainActivity extends Activity {
                     ui.postDelayed(() -> exchange(generation, in, out, false, false), 100);
                 });
             } catch (Exception e) {
-                failed(generation, e);
+                if (settingAngle && e instanceof SocketTimeoutException) {
+                    ui.post(() -> {
+                        if (generation == session) disconnect("角度指令未确认 · 请检查固件是否支持自定义角度");
+                    });
+                } else {
+                    failed(generation, e);
+                }
             }
         });
     }
@@ -626,6 +701,7 @@ public final class MainActivity extends Activity {
             save();
         last = null;
         wirePrefix = "";
+        diagnosticAngle = null;
         initialStopSince = 0;
         halt(why);
     }
@@ -655,8 +731,16 @@ public final class MainActivity extends Activity {
                 +String.format(Locale.ROOT,"\n左/右 %.1f / %.1f RPM　车速 %d mm/s　累计 %d mm",
                     last.leftRpm10/10.0,last.rightRpm10/10.0,last.centerSpeed,last.centerTravel);
             if (last.fault != 0) text += "　"+Frame.FAULTS[last.fault];
-            if (last.peripherals && (last.servoMode != 0 || !last.sonarEnabled))
+            if (diagnosticAngle != null) {
+                String rawDistance = last.rawSonar && last.rays[0].mm >= 0
+                    ? String.format(Locale.ROOT, "%.1f cm", last.rays[0].mm / 10.0) : "—";
+                text = servoAngleLabel(diagnosticAngle) + " · 原始回波 " + rawDistance;
+                if ((last.sonarFlags & 64) != 0) text += " · 回波跳变";
+                else if ((last.sonarFlags & 1) != 0) text += " · 待确认";
+                text += "\n小车停车 · 固定角度测距";
+            } else if (last.peripherals && (last.servoMode != 0 || !last.sonarEnabled)) {
                 text += "\n" + Frame.SERVO_MODES[last.servoMode] + (last.sonarEnabled ? " · 测距开启" : " · 测距关闭");
+            }
         }
         if (log.diskError || log.dropped.get() > 0) text += "　日志缺口 "+log.dropped.get();
         ranges.setText(text);

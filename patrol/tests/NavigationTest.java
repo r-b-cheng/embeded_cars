@@ -166,6 +166,19 @@ public final class NavigationTest {
             Frame.parse(line + " 4 1 21", 42);
             throw new AssertionError("Off mode accepted with sonar enabled");
         } catch (IllegalArgumentException expected) {}
+        legacy[46] = "S";
+        legacy[5] = "-12450";
+        legacy[52] = "-25";
+        String reply = String.join(" ", legacy) + " 1 1 23 0 0 0";
+        Frame angle = Frame.parse(reply, 42, "P M -25");
+        assert angle.angle == -12 && angle.fixedSonarAt(-25) && !angle.rawSonar;
+        assert !angle.fixedSonarAt(25);
+
+        legacy[7] = "1627";
+        reply = String.join(" ", legacy) + " 1 1 23 0 0 0 9487 0 0 65";
+        Frame raw = Frame.parse(reply, 42, "P O");
+        assert raw.parked() && raw.diagnostics && raw.rawSonar && raw.sonarFlags == 65;
+        assert raw.angle == -12 && raw.rays[0].mm == 1627 && raw.servo == -25;
     }
 
     /* Same app pilot and parser, driven by accelerated native simulation. */

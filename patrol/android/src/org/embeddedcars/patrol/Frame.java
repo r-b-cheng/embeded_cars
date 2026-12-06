@@ -1,7 +1,7 @@
 package org.embeddedcars.patrol;
 
 final class Frame {
-    static final int FRONT_STOP_MM = 50;
+    static final int FRONT_STOP_MM = 50, MAX_SERVO_ANGLE = 35;
 
     static final class Ray {
         long stamp;
@@ -10,8 +10,8 @@ final class Frame {
     final Ray[] rays = new Ray[3];
     int state, x, y, angle;
 
-    boolean full, peripherals, sonarEnabled, diagnostics;
-    int servoMode, imuDiag;
+    boolean full, peripherals, sonarEnabled, diagnostics, rawSonar;
+    int servoMode, imuDiag, sonarFlags;
     long scanEpoch, imuReconfigs, imuBusResets;
     long boardMs, imuMs, rightPulses, rightTravel, centerTravel, uartErrors, resets, badRequests, maxTick;
     long eventId, eventMs, traceId, traceMs, skipped;
@@ -30,17 +30,30 @@ final class Frame {
         return state == 0 && (!full || ("S".equals(applied) && pwmL == 0 && pwmR == 0 && fault == 0));
     }
 
+    boolean fixedSonarAt(int degrees) {
+        return parked() && peripherals && servoMode == 1 && sonarEnabled && servo == degrees;
+    }
+
     static Frame parse(String line, int seq) {
+        return parse(line, seq, "");
+    }
+
+    static Frame parse(String line, int seq, String command) {
         String[] t = line.split(" ", -1);
-        if ((t.length != 21 && t.length != 37 && t.length != 64 && t.length != 67 && t.length != 70) ||
-                !t[0].equals("T") || Integer.parseInt(t[1]) != seq)
+        boolean rawSonar = "P O".equals(command);
+        boolean validLength = rawSonar ? t.length == 74 :
+            t.length == 21 || t.length == 37 || t.length == 64 || t.length == 67 || t.length == 70;
+        if (!validLength || !t[0].equals("T") || Integer.parseInt(t[1]) != seq)
             throw new IllegalArgumentException("响应序号或格式错误");
         Frame f = new Frame();
         f.state = Integer.parseInt(t[2]);
         f.x = Integer.parseInt(t[3]);
         f.y = Integer.parseInt(t[4]);
-        f.angle = Integer.parseInt(t[5]);
-        f.diagnostics = t.length == 70;
+        int heading = Integer.parseInt(t[5]);
+        f.angle = command.startsWith("P ") ? (int)Math.round(heading / 1000.0) : heading;
+        f.rawSonar = rawSonar;
+        if (rawSonar) f.sonarFlags = Integer.parseInt(t[73]);
+        f.diagnostics = t.length >= 70;
         f.peripherals = t.length >= 67;
         f.full = t.length >= 64;
         f.extended = t.length >= 37;
