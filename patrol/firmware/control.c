@@ -12,6 +12,11 @@
 #define FRONT_MAX_AGE 450u
 #define SIDE_MAX_AGE 850u
 #define FRONT_STOP_MM 50
+#define FRONT_SLOW_MM 100
+#define SONAR_RELEASE_MM 70
+#define SONAR_CLEAR_SAMPLES 3
+#define SONAR_TRACK_AGE_MS 1400u
+#define SONAR_STABLE_SAMPLES 3
 #define TEST_ECHO_MAX_AGE 750u
 #define TEST_STOP_MM 100
 #define BYPASS_TASK_LIMIT_MS 5000u
@@ -63,12 +68,94 @@ static bool valid_range(int mm) {
     return mm >= 20 && mm <= 4000;
 }
 
+static double gap_at_pose(const Car *car, const Ray *ray, int sector) {
+    const double scan = (ray->heading - bearing[sector]) * PI / 180;
+    const double dx = ray->x - car->x, dy = ray->y - car->y;
+    if (sector == FRONT)
+        return ray->mm + dx * cos(scan) + dy * sin(scan);
+    const double lateral = dy * cos(scan) - dx * sin(scan) + ray->mm * sin(bearing[sector] * PI / 180);
+    return (sector == LEFT ? lateral : -lateral) - BODY_HALF_WIDTH_MM;
+}
+
+static bool near_obstacle(double gap, int sector) {
+    return sector == FRONT ? gap <= FRONT_STOP_MM : gap < SIDE_STOP_MM;
+}
+
+static bool comparable(const Ray *older, const Ray *newer) {
+    return older->measured && valid_range(older->mm) && newer->stamp - older->stamp <= SONAR_TRACK_AGE_MS &&
+        fabs(remainder(newer->heading - older->heading, 360)) <= 12 &&
+        abs(newer->x - older->x) <= 120 && abs(newer->y - older->y) <= 120;
+}
+
+static bool same_echo(const Ray *older, const Ray *newer) {
+    if (!comparable(older, newer))
+        return false;
+    const double a = older->heading * PI / 180;
+    const double predicted = older->mm + (older->x - newer->x) * cos(a) + (older->y - newer->y) * sin(a);
+    // Allow beam rotation and modest changes in a nearby wall return.
+    const double turn = fabs(remainder(newer->heading - older->heading, 360)) * PI / 180;
+    const double tolerance = 100 + older->mm * (0.04 + sin(turn));
+    return fabs(newer->mm - predicted) <= tolerance;
+}
+
+bool car_measure_echo(Car *car, int sector, int mm, uint32_t echo_us, uint32_t now) {
+    SonarReading *reading = &car->sonar[sector];
+    const Ray previous = reading->raw;
+    if (previous.measured && previous.stamp == now)
+        return reading->candidate.measured;
+    const Ray sample = {mm, (int)lround(car->x), (int)lround(car->y),
+                        car_degrees(car) + bearing[sector], now, true};
+    reading->raw = sample;
+    reading->echo_us = echo_us;
+    if (!valid_range(mm)) {
+        reading->candidate = (Ray){0};
+        reading->clear_samples = reading->agreeing_samples = 0;
+        if (!car->feedback)
+            car->rays[sector] = sample;
+        return false;
+    }
+    car->last_valid_rays[sector] = sample;
+    Ray *accepted = &car->rays[sector];
+    if (!car->feedback || !comparable(accepted, &sample)) {
+        *accepted = sample;
+        reading->candidate = (Ray){0};
+        reading->agreeing_samples = 1;
+        reading->disputed_groups = 0;
+    } else if (same_echo(accepted, &sample)) {
+        *accepted = sample;
+        reading->candidate = (Ray){0};
+        if (reading->agreeing_samples < SONAR_STABLE_SAMPLES &&
+            ++reading->agreeing_samples == SONAR_STABLE_SAMPLES)
+            reading->disputed_groups = 0;
+    } else if (same_echo(&reading->candidate, &sample)) {
+        *accepted = sample;
+        reading->candidate = (Ray){0};
+        reading->agreeing_samples = 2;
+    } else {
+        reading->candidate = sample;
+        reading->agreeing_samples = 0;
+        // Distinct jumps before a stable run leave the beam ambiguous.
+        if (reading->disputed_groups < SONAR_DISPUTE_LIMIT)
+            ++reading->disputed_groups;
+    }
+
+    if (car->feedback) {
+        const double gap = gap_at_pose(car, &sample, sector);
+        if (near_obstacle(gap, sector)) {
+            reading->close_stop = true;
+            reading->clear_samples = 0;
+        } else if (reading->close_stop) {
+            if (gap < SONAR_RELEASE_MM || !same_echo(&previous, &sample))
+                reading->clear_samples = 0;
+            if (gap >= SONAR_RELEASE_MM && ++reading->clear_samples >= SONAR_CLEAR_SAMPLES)
+                reading->close_stop = false;
+        }
+    }
+    return reading->candidate.measured;
+}
+
 void car_measure(Car *car, int sector, int mm, uint32_t now) {
-    car->rays[sector] = (Ray){
-        mm,  (int)lround(car->x), (int)lround(car->y), car_degrees(car) + bearing[sector], now,
-        true};
-    if (valid_range(mm))
-        car->last_valid_rays[sector] = car->rays[sector];
+    car_measure_echo(car, sector, mm, 0, now);
 }
 
 void car_feedback(Car *car, uint32_t left_edges, uint32_t right_edges,
@@ -154,6 +241,8 @@ static void discard_scan(Car *car) {
     for (int sector = FRONT; sector < SECTORS; ++sector) {
         car->rays[sector] = (Ray){0};
         car->last_valid_rays[sector] = (Ray){0};
+        const bool close_stop = car->sonar[sector].close_stop;
+        car->sonar[sector] = (SonarReading){.close_stop = close_stop};
     }
 }
 
@@ -250,20 +339,9 @@ static void hold_heading(Car *car, int direction, int duty, double integral, uin
     *wheel -= direction * abs(trim);
 }
 
-/* Side beams point diagonally. Project the hit into the lateral axis of the scan
-   before subtracting the distance from the vehicle centre to the chassis edge. */
-static double side_gap(const Car *car, const Ray *ray, int sector, uint32_t now) {
-    if (!fresh(car, ray, sector, now, SIDE_MAX_AGE))
-        return INFINITY;
-    const double scan_heading = (ray->heading - bearing[sector]) * PI / 180;
-    const double hit = (ray->y - car->y) * cos(scan_heading) - (ray->x - car->x) * sin(scan_heading)
-        + ray->mm * sin(bearing[sector] * PI / 180);
-    return (sector == LEFT ? hit : -hit) - BODY_HALF_WIDTH_MM;
-}
-
-static double front_gap(const Car *car, const Ray *ray) {
-    const double scan_heading = ray->heading * PI / 180;
-    return ray->mm + (ray->x - car->x) * cos(scan_heading) + (ray->y - car->y) * sin(scan_heading);
+static double current_gap(const Car *car, const Ray *ray, int sector, uint32_t now) {
+    return fresh(car, ray, sector, now, sector == FRONT ? FRONT_MAX_AGE : SIDE_MAX_AGE)
+        ? gap_at_pose(car, ray, sector) : INFINITY;
 }
 
 static double wall_heading_offset(Car *car, uint32_t now, double left, double right, double remaining) {
@@ -449,36 +527,59 @@ void car_tick(Car *car, uint32_t now, bool button) {
     const bool forward = motion == 'F';
     double left_gap = INFINITY, right_gap = INFINITY;
     int duty = car->motion_pwm ? car->motion_pwm : DUTY;
-    if (!car->sonar_bypass) {
-        left_gap = side_gap(car, &r[LEFT], LEFT, now);
-        right_gap = side_gap(car, &r[RIGHT], RIGHT, now);
-        const bool front_fresh = fresh(car, &r[FRONT], FRONT, now, FRONT_MAX_AGE);
-        const bool both_sides = isfinite(left_gap) && isfinite(right_gap);
-        const double closest = fmin(left_gap, right_gap);
-        if (!front_fresh || (!both_sides && (!car->feedback || !forward || !isfinite(closest)))) {
-            car->state = NO_RANGE;
-            return;
-        }
-        const double ahead = car->feedback ? front_gap(car, &r[FRONT]) : r[FRONT].mm;
-        const bool front_blocked = forward ? ahead <= FRONT_STOP_MM
-            : ahead < (car->feedback ? TURN_CLEAR_RADIUS_MM : 180);
-        bool side_blocked = r[LEFT].mm < LEGACY_SIDE_STOP_MM || r[RIGHT].mm < LEGACY_SIDE_STOP_MM ||
-                            (!forward && r[motion == 'L' ? LEFT : RIGHT].mm < 300);
-        if (car->feedback) {
-            const int side_limit = forward ? SIDE_STOP_MM : TURN_CLEAR_RADIUS_MM - BODY_HALF_WIDTH_MM;
-            side_blocked = closest < side_limit;
-            /* One missed echo must not release a recent close-obstacle stop. */
-            if (forward && !both_sides) {
-                const int missing = isfinite(left_gap) ? RIGHT : LEFT;
-                side_blocked |= side_gap(car, &car->last_valid_rays[missing], missing, now) < side_limit;
+    if (!car->sonar_bypass && car->feedback) {
+        double safe_gap[SECTORS], confirmed_gap[SECTORS];
+        for (int i = FRONT; i < SECTORS; ++i) {
+            SonarReading *reading = &car->sonar[i];
+            const double raw = current_gap(car, &reading->raw, i, now);
+            const double confirmed = r[i].measured && r[i].stamp == reading->raw.stamp ? raw
+                : current_gap(car, &r[i], i, now);
+            confirmed_gap[i] = isfinite(raw) ? confirmed : INFINITY;
+            safe_gap[i] = fmin(raw, confirmed);
+            // The projected clearance can cross the limit between two pulses.
+            if (!reading->close_stop && near_obstacle(safe_gap[i], i)) {
+                reading->close_stop = true;
+                reading->clear_samples = 0;
+            }
+            if (reading->close_stop) {
+                car->state = BLOCKED;
+                return;
             }
         }
-        if (front_blocked || side_blocked) {
+
+        const bool front_ok = isfinite(confirmed_gap[FRONT]);
+        left_gap = confirmed_gap[LEFT];
+        right_gap = confirmed_gap[RIGHT];
+        const double closest = fmin(safe_gap[LEFT], safe_gap[RIGHT]);
+        if (!forward && (safe_gap[FRONT] < TURN_CLEAR_RADIUS_MM ||
+                         closest < TURN_CLEAR_RADIUS_MM - BODY_HALF_WIDTH_MM)) {
             car->state = BLOCKED;
             return;
         }
-        if (car->feedback && forward && closest < SIDE_SLOW_MM)
+        const bool both_sides = isfinite(left_gap) && isfinite(right_gap);
+        const bool unresolved_turn = !forward && (car->sonar[FRONT].candidate.measured ||
+            car->sonar[LEFT].candidate.measured || car->sonar[RIGHT].candidate.measured ||
+            car->sonar[FRONT].disputed_groups >= SONAR_DISPUTE_LIMIT || car->sonar[LEFT].disputed_groups >= SONAR_DISPUTE_LIMIT ||
+            car->sonar[RIGHT].disputed_groups >= SONAR_DISPUTE_LIMIT);
+        if (!front_ok || unresolved_turn || (!both_sides && (!forward || !isfinite(fmin(left_gap, right_gap))))) {
+            car->state = NO_RANGE;
+            return;
+        }
+        if (forward && (closest < SIDE_SLOW_MM || safe_gap[FRONT] < FRONT_SLOW_MM))
             duty -= (int)fmin(6, duty / 5);
+    } else if (!car->sonar_bypass) {
+        if (!fresh(car, &r[FRONT], FRONT, now, FRONT_MAX_AGE) ||
+            !fresh(car, &r[LEFT], LEFT, now, SIDE_MAX_AGE) ||
+            !fresh(car, &r[RIGHT], RIGHT, now, SIDE_MAX_AGE)) {
+            car->state = NO_RANGE;
+            return;
+        }
+        if (r[FRONT].mm <= (forward ? FRONT_STOP_MM : 179) ||
+            r[LEFT].mm < LEGACY_SIDE_STOP_MM || r[RIGHT].mm < LEGACY_SIDE_STOP_MM ||
+            (!forward && r[motion == 'L' ? LEFT : RIGHT].mm < 300)) {
+            car->state = BLOCKED;
+            return;
+        }
     }
     if (car->command == 'A')
         duty = turn_duty(duty, turn_remaining, motion == 'L' ? car->imu_yaw_rate : -car->imu_yaw_rate);
@@ -488,7 +589,9 @@ void car_tick(Car *car, uint32_t now, bool button) {
     if (car->feedback && (forward || reverse)) {
         const int previous_direction = car->wall_direction;
         double offset = 0;
-        if (forward && !car->sonar_bypass)
+
+        if (forward && !car->sonar_bypass && car->sonar[LEFT].disputed_groups < SONAR_DISPUTE_LIMIT &&
+            car->sonar[RIGHT].disputed_groups < SONAR_DISPUTE_LIMIT)
             offset = wall_heading_offset(car, now, left_gap, right_gap, forward_remaining);
         else
             car->wall_direction = car->wall_candidate = 0;

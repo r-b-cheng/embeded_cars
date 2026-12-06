@@ -37,11 +37,14 @@ class Frame:
     encoder_same_level_irqs: tuple = ()
     link_incident: tuple = ()
     trace: tuple = ()
+    sonar_observations: tuple = ()
+    sonar_flags: int = 0
 
     @classmethod
-    def parse(cls, line, sequence, encoder_diagnostics=False, link_diagnostics=False, precise_heading=False):
+    def parse(cls, line, sequence, encoder_diagnostics=False, link_diagnostics=False,
+              precise_heading=False, sonar_diagnostics=False):
         fields = line.decode('ascii').split()
-        expected_fields = 74 if encoder_diagnostics or link_diagnostics else 70
+        expected_fields = 74 if encoder_diagnostics or link_diagnostics or sonar_diagnostics else 70
         if len(fields) != expected_fields or fields[:2] != ['T', str(sequence)]:
             raise ValueError('unexpected I protocol response')
         get = lambda index: int(fields[index])
@@ -49,9 +52,14 @@ class Frame:
         same_level = (get(72), get(73)) if encoder_diagnostics else ()
         incident = tuple(int(field) for field in fields[70:74]) if link_diagnostics else ()
         heading = get(5) / 1000 if precise_heading else get(5)
+        observations = tuple(
+            tuple(int(field) for field in fields[index:index+5]) + (get(70+sector),)
+            for sector, index in enumerate((6, 11, 16))
+        ) if sonar_diagnostics else ()
         return cls(get(2), get(3), get(4), heading, get(21), get(26), get(25) == 1, get(48), get(43),
                    (get(22), get(37)), (get(44), get(45)), fields[46], get(47), get(53), rises, same_level,
-                   incident, tuple(int(value) for value in fields[58:64]))
+                   incident, tuple(int(value) for value in fields[58:64]), observations,
+                   get(73) if sonar_diagnostics else 0)
 
     def fresh(self):
         return self.imu_ready and ((self.now - self.imu_stamp) & 0xffffffff) <= 100
@@ -102,7 +110,8 @@ class Link:
                     self.expired.remove(head[1])
                     continue
                 frame = Frame.parse(line, self.sequence, encoder_diagnostics=action == 'E',
-                                    link_diagnostics=action == 'N', precise_heading=self.precise_heading)
+                                    link_diagnostics=action == 'N', precise_heading=self.precise_heading,
+                                    sonar_diagnostics=action == 'O')
                 if self.link_diagnostics:
                     fields = line.split()
                     self.last_link_reply = dict(host_ms=time.time_ns() // 1000000, board_ms=frame.now,
@@ -373,6 +382,22 @@ def report_link_incident(link):
          setup_step=(detail >> 8) & 255, detail=detail >> 16)
 
 
+def report_sonar(link):
+    previous = [None, None, None]
+    for _ in range(12):
+        frame = link.request('O')
+        for i, (name, ray) in enumerate(zip(('front', 'left', 'right'), frame.sonar_observations)):
+            stamp, mm, x, y, angle, width = ray
+            if stamp == previous[i]:
+                continue
+            previous[i] = stamp
+            emit(event='sonar_echo', sector=name, sample_ms=stamp, raw_mm=mm, echo_us=width,
+                 position_mm=[x, y], heading_deg=angle, pending=bool(frame.sonar_flags & (1 << i)),
+                 close_stop=bool(frame.sonar_flags & (1 << (3+i))),
+                 ambiguous=bool(frame.sonar_flags & (1 << (6+i))))
+        time.sleep(0.15)
+
+
 def leg(text):
     try:
         action, value = text.upper().split(':')
@@ -396,9 +421,12 @@ def main():
     parser.add_argument('--precise-heading', action='store_true', help='use fractional heading telemetry on compatible firmware')
     parser.add_argument('--encoder-diagnostics', action='store_true', help='log raw and qualified encoder counts at the route endpoints')
     parser.add_argument('--link-diagnostics', action='store_true', help='log link faults, or read the last link incident without a route')
+    parser.add_argument('--sonar-diagnostics', action='store_true', help='read raw Echo samples from the parked car')
     args = parser.parse_args()
-    if not args.legs and not args.link_diagnostics:
-        parser.error('provide route legs or --link-diagnostics')
+    if not args.legs and not (args.link_diagnostics or args.sonar_diagnostics):
+        parser.error('provide route legs or select a diagnostic')
+    if args.legs and args.sonar_diagnostics:
+        parser.error('--sonar-diagnostics is only available when parked')
     if not 1 <= args.pwm <= (60 if args.bypass_sonar else 100):
         parser.error('PWM is out of range for this route')
     try:
@@ -406,7 +434,10 @@ def main():
             link.link_diagnostics = args.link_diagnostics
             if not args.legs:
                 link.stop()
-                report_link_incident(link)
+                if args.link_diagnostics:
+                    report_link_incident(link)
+                if args.sonar_diagnostics:
+                    report_sonar(link)
                 return 0
             try:
                 route = Route(link, args.pwm, args.bypass_sonar)

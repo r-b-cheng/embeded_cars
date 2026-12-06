@@ -67,13 +67,13 @@ bool parse_request(const char *line, Request *r) {
     }
     if ((r->action && strchr("FLR", r->action)) || (reverse_supported && r->action == 'B'))
         return motion_options(line, r, profiles);
-    return (r->action == 'S' || (r->diagnostics && r->action && strchr("QEN", r->action)) ||
+    return (r->action == 'S' || (r->diagnostics && r->action && strchr("QENO", r->action)) ||
             (test_protocol && r->action == 'J') ||
             (profiles && r->action == 'Z')) && *line == 0;
 }
 
 void apply_request(Car *car, const Request *r, uint32_t now) {
-    if (r->action == 'Q' || r->action == 'E' || r->action == 'N')
+    if (r->action == 'Q' || r->action == 'E' || r->action == 'N' || r->action == 'O')
         return;
     if (r->action == 'C') {
         car_configure_scan(car, r->x, r->y != 0);
@@ -110,10 +110,14 @@ int telemetry(char reply[REPLY_SIZE], const Car *v, const Request *request, Even
     if (!request->extended && state > BUTTON) state = state == DONE ? IDLE : NO_RANGE;
     const int heading = request->precise_heading ? (int)lround(car_heading(v) * 1000) : car_degrees(v);
     int n = snprintf(reply, REPLY_SIZE, "T %u %d %d %d %d", request->seq, state, (int)v->x, (int)v->y, heading);
+    const bool sonar_query = request->diagnostics && request->action == 'O';
     for (int i = 0; i < SECTORS; ++i) {
-        const Ray *r = &v->rays[i];
+        const Ray *raw = &v->sonar[i].raw;
+        const bool missing = raw->measured && (raw->mm < 20 || raw->mm > 4000);
+        const Ray *r = sonar_query || missing ? raw : &v->rays[i];
+        const bool usable = r->measured && (sonar_query || v->sonar[i].disputed_groups < SONAR_DISPUTE_LIMIT);
         n += snprintf(reply + n, REPLY_SIZE - (size_t)n, " %lu %d %d %d %d",
-                      (unsigned long)r->stamp, r->measured ? r->mm : -1, r->x, r->y, r->heading);
+                      (unsigned long)r->stamp, usable ? r->mm : -1, r->x, r->y, r->heading);
     }
     if (request->extended) {
         n += snprintf(reply + n, REPLY_SIZE - (size_t)n,
@@ -162,6 +166,17 @@ int telemetry(char reply[REPLY_SIZE], const Car *v, const Request *request, Even
         n += snprintf(reply + n, REPLY_SIZE - (size_t)n, " %lu %lu %lu %lu",
             (unsigned long)v->link_fault_id, (unsigned long)v->link_fault_ms,
             (unsigned long)v->link_fault_reason, (unsigned long)v->link_fault_detail);
+    if (sonar_query) {
+        unsigned flags = 0;
+        for (int i = 0; i < SECTORS; ++i) {
+            if (v->sonar[i].candidate.measured) flags |= 1u << i;
+            if (v->sonar[i].close_stop) flags |= 1u << (i + SECTORS);
+            if (v->sonar[i].disputed_groups >= SONAR_DISPUTE_LIMIT) flags |= 1u << (i + 2 * SECTORS);
+        }
+        n += snprintf(reply + n, REPLY_SIZE - (size_t)n, " %lu %lu %lu %u",
+            (unsigned long)v->sonar[FRONT].echo_us, (unsigned long)v->sonar[LEFT].echo_us,
+            (unsigned long)v->sonar[RIGHT].echo_us, flags);
+    }
     reply[n++] = '\n';
     reply[n] = 0;
     return n;

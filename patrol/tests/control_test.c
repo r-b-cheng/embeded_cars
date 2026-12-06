@@ -205,7 +205,13 @@ static void motion_profiles(void) {
     assert(parse_request("8 Y G 600 0 35 0", &r));
     apply_request(&car, &r, 6100);
     ranges(&car, 6100, 900, 900, 900);
+    car_tick(&car, 6100, false);
+    assert(car.state == BLOCKED);
+    ranges(&car, 6110, 900, 900, 900);
     car_tick(&car, 6110, false);
+    assert(car.state == BLOCKED);
+    ranges(&car, 6120, 900, 900, 900);
+    car_tick(&car, 6120, false);
     assert(car.state == DRIVING && car.left > 0 && car.left <= 35 && car.right == 35);
     car_tick(&car, 6760, false);
     assert(car.state == LINK_LOST && !car.left && !car.right && !car.sonar_bypass);
@@ -455,13 +461,18 @@ static void wall_clearance(void) {
         ranges(&c, 120, 1000, close_left, close_right);
         car_tick(&c, 120, false);
         car_tick(&c, 130, false);
-        assert(!c.wall_direction && c.wall_candidate == direction);
+        assert(!c.wall_direction);
         ranges(&c, 140, 1000, close_left, close_right);
         car_tick(&c, 140, false);
+        assert(!c.wall_direction && c.wall_candidate == direction);
+        ranges(&c, 145, 1000, close_left, close_right);
+        car_tick(&c, 145, false);
         assert(c.wall_direction == direction && (c.right - c.left) * direction > 0);
 
         ranges(&c, 150, 1000, 520, 500);
         car_tick(&c, 150, false);
+        ranges(&c, 155, 1000, 520, 500);
+        car_tick(&c, 155, false);
         assert(c.state == DRIVING && !c.wall_direction);
         ranges(&c, 160, 1000, 210, 900);
         car_tick(&c, 160, false);
@@ -479,6 +490,8 @@ static void wall_clearance(void) {
     assert(c.wall_direction == 1 && c.right > c.left);
     ranges(&c, 140, 1000, -1, 650);
     car_tick(&c, 140, false);
+    ranges(&c, 145, 1000, -1, 650);
+    car_tick(&c, 145, false);
     assert(c.state == DRIVING && !c.wall_direction);
 
     // A diagonal hit from an earlier pose must include the displacement in clearance.
@@ -489,9 +502,11 @@ static void wall_clearance(void) {
     ranges(&c, 160, 1000, 700, -1);
     car_tick(&c, 160, false);
     assert(c.state == BLOCKED);
-    ranges(&c, 170, 1000, 700, 350);
-    car_tick(&c, 170, false);
-    assert(c.state == DRIVING);
+    for (uint32_t t = 170; t <= 190; t += 10) {
+        ranges(&c, t, 700, 700, 350);
+        car_tick(&c, t, false);
+        assert(c.state == (t == 190 ? DRIVING : BLOCKED));
+    }
 
     c.y = 0;
     assert(car_command(&c, 'G', 200));
@@ -500,6 +515,8 @@ static void wall_clearance(void) {
     car_tick(&c, 200, false);
     ranges(&c, 220, 1000, 340, 750);
     car_tick(&c, 220, false);
+    ranges(&c, 240, 1000, 340, 750);
+    car_tick(&c, 240, false);
     assert(c.wall_direction == -1);
     c.x = 320;
     ranges(&c, 250, 1000, 260, 750);
@@ -513,9 +530,82 @@ static void wall_clearance(void) {
     ranges(&c, 300, 1000, 900, 340);
     car_tick(&c, 300, false);
     assert(c.state == BLOCKED);
-    ranges(&c, 320, 1000, 900, 360);
-    car_tick(&c, 320, false);
+    for (uint32_t t = 320; t <= 350; t += 10) {
+        ranges(&c, t, 1000, 900, 360);
+        car_tick(&c, t, false);
+    }
     assert(c.state == DRIVING && c.left < 0 && c.right > 0);
+}
+
+static void sonar_confirmation(void) {
+    Car c = {.command='S', .feedback=true, .imu_ready=true};
+    // Stationary measured sequence from the 90 cm pullback.
+    const int returns[] = {2432, 2436, 791, 2436, 2432, 2436, 2436, 2432};
+    for (unsigned i = 0; i < sizeof returns / sizeof *returns; ++i) {
+        int mm = returns[i];
+        assert(car_measure_echo(&c, FRONT, mm, (uint32_t)(mm * 6), 100 + i * 150) == (mm == 791));
+        assert(c.sonar[FRONT].raw.mm == mm);
+        assert(c.rays[FRONT].mm >= 2432);
+    }
+
+    // Alternating near and far returns are unavailable to the map until stable again.
+    car_measure(&c, LEFT, 1470, 1300);
+    car_measure(&c, LEFT, 644, 1400);
+    car_measure(&c, LEFT, 1470, 1500);
+    car_measure(&c, LEFT, 640, 1600);
+    assert(c.sonar[LEFT].disputed_groups == 2 && c.rays[LEFT].mm == 1470);
+    Request r;
+    char reply[REPLY_SIZE];
+    uint32_t cursor = 0;
+    assert(parse_request("17 P S", &r));
+    telemetry(reply, &c, &r, (Event){0}, false, &cursor);
+    assert(strstr(reply, " 1500 -1 0 0 35 ") != NULL);
+    assert(!parse_request("18 H O", &r));
+    assert(parse_request("18 P O", &r));
+    assert(car_command(&c, 'F', 1600));
+    apply_request(&c, &r, 1601);
+    assert(c.command == 'F' && c.last_command == 1600);
+    telemetry(reply, &c, &r, (Event){0}, false, &cursor);
+    assert(strstr(reply, " 1600 640 0 0 35 ") != NULL);
+    assert(strstr(reply, " 14592 0 0 130\n") != NULL);
+    for (uint32_t t = 1700; t <= 1900; t += 100)
+        car_measure(&c, LEFT, 1470, t);
+    assert(c.sonar[LEFT].disputed_groups == 0);
+
+    // Forward travel is allowed through an isolated non-dangerous spike.
+    c.motion_pwm = 60;
+    ranges(&c, 1920, 1470, 900, 900);
+    ranges(&c, 1940, 1470, 900, 900);
+    ranges(&c, 1960, 640, 900, 900);
+    car_tick(&c, 1960, false);
+    assert(c.state == DRIVING && c.rays[FRONT].mm == 1470);
+    ranges(&c, 1980, 85, 900, 900);
+    car_tick(&c, 1980, false);
+    assert(c.state == DRIVING && c.right < 60);
+    ranges(&c, 2000, 49, 900, 900);
+    car_tick(&c, 2000, false);
+    assert(c.state == BLOCKED && c.rays[FRONT].mm == 49 && !c.left && !c.right);
+    ranges(&c, 2020, 1470, 900, 900);
+    car_tick(&c, 2020, false);
+    assert(c.state == BLOCKED);
+    ranges(&c, 2040, -1, 900, 900);
+    car_tick(&c, 2040, false);
+    assert(c.state == BLOCKED);
+    ranges(&c, 2060, 1470, 900, 900);
+    ranges(&c, 2060, 1470, 900, 900); // a duplicate is not a second ping
+    car_tick(&c, 2060, false);
+    assert(c.state == BLOCKED && c.sonar[FRONT].clear_samples == 1);
+    ranges(&c, 2080, 1470, 900, 900);
+    car_tick(&c, 2080, false);
+    assert(c.state == BLOCKED);
+    ranges(&c, 2100, 1470, 900, 900);
+    car_tick(&c, 2100, false);
+    assert(c.state == DRIVING && c.right == 60);
+
+    // A stable forward return follows a short translation while its world range stays fixed.
+    c.x = 100;
+    assert(!car_measure_echo(&c, FRONT, 1370, 0, 2120));
+    assert(c.rays[FRONT].mm == 1370);
 }
 
 static void distance_stop_lead(void) {
@@ -768,6 +858,7 @@ int main(void) {
     heading_and_reverse();
     heading_integral();
     wall_clearance();
+    sonar_confirmation();
     distance_stop_lead();
     encoder_diagnostics();
     peripherals();

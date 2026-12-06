@@ -15,6 +15,9 @@
 #include "protocol.h"
 #include "radio_uart.h"
 
+#define SERVO_SETTLE_MS 140u
+#define SONAR_REPEAT_MS 65u
+
 extern uint8_t _event_log_start[];
 static Journal journal;
 
@@ -94,10 +97,10 @@ static void scan(uint32_t now) {
     static const int order[] = {FRONT, LEFT, FRONT, RIGHT};
     static unsigned index;
     static uint32_t changed, applied_epoch;
-    static bool waiting, servo_off;
+    static bool waiting, servo_off, rechecking, recheck_used;
     if (applied_epoch != car.scan_epoch) {
         applied_epoch = car.scan_epoch;
-        waiting = false;
+        waiting = rechecking = recheck_used = false;
         echo_phase = DISARMED;
         index = 0;
         changed = now;
@@ -117,14 +120,14 @@ static void scan(uint32_t now) {
     const bool hold_at_center = automatic && car.command != 'J' && !car.imu_ready && car.imu_stamp &&
         now - car.imu_stamp <= 1500;
     if (hold_at_center && index != 0) {
-        waiting = false;
+        waiting = rechecking = recheck_used = false;
         echo_phase = DISARMED;
         index = 0;
         car.scan_sector = FRONT;
         servo_point(FRONT);
         changed = now;
     }
-    if (!waiting && now - changed >= 140) {
+    if (!waiting && now - changed >= (rechecking ? SONAR_REPEAT_MS : SERVO_SETTLE_MS)) {
         waiting = true;
         changed = now;
         if (!GPIOPinRead(GPIO_PORTB_BASE, GPIO_PIN_2)) {
@@ -132,16 +135,23 @@ static void scan(uint32_t now) {
             clib_ultra_trigger();
         }
     } else if (waiting && (echo_phase == COMPLETE || now - changed >= 30)) {
+        uint32_t us = 0;
         int mm = -1;
         if (echo_phase == COMPLETE) {
-            uint32_t us = width_ticks / ticks_us;
+            us = width_ticks / ticks_us;
             if (us >= 116 && us <= 23320)
                 mm = clib_echo_us_to_mm(us);
         }
         echo_phase = DISARMED;
-        car_measure(&car, car.scan_sector, mm, now);
-        if (automatic && !hold_at_center) {
+        const bool changed_range = car_measure_echo(&car, car.scan_sector, mm, us, now);
+        // Limit extra pings to one per sweep so the other bearings stay fresh.
+        rechecking = changed_range && !rechecking && (!automatic || !recheck_used);
+        if (rechecking)
+            recheck_used = true;
+        if (!rechecking && automatic && !hold_at_center) {
             index = (index + 1) % (sizeof order / sizeof *order);
+            if (!index)
+                recheck_used = false;
             car.scan_sector = order[index];
             servo_point(car.scan_sector);
         }

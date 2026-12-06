@@ -94,6 +94,9 @@ incident = motion_route.Frame.parse(sim.sim_line(b"3 I N", 30), 3, link_diagnost
 assert ordinary.parked() and not ordinary.encoder_rises
 assert encoder.parked() and encoder.encoder_rises == (0, 0) and encoder.encoder_same_level_irqs == (0, 0)
 assert incident.parked() and incident.link_incident == (0, 0, 0, 0)
+sonar = motion_route.Frame.parse(sim.sim_line(b"4 P O", 40), 4, precise_heading=True, sonar_diagnostics=True)
+assert sonar.parked() and sonar.sonar_observations == ((0, -1, 0, 0, 0, 0),) * 3
+assert sonar.sonar_flags == 0
 
 # A 0.47 degree error from rounding the reference yields about 20 mm over 2.4 m.
 receiver, sender = os.pipe()
