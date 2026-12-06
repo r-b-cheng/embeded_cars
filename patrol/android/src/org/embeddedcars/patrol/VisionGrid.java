@@ -6,7 +6,8 @@ import java.util.Map;
 /** Projects independently observed depth onto the existing navigation grid. */
 final class VisionGrid {
     // Heights in metres above the selected ground plane.
-    private static final float FLOOR_TOLERANCE = .04f, OBSTACLE_TOP = .40f;
+    static final float FLOOR_TOLERANCE = .04f;
+    private static final float OBSTACLE_TOP = .40f;
     static final int LOW_CONFIDENCE = 77, HIGH_CONFIDENCE = 128;
     private static final int FLOOR = 1, OBSTACLE = 2, WEAK = 4, PREVIEW = 8;
     private static final int REQUIRED_VOTES = 4, WEAK_SAMPLES = 3, CLEAR_VIEWS = 3;
@@ -16,9 +17,10 @@ final class VisionGrid {
     private final byte[] weakFloor = new byte[floor.length], weakObstacle = new byte[floor.length];
     private final byte[] previews = new byte[floor.length], previewSamples = new byte[floor.length];
     private final int[] touched = new int[floor.length];
-    private final byte[] strongFloor = new byte[floor.length];
+    private final byte[] strongFloor = new byte[floor.length], strongObstacle = new byte[floor.length];
     private final byte[] baseline;
-    private final Map<Integer, GroundViews> groundViews = new HashMap<>();
+    private final boolean[] suspectObstacle = new boolean[floor.length];
+    private final Map<Integer, Views> groundViews = new HashMap<>(), obstacleViews = new HashMap<>();
     private int count;
 
     VisionGrid() {
@@ -29,7 +31,7 @@ final class VisionGrid {
         this.baseline = baseline == null ? null : baseline.clone();
     }
 
-    private static final class GroundViews {
+    private static final class Views {
         final float[] forward = new float[CLEAR_VIEWS], left = new float[CLEAR_VIEWS];
         int count;
 
@@ -78,8 +80,8 @@ final class VisionGrid {
         boolean floorHeight = height <= FLOOR_TOLERANCE;
         if (confidence >= HIGH_CONFIDENCE) {
             observed[cell] |= floorHeight ? FLOOR : OBSTACLE;
-            if (floorHeight && baseline != null && baseline[cell] >= 2 && strongFloor[cell] < WEAK_SAMPLES)
-                ++strongFloor[cell];
+            byte[] samples = floorHeight ? strongFloor : strongObstacle;
+            if (samples[cell] < WEAK_SAMPLES) ++samples[cell];
         } else {
             observed[cell] |= WEAK;
             byte[] samples = floorHeight ? weakFloor : weakObstacle;
@@ -105,13 +107,25 @@ final class VisionGrid {
             int cell = touched[i];
             int mask = observed[cell];
             int floorVote = (mask & FLOOR) != 0 ? 2 : weakFloor[cell] >= WEAK_SAMPLES ? 1 : 0;
-            int obstacleVote = (mask & OBSTACLE) != 0 ? 2 : weakObstacle[cell] >= WEAK_SAMPLES ? 1 : 0;
+            int obstacleVote = strongObstacle[cell] >= WEAK_SAMPLES ? 2 : weakObstacle[cell] >= WEAK_SAMPLES ? 1 : 0;
             floor[cell] = (byte)Math.min(REQUIRED_VOTES, floor[cell] + floorVote);
             obstacle[cell] = (byte)Math.min(REQUIRED_VOTES, obstacle[cell] + obstacleVote);
             if (previewSamples[cell] >= 4 && previews[cell] < 2) ++previews[cell];
-            if (obstacle[cell] == 0 && strongFloor[cell] >= WEAK_SAMPLES)
-                groundViews.computeIfAbsent(cell, key -> new GroundViews()).add(cameraForward, cameraLeft);
-            observed[cell] = weakFloor[cell] = weakObstacle[cell] = previewSamples[cell] = strongFloor[cell] = 0;
+            if ((mask & OBSTACLE) != 0 || obstacleVote > 0) {
+                groundViews.remove(cell);
+                if (obstacleVote == 0 && obstacle[cell] == 0) {
+                    // A few strong pixels are ambiguous. Confirm them from another viewpoint.
+                    suspectObstacle[cell] = true;
+                    Views views = obstacleViews.computeIfAbsent(cell, key -> new Views());
+                    views.add(cameraForward, cameraLeft);
+                    if (views.count >= 2) obstacle[cell] = REQUIRED_VOTES;
+                }
+            } else if (obstacle[cell] == 0 && strongFloor[cell] >= WEAK_SAMPLES
+                && ((baseline != null && baseline[cell] >= 2) || suspectObstacle[cell])) {
+                groundViews.computeIfAbsent(cell, key -> new Views()).add(cameraForward, cameraLeft);
+            }
+            observed[cell] = weakFloor[cell] = weakObstacle[cell] = previewSamples[cell] = 0;
+            strongFloor[cell] = strongObstacle[cell] = 0;
         }
         count = 0;
     }
@@ -119,13 +133,14 @@ final class VisionGrid {
     byte[] snapshot() {
         byte[] cells = baseline == null ? new byte[floor.length] : baseline.clone();
         for (int i = 0; i < cells.length; ++i) {
+            boolean uncertain = suspectObstacle[i];
+            Views verification = cells[i] >= 2 || uncertain ? groundViews.get(i) : null;
+            boolean cleared = verification != null && verification.count >= CLEAR_VIEWS;
             if (obstacle[i] >= REQUIRED_VOTES) {
                 cells[i] = 8;
             } else if (cells[i] >= 2) {
-                GroundViews views = groundViews.get(i);
-                if (obstacle[i] == 0 && views != null && views.count >= CLEAR_VIEWS) cells[i] = -8;
-            } else if (obstacle[i] > 0) {
-                // Hold a newly suspected obstacle out of the navigation map.
+                if (obstacle[i] == 0 && cleared) cells[i] = -8;
+            } else if (obstacle[i] > 0 || (uncertain && !cleared)) {
                 cells[i] = 0;
             } else if (floor[i] >= REQUIRED_VOTES) {
                 cells[i] = -8;

@@ -63,12 +63,14 @@ public final class VisionActivity extends Activity {
     private volatile boolean running;
     private byte[] candidate, baseMap;
     private int scanGeneration;
+    private String diagnostics;
 
     static final String BASE_MAP = "org.embeddedcars.patrol.VISION_BASE";
     static final String MAP_RESULT = "org.embeddedcars.patrol.VISION_MAP";
 
     enum SavedMap {
         PARTIAL("部分视觉地图", "vision-draft-v1"),
+        BACKUP("备份视觉地图", "vision-backup-v1"),
         COMPLETE("已保存的视觉地图", "vision-grid-v1"),
         UPDATED("补扫后的地图", "vision-revised-v1");
 
@@ -141,6 +143,7 @@ public final class VisionActivity extends Activity {
                 preview.queueEvent(() -> scanner.reset(generation));
                 marks.show(false, null, null, false);
                 cameraHeading.setVisibility(View.GONE);
+                diagnostics = null;
                 update(baseMap == null ? "慢慢横移手机，准星变绿后可点空地标记起点"
                     : "请重新点旧图起点，然后点原车头方向的地面", null);
             } else {
@@ -164,7 +167,7 @@ public final class VisionActivity extends Activity {
             }
             SavedMap target = baseMap != null ? SavedMap.UPDATED
                 : canNavigate(candidate) ? SavedMap.COMPLETE : SavedMap.PARTIAL;
-            if (!MainActivity.saveMap(target.file(this), 0, 0, 0, candidate)) {
+            if (!preserveDraft(target) || !MainActivity.saveMap(target.file(this), 0, 0, 0, candidate)) {
                 new AlertDialog.Builder(this).setMessage("地图保存失败，请重试")
                     .setPositiveButton("确定", null).show();
                 return;
@@ -176,6 +179,19 @@ public final class VisionActivity extends Activity {
         page.addView(actions);
         setContentView(page);
         if (baseMap != null) update("已载入旧图。请点同一个地面起点和原来的车头方向。", null);
+    }
+
+    private boolean preserveDraft(SavedMap target) {
+        if (target != SavedMap.PARTIAL) return true;
+        AtomicFile backup = SavedMap.BACKUP.file(this), draft = SavedMap.PARTIAL.file(this);
+        if (backup.getBaseFile().exists() || !draft.getBaseFile().exists()) return true;
+        try {
+            Grid previous = MainActivity.readMap(draft);
+            return MainActivity.saveMap(backup, previous.x, previous.y, previous.heading, previous.evidence);
+        } catch (java.io.IOException e) {
+            Log.w(TAG, "Unable to back up the previous draft", e);
+            return false;
+        }
     }
 
     @Override protected void onResume() {
@@ -237,12 +253,18 @@ public final class VisionActivity extends Activity {
             status.setText("请在系统设置中授权相机，然后重新打开视觉建图");
     }
 
+    static String lastScan(Context context) {
+        return context.getSharedPreferences("vision-diagnostics", MODE_PRIVATE).getString("last", null);
+    }
+
     @Override protected void onPause() {
         if (running) {
             preview.onPause();
             session.pause();
             running = false;
         }
+        if (diagnostics != null)
+            getSharedPreferences("vision-diagnostics", MODE_PRIVATE).edit().putString("last", diagnostics).apply();
         super.onPause();
     }
 
@@ -342,8 +364,15 @@ public final class VisionActivity extends Activity {
         private float[] forwardOffset;
         private int generation;
         private boolean previousBasis;
-        private long nextSample, nextStatus, nextMarks, depthTimestamp = -1;
+        private long nextSample, nextStatus, nextMarks, depthTimestamp = -1, mappedRawTimestamp = -1;
+        private static final int POSE_HISTORY = 16;
+        private final long[] poseTimestamps = new long[POSE_HISTORY];
+        private final Pose[] framePoses = new Pose[POSE_HISTORY];
+        private int poseCursor;
         private int depthFrames, rawPoints, usablePoints;
+        private int alignedFrames, rawFramesMapped, groundSamples, aboveFloor, belowFloor;
+        private int previewFrames, previewGroundSamples, previewWithoutPose;
+        private boolean markedOrigin, markedDirection;
         private Pose lastLowConfidenceView, lastPreviewView;
         private long previewTimestamp = -1;
         private boolean useCameraHeading;
@@ -430,7 +459,16 @@ public final class VisionActivity extends Activity {
 
             Camera camera = frame.getCamera();
             TrackingState tracking = camera.getTrackingState();
+            if (tracking == TrackingState.TRACKING && frame.getTimestamp() != poseTimestamps[poseCursor]) {
+                poseCursor = (poseCursor + 1) % POSE_HISTORY;
+                poseTimestamps[poseCursor] = frame.getTimestamp();
+                framePoses[poseCursor] = camera.getPose();
+            }
             if (tracking != previousTracking) {
+                if (tracking != TrackingState.TRACKING) {
+                    Arrays.fill(poseTimestamps, 0);
+                    Arrays.fill(framePoses, null);
+                }
                 Log.i(TAG, "Tracking " + tracking + " (" + camera.getTrackingFailureReason() + ")");
                 previousTracking = tracking;
             }
@@ -530,6 +568,7 @@ public final class VisionActivity extends Activity {
                 notice = "此处未确认地面。斜向地砖缝，缓慢横移后再点空地。";
             } else if (start == null) {
                 start = session.createAnchor(Pose.makeTranslation(hit.getHitPose().getTranslation()));
+                markedOrigin = true;
                 Log.i(TAG, "Ground origin selected using " + hit.getTrackable().getClass().getSimpleName());
                 notice = null;
             } else if (start.getTrackingState() == TrackingState.TRACKING) {
@@ -546,6 +585,7 @@ public final class VisionActivity extends Activity {
         private void setForward(float x, float z) {
             Pose origin = start.getPose();
             forwardOffset = origin.inverse().transformPoint(new float[]{x, origin.ty(), z});
+            markedDirection = true;
             notice = null;
             Log.i(TAG, "Ground heading selected");
         }
@@ -593,6 +633,7 @@ public final class VisionActivity extends Activity {
         private void sample(com.google.ar.core.Frame frame, Camera camera, VisionGrid.Basis basis) {
             sampleRaw(frame, camera, basis);
             if (basis != null) {
+                ++alignedFrames;
                 samplePreview(frame, camera, basis);
                 Pose pose = camera.getPose();
                 grid.finishFrame(basis.forward(pose.tx(), pose.tz()), basis.left(pose.tx(), pose.tz()));
@@ -606,14 +647,21 @@ public final class VisionActivity extends Activity {
         private void sampleRaw(com.google.ar.core.Frame frame, Camera camera, VisionGrid.Basis basis) {
             try (Image depth = frame.acquireRawDepthImage16Bits();
                  Image confidence = frame.acquireRawDepthConfidenceImage()) {
-                if (depth.getTimestamp() == depthTimestamp) return;
-                depthTimestamp = depth.getTimestamp();
+                long timestamp = depth.getTimestamp();
+                boolean fresh = timestamp != depthTimestamp;
+                if (!fresh && (basis == null || timestamp == mappedRawTimestamp)) return;
                 Image.Plane distances = depth.getPlanes()[0], scores = confidence.getPlanes()[0];
                 ByteBuffer mm = distances.getBuffer().order(ByteOrder.LITTLE_ENDIAN);
                 ByteBuffer quality = scores.getBuffer();
                 int w = depth.getWidth(), h = depth.getHeight();
                 if (confidence.getWidth() != w || confidence.getHeight() != h) return;
-                DepthProjection projection = new DepthProjection(camera, w, h);
+                if (fresh) ++depthFrames;
+                depthTimestamp = timestamp;
+                if (basis != null) {
+                    mappedRawTimestamp = timestamp;
+                    ++rawFramesMapped;
+                }
+                DepthProjection projection = new DepthProjection(camera, camera.getPose(), w, h);
                 int raw = 0, valid = 0;
                 boolean moving = basis != null && moved(projection.pose, lastLowConfidenceView);
                 int stride = Math.max(1, w / 160);
@@ -631,13 +679,17 @@ public final class VisionActivity extends Activity {
                         ++valid;
                         if (basis == null) continue;
                         projection.point(col, row, value, cameraPoint, worldPoint);
+                        float height = worldPoint[1] - basis.y;
+                        if (height < -VisionGrid.FLOOR_TOLERANCE) ++belowFloor;
+                        else if (height > VisionGrid.FLOOR_TOLERANCE) ++aboveFloor;
+                        else ++groundSamples;
                         grid.observe(basis, worldPoint[0], worldPoint[1], worldPoint[2], certainty);
                     }
                 }
                 if (moving && valid > 0) lastLowConfidenceView = projection.pose;
                 rawPoints = raw;
                 usablePoints = valid;
-                if (++depthFrames == 1) Log.i(TAG, "First raw depth image: " + w + "x" + h + ", pixels=" + raw);
+                if (fresh && depthFrames == 1) Log.i(TAG, "First raw depth image: " + w + "x" + h + ", pixels=" + raw);
             } catch (NotYetAvailableException ignored) {
                 // The camera needs motion and overlapping views to produce depth.
             }
@@ -646,13 +698,25 @@ public final class VisionActivity extends Activity {
         private void samplePreview(com.google.ar.core.Frame frame, Camera camera, VisionGrid.Basis basis) {
             if (!moved(camera.getPose(), lastPreviewView)) return;
             try (Image depth = frame.acquireDepthImage16Bits()) {
-                // Full depth can contain interpolated pixels. Use it for the draft overlay
-                // only, and only when it belongs to this camera frame.
+                // Full depth can lag behind the camera. Project with the camera pose of
+                // that exact frame and use the interpolated data only for the draft overlay.
                 long timestamp = depth.getTimestamp();
-                if (timestamp != frame.getTimestamp() || timestamp == previewTimestamp) return;
+                if (timestamp == previewTimestamp) return;
                 previewTimestamp = timestamp;
+                Pose pose = null;
+                for (int i = 0; i < POSE_HISTORY; ++i)
+                    if (poseTimestamps[i] == timestamp) {
+                        pose = framePoses[i];
+                        break;
+                    }
+                if (pose == null) {
+                    ++previewWithoutPose;
+                    return;
+                }
+                if (!moved(pose, lastPreviewView)) return;
+                ++previewFrames;
                 int w = depth.getWidth(), h = depth.getHeight();
-                DepthProjection projection = new DepthProjection(camera, w, h);
+                DepthProjection projection = new DepthProjection(camera, pose, w, h);
                 Image.Plane plane = depth.getPlanes()[0];
                 ByteBuffer mm = plane.getBuffer().order(ByteOrder.LITTLE_ENDIAN);
                 int stride = Math.max(2, w / 120), points = 0;
@@ -662,11 +726,12 @@ public final class VisionActivity extends Activity {
                         int value = mm.getShort(offset + col * plane.getPixelStride()) & 65535;
                         if (value < 350 || value > 2500) continue;
                         projection.point(col, row, value, cameraPoint, worldPoint);
-                        if (Math.abs(worldPoint[1] - basis.y) > .04f) continue;
+                        if (Math.abs(worldPoint[1] - basis.y) > VisionGrid.FLOOR_TOLERANCE) continue;
                         grid.observePreview(basis, worldPoint[0], worldPoint[1], worldPoint[2]);
                         ++points;
                     }
                 }
+                previewGroundSamples += points;
                 if (points > 0) lastPreviewView = projection.pose;
             } catch (NotYetAvailableException ignored) {
                 // The depth image may not be ready, even while the camera is tracking.
@@ -714,9 +779,20 @@ public final class VisionActivity extends Activity {
             boolean offerHeading = baseMap == null && forwardOffset == null && start != null
                 && start.getTrackingState() == TrackingState.TRACKING
                 && camera.getTrackingState() == TrackingState.TRACKING;
+            String detail = (baseMap == null ? "新建扫描" : "补扫旧图")
+                + "\n起点 " + (markedOrigin ? "已选" : "未选") + " · 方向 " + (markedDirection ? "已选" : "未选")
+                + " · 对齐采集 " + alignedFrames + " 次"
+                + "\n原始深度 " + depthFrames + " 帧 · 已投影 " + rawFramesMapped + " 帧"
+                + "\n地面高度带 " + groundSamples + " 点 · 高于 " + aboveFloor + " · 低于 " + belowFloor
+                + "\n完整深度预览 " + previewFrames + " 次 · 地面 " + previewGroundSamples
+                + " 点 · 缺匹配位姿 " + previewWithoutPose + " 次"
+                + "\n白格 " + floor + " · 预览 " + provisional + " · 障碍 " + obstacle
+                + (baseMap == null ? "" : " · 修正 " + changed + " 格");
+            boolean hasDiagnostic = markedOrigin || depthFrames > 0;
             int scan = generation;
             runOnUiThread(() -> {
                 if (running && scan == scanGeneration) {
+                    if (hasDiagnostic) diagnostics = detail;
                     update(message, cells);
                     cameraHeading.setVisibility(offerHeading ? View.VISIBLE : View.GONE);
                 }
@@ -735,8 +811,13 @@ public final class VisionActivity extends Activity {
             grid = new VisionGrid(baseMap);
             lastLowConfidenceView = lastPreviewView = null;
             useCameraHeading = false;
-            depthTimestamp = previewTimestamp = -1;
+            depthTimestamp = mappedRawTimestamp = previewTimestamp = -1;
+            Arrays.fill(poseTimestamps, 0);
+            Arrays.fill(framePoses, null);
             depthFrames = rawPoints = usablePoints = 0;
+            alignedFrames = rawFramesMapped = groundSamples = aboveFloor = belowFloor = 0;
+            previewFrames = previewGroundSamples = previewWithoutPose = 0;
+            markedOrigin = markedDirection = false;
         }
     }
 
@@ -744,8 +825,8 @@ public final class VisionActivity extends Activity {
         final Pose pose;
         final float fx, fy, cx, cy;
 
-        DepthProjection(Camera camera, int width, int height) {
-            pose = camera.getPose();
+        DepthProjection(Camera camera, Pose pose, int width, int height) {
+            this.pose = pose;
             CameraIntrinsics intrinsic = camera.getTextureIntrinsics();
             int[] size = intrinsic.getImageDimensions();
             float[] focal = intrinsic.getFocalLength(), centre = intrinsic.getPrincipalPoint();

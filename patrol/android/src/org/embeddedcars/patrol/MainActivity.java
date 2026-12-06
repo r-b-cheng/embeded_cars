@@ -448,6 +448,12 @@ public final class MainActivity extends Activity {
                 }
             });
         }
+        String diagnostics = VisionActivity.lastScan(this);
+        if (diagnostics != null) {
+            names.add("上次扫描诊断");
+            actions.add(() -> new AlertDialog.Builder(this).setTitle("上次扫描诊断")
+                .setMessage(diagnostics).setPositiveButton("确定", null).show());
+        }
         new AlertDialog.Builder(this).setTitle("视觉建图")
             .setItems(names.toArray(new String[0]), (dialog, selected) -> actions.get(selected).run())
             .setNegativeButton("取消", null).show();

@@ -227,8 +227,18 @@ public final class NavigationTest {
         survey.finishFrame();
         assert survey.snapshot()[left] == 0;
         survey.observe(facing, 1.8f, .22f, 2.8f, 255);
-        survey.finishFrame();
+        survey.finishFrame(.15f, 0);
         assert survey.snapshot()[left] >= 2;
+
+        VisionGrid speck = new VisionGrid();
+        speck.observe(facing, 2, .15f, 3, 255);
+        speck.finishFrame(0, 0);
+        for (int i = 0; i < 3; i++) {
+            for (int pixel = -1; pixel <= 1; ++pixel)
+                speck.observe(facing, 2 + pixel * .02f, .10f, 3, 255);
+            speck.finishFrame(i * .15f, 0);
+            assert speck.snapshot()[origin] == (i == 2 ? -8 : 0);
+        }
 
         VisionGrid weak = new VisionGrid();
         for (int frame = 0; frame < 6; ++frame) {
