@@ -10,7 +10,8 @@ final class VisionGrid {
     private static final float OBSTACLE_TOP = .40f;
     static final int LOW_CONFIDENCE = 77, HIGH_CONFIDENCE = 128;
     private static final int FLOOR = 1, OBSTACLE = 2, WEAK = 4, PREVIEW = 8;
-    private static final int REQUIRED_VOTES = 4, WEAK_SAMPLES = 3, CLEAR_VIEWS = 3;
+    static final int CLEAR_VIEWS = 3;
+    private static final int REQUIRED_VOTES = 4, WEAK_SAMPLES = 3;
     private static final float CLEAR_VIEW_SPACING_M = .10f;
     private final byte[] floor = new byte[Grid.N * Grid.N], obstacle = new byte[floor.length];
     private final byte[] observed = new byte[floor.length];
@@ -107,6 +108,11 @@ final class VisionGrid {
         planeFloor[cell] = views.count >= CLEAR_VIEWS;
         if (suspectObstacle[cell] || (baseline != null && baseline[cell] >= 2))
             groundViews.computeIfAbsent(cell, key -> new Views()).add(cameraForward, cameraLeft);
+    }
+
+    int confirmationViews(int cell) {
+        Views clear = planeViews.get(cell);
+        return clear == null ? 0 : clear.count;
     }
 
     void observePreview(Basis basis, float x, float y, float z) {

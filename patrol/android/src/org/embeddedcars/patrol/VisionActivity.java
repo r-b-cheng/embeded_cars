@@ -54,6 +54,9 @@ import javax.microedition.khronos.opengles.GL10;
 public final class VisionActivity extends Activity {
     private static final String TAG = "PatrolVision";
     private static final int CAMERA_REQUEST = 1;
+    private static final int ORIGIN_CELL = Grid.cell(0, 0);
+    private static final float[] START_PROBES = {0, 0, .055f, 0, -.055f, 0, 0, .055f, 0, -.055f};
+    private static final int MAX_PROBES = 64 + START_PROBES.length / 2;
     private static final float[] TEXTURE_CORNERS = {0, 0, 1, 0, 0, 1};
     private static final float DIRECTION_MIN_M = .25f, ALIGNMENT_MIN_M = .50f;
     private static final long SCAN_MEMORY_LIMIT_KIB = 1024L * 1024L;
@@ -157,6 +160,7 @@ public final class VisionActivity extends Activity {
         map = new MapView(this);
         map.grid = new Grid();
         map.grid.visionReference = true;
+        map.showOrigin = baseMap != null;
         map.pilot = new Pilot();
         map.zoom = 1.6f;
         map.setContentDescription("视觉网格预览，白格为已确认地面，浅黄格为预览，深色为障碍");
@@ -169,6 +173,7 @@ public final class VisionActivity extends Activity {
                 int generation = ++scanGeneration;
                 preview.queueEvent(() -> scanner.reset(generation));
                 marks.show(false, null, null, false);
+                map.showOrigin = baseMap != null;
                 cameraHeading.setVisibility(View.GONE);
                 diagnostics = null;
                 update(baseMap == null ? "慢慢横移手机，在画面里点空地标记起点"
@@ -453,7 +458,6 @@ public final class VisionActivity extends Activity {
         private final float[] rawX = new float[RAW_SAMPLE_LIMIT], rawY = new float[RAW_SAMPLE_LIMIT],
             rawZ = new float[RAW_SAMPLE_LIMIT];
         private final byte[] rawConfidence = new byte[RAW_SAMPLE_LIMIT];
-        private static final int MAX_PROBES = 64;
         private final float[] probeView = new float[MAX_PROBES * 2], probeTexture = new float[MAX_PROBES * 2];
         private final float[] probeX = new float[MAX_PROBES], probeY = new float[MAX_PROBES], probeZ = new float[MAX_PROBES];
         private final boolean[] probeDepthHit = new boolean[MAX_PROBES];
@@ -464,7 +468,8 @@ public final class VisionActivity extends Activity {
         private DepthAlignment alignment = new DepthAlignment();
         private int planeHits, planeDepthHits, rejectedDepthFrames, directionCm, centreCm;
         private int referencePairs, projectionErrorMm;
-        private boolean physicalIntrinsics;
+        private boolean physicalIntrinsics, originVisible;
+        private int originVisibleFrames, originObservations, originDepthHits;
         private boolean depthEnabled;
         private boolean depthMisaligned;
         private VisionGrid grid;
@@ -822,46 +827,71 @@ public final class VisionActivity extends Activity {
 
         private void findPlaneProbes(com.google.ar.core.Frame frame, Camera camera, VisionGrid.Basis basis) {
             Pose inverse = camera.getPose().inverse();
-            int hits = 0;
-            for (int row = 1; row < 9; ++row) {
-                for (int col = 1; col < 9; ++col) {
-                    float x = width * col / 9f, y = height * row / 9f;
-                    HitResult ground = null, surface = null;
-                    for (HitResult hit : frame.hitTest(x, y)) {
-                        if (hit.getTrackable().getTrackingState() != TrackingState.TRACKING) continue;
-                        if (surface == null && hit.getTrackable() instanceof DepthPoint) surface = hit;
-                        if (ground == null && hit.getTrackable() instanceof Plane) {
-                            Plane plane = (Plane)hit.getTrackable();
-                            Pose location = hit.getHitPose();
-                            if (plane.getType() != Plane.Type.HORIZONTAL_UPWARD_FACING
-                                || Math.abs(location.ty() - basis.y) > .04f || !plane.isPoseInPolygon(location)) continue;
-                            ground = hit;
-                        }
-                        if (ground != null && surface != null) break;
-                    }
-                    if (ground == null || (surface != null && surface.getDistance() < ground.getDistance() - .07f))
-                        continue;
-                    Pose point = ground.getHitPose();
-                    int depth = Math.round(-1000 * inverse.transformPoint(point.getTranslation())[2]);
-                    if (depth < 350 || depth > 3000) continue;
-                    probeView[2 * hits] = x;
-                    probeView[2 * hits + 1] = y;
-                    probeX[hits] = point.tx();
-                    probeY[hits] = point.ty();
-                    probeZ[hits] = point.tz();
-                    expectedDepth[hits] = depth;
-                    probeDepthHit[hits] = false;
-                    if (surface != null) {
-                        Pose measured = surface.getHitPose();
-                        probeDepthHit[hits] = Math.abs(measured.ty() - point.ty()) <= .04f
-                            && Math.hypot(measured.tx() - point.tx(), measured.tz() - point.tz()) <= .07f;
-                    }
-                    ++hits;
-                }
+            camera.getViewMatrix(view, 0);
+            camera.getProjectionMatrix(projection, 0, .05f, 10f);
+            Matrix.multiplyMM(viewProjection, 0, projection, 0, view, 0);
+            planeHits = 0;
+            originVisible = false;
+            for (int i = 0; i < START_PROBES.length; i += 2) {
+                float forward = START_PROBES[i], left = START_PROBES[i + 1];
+                float[] ground = {
+                    basis.x + forward * basis.forwardX + left * basis.forwardZ, basis.y,
+                    basis.z + forward * basis.forwardZ - left * basis.forwardX
+                };
+                float[] screen = project(ground);
+                if (screen == null || screen[0] < 1 || screen[0] >= width - 1
+                    || screen[1] < 1 || screen[1] >= height - 1) continue;
+                originVisible = true;
+                addPlaneProbe(frame, inverse, basis, screen[0], screen[1], ground);
             }
-            planeHits = hits;
-            if (hits == 0) return;
-            frame.transformCoordinates2d(Coordinates2d.VIEW, probeView, Coordinates2d.TEXTURE_NORMALIZED, probeTexture);
+            if (originVisible) ++originVisibleFrames;
+            for (int row = 1; row < 9; ++row)
+                for (int col = 1; col < 9; ++col)
+                    addPlaneProbe(frame, inverse, basis, width * col / 9f, height * row / 9f, null);
+            if (planeHits > 0)
+                frame.transformCoordinates2d(Coordinates2d.VIEW, probeView, Coordinates2d.TEXTURE_NORMALIZED, probeTexture);
+        }
+
+        private void addPlaneProbe(com.google.ar.core.Frame frame, Pose inverse, VisionGrid.Basis basis,
+            float x, float y, float[] target) {
+            HitResult ground = null, surface = null;
+            for (HitResult hit : frame.hitTest(x, y)) {
+                if (hit.getTrackable().getTrackingState() != TrackingState.TRACKING) continue;
+                if (surface == null && hit.getTrackable() instanceof DepthPoint) surface = hit;
+                if (ground == null && hit.getTrackable() instanceof Plane) {
+                    Plane plane = (Plane)hit.getTrackable();
+                    Pose location = hit.getHitPose();
+                    if (plane.getType() != Plane.Type.HORIZONTAL_UPWARD_FACING
+                        || Math.abs(location.ty() - basis.y) > .04f || !plane.isPoseInPolygon(location)) continue;
+                    ground = hit;
+                }
+                if (ground != null && surface != null) break;
+            }
+            float[] point = ground != null ? ground.getHitPose().getTranslation() : target;
+            if (point == null) return;
+            int cell = basis.cell(point[0], point[2]);
+            if (target != null && cell != ORIGIN_CELL) return;
+            boolean corroborated = false;
+            if (surface != null) {
+                Pose measured = surface.getHitPose();
+                if (ground != null && surface.getDistance() < ground.getDistance() - .07f) return;
+                corroborated = Math.abs(measured.ty() - point[1]) <= .04f
+                    && Math.hypot(measured.tx() - point[0], measured.tz() - point[2]) <= .07f
+                    && (cell != ORIGIN_CELL || basis.cell(measured.tx(), measured.tz()) == ORIGIN_CELL);
+            }
+            // An origin probe outside the detected plane can only contribute when its
+            // current depth hit agrees with the explicitly placed ground anchor.
+            if (ground == null && !corroborated) return;
+            int depth = Math.round(-1000 * inverse.transformPoint(point)[2]);
+            if (depth < 350 || depth > 3000) return;
+            int i = planeHits++;
+            probeView[2 * i] = x;
+            probeView[2 * i + 1] = y;
+            probeX[i] = point[0];
+            probeY[i] = point[1];
+            probeZ[i] = point[2];
+            expectedDepth[i] = depth;
+            probeDepthHit[i] = corroborated;
         }
 
         private DepthProjection alignDepth(com.google.ar.core.Frame frame, Camera camera, VisionGrid.Basis basis,
@@ -891,7 +921,7 @@ public final class VisionActivity extends Activity {
                 for (int layout = 0; layout < DepthAlignment.LAYOUTS; ++layout) {
                     measuredDepth[layout][i] = matchedExpected[layout][i] = 0;
                     measuredConfidence[layout][i] = 0;
-                    matchProbe(i, col, row, layout, projector, mm, quality, distances, scores, width, height);
+                    matchProbe(i, col, row, layout, projector, basis, mm, quality, distances, scores, width, height);
                     paired |= measuredDepth[layout][i] > 0;
                 }
                 if (paired) ++referencePairs;
@@ -913,6 +943,10 @@ public final class VisionActivity extends Activity {
                 boolean confident = model != null && (measuredConfidence[model.layout][i] & 255) >= VisionGrid.LOW_CONFIDENCE;
                 boolean confirmed = probeDepthHit[i] || (rawMatch && confident && projectionErrorMm <= 35);
                 if (confirmed) ++planeDepthHits;
+                if (basis.cell(probeX[i], probeZ[i]) == ORIGIN_CELL) {
+                    ++originObservations;
+                    if (confirmed) ++originDepthHits;
+                }
                 grid.observePlane(basis, probeX[i], probeZ[i], confirmed, cameraForward, cameraLeft);
             }
             depthMisaligned = model == null || projectionErrorMm > 35 || (paired >= 5 && matched * 2 < paired);
@@ -920,7 +954,7 @@ public final class VisionActivity extends Activity {
         }
 
         private void matchProbe(int probe, int col, int row, int layout, DepthProjection projector,
-            ByteBuffer mm, ByteBuffer quality, Image.Plane distances, Image.Plane scores, int width, int height) {
+            VisionGrid.Basis basis, ByteBuffer mm, ByteBuffer quality, Image.Plane distances, Image.Plane scores, int width, int height) {
             int best = 0;
             for (int y = Math.max(0, row - 2); y <= Math.min(height - 1, row + 2); ++y) {
                 int sy = DepthAlignment.imageRow(y, height, layout);
@@ -941,6 +975,8 @@ public final class VisionActivity extends Activity {
                     if (metres < .35f || metres > 3f) continue;
                     projector.project(x + .5f, y + .5f, metres, cameraPoint, worldPoint);
                     if (Math.hypot(worldPoint[0] - probeX[probe], worldPoint[2] - probeZ[probe]) > .09) continue;
+                    if (basis.cell(probeX[probe], probeZ[probe]) == ORIGIN_CELL
+                        && basis.cell(worldPoint[0], worldPoint[2]) != ORIGIN_CELL) continue;
                     best = score;
                     measuredDepth[layout][probe] = measured;
                     matchedExpected[layout][probe] = Math.round(metres * 1000);
@@ -1114,9 +1150,15 @@ public final class VisionActivity extends Activity {
             else if (!hasMap) hint = "慢慢横移，保持起点和砖缝在画面中。";
             else if (!canNavigate(cells)) hint = "可保存部分地图。浅黄为预览，导航需要白格。";
             else hint = "继续扫通道和障碍物底部。白格为已确认地面。";
-            if (anchored && depthMisaligned) hint = alignment.result() == null
-                ? "正在用已识别地面核对深度，请缓慢横移。"
-                : "当前深度与地面不符，保留已确认地图。";
+            int originViews = grid.confirmationViews(ORIGIN_CELL);
+            boolean originConfirmed = shown != null && shown[ORIGIN_CELL] < 0;
+            if (anchored && !originConfirmed) {
+                hint = originVisible ? "起点确认 " + originViews + "/" + VisionGrid.CLEAR_VIEWS
+                    + "。对着起点从不同位置缓慢横移。" : "起点不在画面内。把镜头移回「起点」标记。";
+            } else if (anchored && depthMisaligned) {
+                hint = alignment.result() == null ? "正在用已识别地面核对深度，请缓慢横移。"
+                    : "当前深度与地面不符，保留已确认地图。";
+            }
             String depthStatus = depthEnabled ? "深度 " + depthFrames + " 帧 · 原始 " + rawPoints + " 点 · 采样 "
                 + usablePoints + " 点" : "方向确认后开始采集深度";
             String message = hint + "\n" + depthStatus
@@ -1137,14 +1179,18 @@ public final class VisionActivity extends Activity {
                 + "\n深度对齐 " + (model == null ? "未确认" : String.format(java.util.Locale.ROOT,
                     "方向 %d · 系数 %.3f · 中位误差 %d mm · 配准 %d 点", model.layout, model.scale, model.errorMm, model.matches))
                 + "\n平面深度交叉确认 " + planeDepthHits + " 点 · 拒绝偏离地面的帧 " + rejectedDepthFrames
+                + "\n起点入镜 " + originVisibleFrames + " 帧 · 地面采样 " + originObservations
+                + " 点 · 深度认可 " + originDepthHits + " 点 · 确认视角 " + originViews + "/" + VisionGrid.CLEAR_VIEWS
                 + "\n白格 " + floor + " · 预览 " + provisional + " · 障碍 " + obstacle
                 + (baseMap == null ? "" : " · 修正 " + changed + " 格");
             boolean hasDiagnostic = markedOrigin || depthFrames > 0;
             boolean persist = hasDiagnostic && now >= nextDiagnosticsSave;
             if (persist) nextDiagnosticsSave = now + 3000;
+            boolean showStart = markedOrigin || baseMap != null;
             int scan = generation;
             runOnUiThread(() -> {
                 if (running && scan == scanGeneration) {
+                    map.showOrigin = showStart;
                     if (hasDiagnostic) diagnostics = detail;
                     if (persist) rememberDiagnostics();
                     update(message, cells);
@@ -1174,6 +1220,8 @@ public final class VisionActivity extends Activity {
             markedOrigin = markedDirection = depthMisaligned = false;
             alignment = new DepthAlignment();
             referencePairs = projectionErrorMm = 0;
+            originVisible = false;
+            originVisibleFrames = originObservations = originDepthHits = 0;
             planeHits = planeDepthHits = rejectedDepthFrames = directionCm = centreCm = 0;
             nextDiagnosticsSave = 0;
         }

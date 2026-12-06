@@ -3,7 +3,6 @@ package org.embeddedcars.patrol;
 import android.content.Context;
 import android.graphics.*;
 import android.view.*;
-import java.util.List;
 
 final class MapView extends View {
     interface Tap {
@@ -15,6 +14,7 @@ final class MapView extends View {
     Tap tap;
     float zoom = 1, panX, panY, lastX, lastY, downX, downY;
     boolean moved;
+    boolean showOrigin = true;
     final ScaleGestureDetector scale;
     MapView(Context c) {
         super(c);
@@ -93,12 +93,38 @@ final class MapView extends View {
         p.setColor(0xff035d61);
         c.drawPath(arrow, p);
         c.restore();
+        if (grid.visionReference && showOrigin) drawOrigin(c, h);
         p.setTextAlign(Paint.Align.LEFT);
         p.setColor(0xff294849);
         p.setTextSize(22);
         c.drawLine(18, getHeight() - 18, 18 + 5 * u, getHeight() - 18, p);
         c.drawText("1 m", 18, getHeight() - 26, p);
     }
+
+    private void drawOrigin(Canvas canvas, float halfCell) {
+        float x = sx(0), y = sy(0);
+        if (x < 0 || x > getWidth() || y < 0 || y > getHeight()) return;
+        float density = getResources().getDisplayMetrics().density;
+        float inset = Math.min(halfCell * .18f, 2 * density);
+        p.setColor(0xff035d61);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(2 * density);
+        canvas.drawRect(x - halfCell + inset, y - halfCell + inset,
+            x + halfCell - inset, y + halfCell - inset, p);
+        p.setStyle(Paint.Style.FILL);
+        p.setTextAlign(Paint.Align.LEFT);
+        p.setTextSize(13 * density);
+        String label = "起点";
+        float pad = 5 * density;
+        float box = p.measureText(label) + 2 * pad;
+        float left = x + halfCell + pad;
+        if (left + box > getWidth()) left = Math.max(0, x - halfCell - pad - box);
+        float top = Math.max(0, Math.min(y - 10 * density, getHeight() - 21 * density));
+        canvas.drawRoundRect(left, top, left + box, top + 21 * density, 4 * density, 4 * density, p);
+        p.setColor(0xfffafcf8);
+        canvas.drawText(label, left + pad, top + 15 * density, p);
+    }
+
     public boolean onTouchEvent(MotionEvent e) {
         scale.onTouchEvent(e);
         float x = e.getX(), y = e.getY();

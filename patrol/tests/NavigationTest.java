@@ -352,10 +352,15 @@ public final class NavigationTest {
         }
         assert survey.snapshot()[origin] == Grid.VISUAL_PREVIEW;
         assert survey.snapshot()[ahead] == Grid.VISUAL_PREVIEW;
+        for (int i = 0; i < 3; ++i) survey.observePlane(basis, .2f, 0, true, .15f * i, 0);
+        assert survey.snapshot()[ahead] < 0;
+        assert survey.confirmationViews(origin) == 1;
+        assert !Grid.visualStartReady(survey.snapshot(), origin);
         survey.observePlane(basis, 0, 0, true, .15f, 0);
         assert survey.snapshot()[origin] == Grid.VISUAL_PREVIEW;
         survey.observePlane(basis, 0, 0, true, .3f, 0);
         assert survey.snapshot()[origin] < 0;
+        assert Grid.visualStartReady(survey.snapshot(), origin);
         survey.observe(basis, 0, .2f, 0, 255);
         survey.finishFrame(.30f, 0);
         assert survey.snapshot()[origin] == 0;
