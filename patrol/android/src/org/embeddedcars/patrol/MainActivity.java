@@ -426,60 +426,60 @@ public final class MainActivity extends Activity {
         startActivityForResult(intent, EXPORT_LOG);
     }
     void visionDialog() {
-        boolean complete = VisionActivity.mapFile(this, false).getBaseFile().exists();
-        boolean draft = VisionActivity.mapFile(this, true).getBaseFile().exists();
-        AlertDialog.Builder dialog = new AlertDialog.Builder(this)
-            .setTitle("视觉建图")
-            .setMessage("用手机扫描地面。请在地上标好小车的起点和朝向，以便之后放回原位。")
-            .setPositiveButton("开始扫描", (d, w) -> {
-                disconnect("视觉建图 · 已停止控制");
-                startActivityForResult(new Intent(this, VisionActivity.class), VISION_MAP);
-            })
-            .setNegativeButton("取消", null);
-        if (complete || draft || grid.visionReference) {
-            dialog.setNeutralButton("打开地图", (d, w) -> {
-                java.util.ArrayList<String> names = new java.util.ArrayList<>();
-                java.util.ArrayList<Runnable> opens = new java.util.ArrayList<>();
-                if (complete) {
-                    names.add("已保存的视觉地图");
-                    opens.add(() -> openVisionMap(false));
+        java.util.ArrayList<String> names = new java.util.ArrayList<>();
+        java.util.ArrayList<Runnable> actions = new java.util.ArrayList<>();
+        names.add("开始新扫描");
+        actions.add(() -> startVisionScan(null));
+        for (VisionActivity.SavedMap source : VisionActivity.SavedMap.values()) {
+            if (!source.file(this).getBaseFile().exists()) continue;
+            names.add(source == VisionActivity.SavedMap.UPDATED ? "继续补扫" : "补扫" + source.title);
+            actions.add(() -> startVisionScan(source));
+            names.add("打开" + source.title);
+            actions.add(() -> openVisionMap(source));
+        }
+        if (grid.visionReference) {
+            names.add("打开超声地图");
+            actions.add(() -> {
+                disconnect("已切换地图");
+                if (loadMap(file, false)) halt("已打开超声地图");
+                else {
+                    resetMap(false);
+                    halt("已打开空白超声地图");
                 }
-                if (draft) {
-                    names.add("部分视觉地图");
-                    opens.add(() -> openVisionMap(true));
-                }
-                if (grid.visionReference) {
-                    names.add("超声地图");
-                    opens.add(() -> {
-                        disconnect("已切换地图");
-                        if (loadMap(file, false)) halt("已打开超声地图");
-                        else {
-                            resetMap(false);
-                            halt("已打开空白超声地图");
-                        }
-                    });
-                }
-                new AlertDialog.Builder(this).setTitle("打开地图")
-                    .setItems(names.toArray(new String[0]), (picker, selected) -> opens.get(selected).run())
-                    .show();
             });
         }
-        dialog.show();
+        new AlertDialog.Builder(this).setTitle("视觉建图")
+            .setItems(names.toArray(new String[0]), (dialog, selected) -> actions.get(selected).run())
+            .setNegativeButton("取消", null).show();
     }
 
-    void openVisionMap(boolean draft) {
+    void startVisionScan(VisionActivity.SavedMap source) {
+        Intent intent = new Intent(this, VisionActivity.class);
+        if (source != null) {
+            try {
+                intent.putExtra(VisionActivity.BASE_MAP, readMap(source.file(this)).evidence);
+            } catch (IOException e) {
+                halt("无法读取待补扫的地图");
+                return;
+            }
+        }
+        disconnect("视觉建图 · 已停止控制");
+        startActivityForResult(intent, VISION_MAP);
+    }
+
+    void openVisionMap(VisionActivity.SavedMap source) {
         disconnect("已停止控制");
-        if (loadMap(VisionActivity.mapFile(this, draft), true))
-            halt(grid.visualStartReady() ? "视觉地图已载入 · 将车放回标记起点"
-                : "部分视觉地图已保存 · 起点周围还不能导航");
+        if (loadMap(source.file(this), true))
+            halt(grid.visualStartReady() ? source.title + "已载入 · 将车放回标记起点"
+                : source.title + "已载入 · 起点周围还不能导航");
         else
             halt("无法读取视觉地图");
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request == VISION_MAP && result == RESULT_OK)
-            openVisionMap(data != null && data.getBooleanExtra(VisionActivity.SAVE_DRAFT, false));
+        if (request == VISION_MAP && result == RESULT_OK && data != null)
+            openVisionMap(VisionActivity.SavedMap.valueOf(data.getStringExtra(VisionActivity.MAP_RESULT)));
         if (request == EXPORT_LOG && result == RESULT_OK && data != null && data.getData() != null) {
             new Thread(() -> {
                 try (OutputStream out = getContentResolver().openOutputStream(data.getData(), "wt")) {
@@ -853,17 +853,24 @@ public final class MainActivity extends Activity {
         loadMap(file, false);
     }
 
-    boolean loadMap(AtomicFile source, boolean vision) {
+    static Grid readMap(AtomicFile source) throws IOException {
         try (DataInputStream in = new DataInputStream(source.openRead())) {
-            if (in.readInt() != Grid.N) return false;
-            Grid old = new Grid();
-            old.x = in.readDouble();
-            old.y = in.readDouble();
-            old.heading = in.readDouble();
-            in.readFully(old.evidence);
-            old.visionReference = vision;
-            if (vision) old.fix = "视觉地图 · 里程定位";
-            grid = old;
+            if (in.readInt() != Grid.N) throw new IOException("Map grid size mismatch");
+            Grid loaded = new Grid();
+            loaded.x = in.readDouble();
+            loaded.y = in.readDouble();
+            loaded.heading = in.readDouble();
+            in.readFully(loaded.evidence);
+            return loaded;
+        }
+    }
+
+    boolean loadMap(AtomicFile source, boolean vision) {
+        try {
+            Grid loaded = readMap(source);
+            loaded.visionReference = vision;
+            if (vision) loaded.fix = "视觉地图 · 里程定位";
+            grid = loaded;
             if (map != null) {
                 map.grid = grid;
                 map.panX = map.panY = 0;

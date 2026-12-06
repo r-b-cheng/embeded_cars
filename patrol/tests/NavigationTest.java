@@ -282,6 +282,50 @@ public final class NavigationTest {
         assert p.mode == Pilot.Mode.IDLE;
     }
 
+    static void supplementVisualMap() {
+        int origin = Grid.cell(0, 0), ahead = Grid.cell(200, 0);
+        int left = Grid.cell(0, 200), far = Grid.cell(800, 0), blocked = Grid.cell(0, -200);
+        byte[] old = new byte[Grid.N * Grid.N];
+        old[origin] = 8;
+        old[ahead] = -8;
+        old[far] = Grid.VISUAL_PREVIEW;
+        old[blocked] = 8;
+        VisionGrid supplement = new VisionGrid(old);
+        VisionGrid.Basis basis = new VisionGrid.Basis(0, 0, 0, 1, 0);
+        assert Arrays.equals(old, supplement.snapshot());
+        for (int view = 0; view < 4; view++) {
+            for (int point = 0; point < 4; point++) {
+                supplement.observe(basis, point * .02f, 0, 0, 100);
+                supplement.observePreview(basis, point * .02f, 0, 0);
+                supplement.observe(basis, point * .02f, 0, .2f, 255);
+            }
+            supplement.observe(basis, 0, .18f, .2f, 255);
+            supplement.finishFrame(view * .12f, 0);
+        }
+        assert supplement.snapshot()[origin] == 8;
+        assert supplement.snapshot()[blocked] >= 2;
+        assert supplement.snapshot()[ahead] == -8 && supplement.snapshot()[far] == Grid.VISUAL_PREVIEW;
+
+        float[] viewpoints = {0, 0, .12f, .04f, .24f};
+        for (int i = 0; i < viewpoints.length; ++i) {
+            for (int point = 0; point < 3; point++)
+                supplement.observe(basis, point * .02f, 0, 0, 255);
+            supplement.observe(basis, 0, 0, -.2f, 255);
+            supplement.finishFrame(viewpoints[i], 0);
+            assert (supplement.snapshot()[origin] < 0) == (i == viewpoints.length - 1);
+        }
+        byte[] updated = supplement.snapshot();
+        assert updated[left] < 0 && updated[ahead] == -8 && updated[far] == Grid.VISUAL_PREVIEW;
+        assert updated[blocked] >= 2 && Grid.visualStartReady(updated, origin);
+        assert old[origin] == 8;
+        supplement.observe(basis, .20f, .18f, 0, 255);
+        supplement.finishFrame(.36f, 0);
+        assert supplement.snapshot()[ahead] == 0;
+        supplement.observe(basis, 0, .18f, 0, 255);
+        supplement.finishFrame(.48f, 0);
+        assert supplement.snapshot()[origin] >= 2;
+    }
+
     public static void main(String[] args) throws Exception {
         if (args.length > 0) {
             serve(args[0]);
@@ -291,6 +335,7 @@ public final class NavigationTest {
         paths();
         narrowCorridor();
         visualMapping();
+        supplementVisualMap();
         peripheralFrames();
         System.out.println("Android mapping, landmark correction and replanning passed");
     }

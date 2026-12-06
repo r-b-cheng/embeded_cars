@@ -42,6 +42,7 @@ import java.io.File;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
+import java.util.Arrays;
 import javax.microedition.khronos.egl.EGLConfig;
 import javax.microedition.khronos.opengles.GL10;
 
@@ -60,17 +61,38 @@ public final class VisionActivity extends Activity {
     private Session session;
     private boolean installRequested, permissionRequested;
     private volatile boolean running;
-    private byte[] candidate;
+    private byte[] candidate, baseMap;
     private int scanGeneration;
 
-    static final String SAVE_DRAFT = "org.embeddedcars.patrol.VISION_DRAFT";
+    static final String BASE_MAP = "org.embeddedcars.patrol.VISION_BASE";
+    static final String MAP_RESULT = "org.embeddedcars.patrol.VISION_MAP";
 
-    static AtomicFile mapFile(Context context, boolean draft) {
-        return new AtomicFile(new File(context.getFilesDir(), draft ? "vision-draft-v1" : "vision-grid-v1"));
+    enum SavedMap {
+        PARTIAL("部分视觉地图", "vision-draft-v1"),
+        COMPLETE("已保存的视觉地图", "vision-grid-v1"),
+        UPDATED("补扫后的地图", "vision-revised-v1");
+
+        final String title;
+        private final String filename;
+
+        SavedMap(String title, String filename) {
+            this.title = title;
+            this.filename = filename;
+        }
+
+        AtomicFile file(Context context) {
+            return new AtomicFile(new File(context.getFilesDir(), filename));
+        }
     }
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        baseMap = getIntent().getByteArrayExtra(BASE_MAP);
+        if (baseMap != null && baseMap.length != Grid.N * Grid.N) {
+            finish();
+            return;
+        }
+        scanner.grid = new VisionGrid(baseMap);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
@@ -119,7 +141,8 @@ public final class VisionActivity extends Activity {
                 preview.queueEvent(() -> scanner.reset(generation));
                 marks.show(false, null, null, false);
                 cameraHeading.setVisibility(View.GONE);
-                update("慢慢横移手机，准星变绿后可点空地标记起点", null);
+                update(baseMap == null ? "慢慢横移手机，准星变绿后可点空地标记起点"
+                    : "请重新点旧图起点，然后点原车头方向的地面", null);
             } else {
                 resumeCamera();
             }
@@ -134,22 +157,25 @@ public final class VisionActivity extends Activity {
         save.setText("保存地图");
         save.setOnClickListener(view -> {
             if (candidate == null) {
-                new AlertDialog.Builder(this).setTitle("还没有可保存的地图格")
+                String title = baseMap == null ? "还没有可保存的地图格" : "还没有可保存的补扫变化";
+                new AlertDialog.Builder(this).setTitle(title)
                     .setMessage(status.getText()).setPositiveButton("继续扫描", null).show();
                 return;
             }
-            boolean draft = !canNavigate(candidate);
-            if (!MainActivity.saveMap(mapFile(this, draft), 0, 0, 0, candidate)) {
+            SavedMap target = baseMap != null ? SavedMap.UPDATED
+                : canNavigate(candidate) ? SavedMap.COMPLETE : SavedMap.PARTIAL;
+            if (!MainActivity.saveMap(target.file(this), 0, 0, 0, candidate)) {
                 new AlertDialog.Builder(this).setMessage("地图保存失败，请重试")
                     .setPositiveButton("确定", null).show();
                 return;
             }
-            setResult(RESULT_OK, new Intent().putExtra(SAVE_DRAFT, draft));
+            setResult(RESULT_OK, new Intent().putExtra(MAP_RESULT, target.name()));
             finish();
         });
         actions.addView(save, new LinearLayout.LayoutParams(0, -2, 2));
         page.addView(actions);
         setContentView(page);
+        if (baseMap != null) update("已载入旧图。请点同一个地面起点和原来的车头方向。", null);
     }
 
     @Override protected void onResume() {
@@ -233,14 +259,21 @@ public final class VisionActivity extends Activity {
     private void update(String message, byte[] cells) {
         if (!message.contentEquals(status.getText())) status.setText(message);
         candidate = null;
-        if (cells != null) for (byte cell : cells) {
-            if (cell == 0) continue;
-            candidate = cells;
-            break;
+        if (baseMap != null) {
+            if (cells != null && !Arrays.equals(cells, baseMap)) candidate = cells;
+            save.setText("保存补扫结果");
+        } else {
+            if (cells != null) for (byte cell : cells) {
+                if (cell == 0) continue;
+                candidate = cells;
+                break;
+            }
+            save.setText(candidate == null ? "保存地图"
+                : canNavigate(candidate) ? "保存并使用地图" : "保存部分地图");
         }
-        save.setText(candidate == null ? "保存地图" : canNavigate(candidate) ? "保存并使用地图" : "保存部分地图");
-        if (cells != null) System.arraycopy(cells, 0, map.grid.evidence, 0, cells.length);
-        else java.util.Arrays.fill(map.grid.evidence, (byte)0);
+        byte[] shown = cells == null ? baseMap : cells;
+        if (shown != null) System.arraycopy(shown, 0, map.grid.evidence, 0, shown.length);
+        else Arrays.fill(map.grid.evidence, (byte)0);
         map.invalidate();
     }
 
@@ -304,7 +337,7 @@ public final class VisionActivity extends Activity {
         private final float[] uv = new float[8], cameraPoint = new float[3], worldPoint = new float[3];
         private final float[] view = new float[16], projection = new float[16], viewProjection = new float[16];
         private final float[] vertex = new float[4], projected = new float[4];
-        private VisionGrid grid = new VisionGrid();
+        private VisionGrid grid;
         private Anchor start;
         private float[] forwardOffset;
         private int generation;
@@ -561,7 +594,8 @@ public final class VisionActivity extends Activity {
             sampleRaw(frame, camera, basis);
             if (basis != null) {
                 samplePreview(frame, camera, basis);
-                grid.finishFrame();
+                Pose pose = camera.getPose();
+                grid.finishFrame(basis.forward(pose.tx(), pose.tz()), basis.left(pose.tx(), pose.tz()));
             }
         }
 
@@ -641,13 +675,16 @@ public final class VisionActivity extends Activity {
 
         private void publish(Camera camera, boolean anchored, long now) {
             byte[] cells = forwardOffset == null ? null : grid.snapshot();
-            int floor = 0, provisional = 0, obstacle = 0;
-            if (cells != null) for (byte cell : cells) {
-                if (cell < 0) ++floor;
-                else if (cell == Grid.VISUAL_PREVIEW) ++provisional;
-                else if (cell >= 2) ++obstacle;
+            int floor = 0, provisional = 0, obstacle = 0, changed = 0;
+            byte[] shown = cells == null ? baseMap : cells;
+            if (shown != null) for (int i = 0; i < shown.length; i++) {
+                byte value = shown[i];
+                if (value < 0) ++floor;
+                else if (value == Grid.VISUAL_PREVIEW) ++provisional;
+                else if (value >= 2) ++obstacle;
+                if (baseMap != null && value != baseMap[i]) ++changed;
             }
-            boolean hasMap = floor + provisional + obstacle > 0;
+            boolean hasMap = baseMap == null ? floor + provisional + obstacle > 0 : changed > 0;
             String hint;
             if (camera.getTrackingState() != TrackingState.TRACKING && hasMap)
                 hint = "相机定位暂停，可以保存已扫地图。";
@@ -658,19 +695,23 @@ public final class VisionActivity extends Activity {
                     default: hint = "正在定位。镜头斜向地面，缓慢横移手机。";
                 }
             } else if (notice != null && noticeUntil > now) hint = notice;
-            else if (start == null) hint = "准星变绿后，点空地设为小车起点。";
+            else if (start == null) hint = baseMap == null ? "准星变绿后，点空地设为小车起点。"
+                : "请点旧图的原起点。位置和朝向用来对齐旧图。";
             else if (start.getTrackingState() == TrackingState.STOPPED)
                 hint = hasMap ? "起点跟踪已结束。可保存已扫地图。" : "起点跟踪已结束。请重新选起点。";
             else if (start.getTrackingState() == TrackingState.PAUSED)
                 hint = "起点暂停跟踪。将镜头移回选点处。";
-            else if (forwardOffset == null) hint = "起点已选。点前方半米的地面，或用镜头方向。";
+            else if (forwardOffset == null) hint = baseMap == null ? "起点已选。点前方半米的地面，或用镜头方向。"
+                : "沿旧图车头方向点前方至少半米的地面。";
             else if (!anchored) hint = "地面标记暂未跟踪，请将镜头移回起点附近。";
+            else if (baseMap != null) hint = hasMap ? "已更新 " + changed + " 格，可保存补扫结果。"
+                : "对齐后慢慢横移，扫描要修正的地面。";
             else if (!hasMap) hint = "慢慢横移，保持起点和砖缝在画面中。";
             else if (!canNavigate(cells)) hint = "可保存部分地图。浅黄为预览，导航需要白格。";
             else hint = "继续扫通道和障碍物底部。白格为已确认地面。";
             String message = hint + "\n深度 " + depthFrames + " 帧 · 原始 " + rawPoints + " 点 · 采样 " + usablePoints
                 + " 点\n白格 " + floor + " · 预览 " + provisional + " · 障碍 " + obstacle;
-            boolean offerHeading = forwardOffset == null && start != null
+            boolean offerHeading = baseMap == null && forwardOffset == null && start != null
                 && start.getTrackingState() == TrackingState.TRACKING
                 && camera.getTrackingState() == TrackingState.TRACKING;
             int scan = generation;
@@ -691,7 +732,7 @@ public final class VisionActivity extends Activity {
             tap = null;
             failed = false;
             updateTexture = updateGeometry = true;
-            grid = new VisionGrid();
+            grid = new VisionGrid(baseMap);
             lastLowConfidenceView = lastPreviewView = null;
             useCameraHeading = false;
             depthTimestamp = previewTimestamp = -1;
