@@ -83,12 +83,13 @@ public final class NavigationTest {
         p.goals.add(goal);
         p.start(Pilot.Mode.ROUTE, g, 1);
         assert p.step(g, f, 10) == 'F';
-        f.rays[0].mm = 426;
+        f.rays[0].mm = 490;
         assert p.step(g, f, 100) == 'F';
         f.rays[0].mm = 410;
         assert p.step(g, f, 200) == 'S';
         assert p.step(g, f, 300) != 'F'; // previous approach excluded
         f.rays[1].mm = -1;
+        f.rays[0].mm = -1;
         p.step(g, f, 500);
         p.step(g, f, 4100);
         assert p.mode == Pilot.Mode.IDLE;
@@ -100,7 +101,45 @@ public final class NavigationTest {
         narrow.path.add(Grid.cell(200, 0));
         g.evidence[Grid.cell(400, 0)] = -5;
         assert narrow.step(g, wall, 510) == 'S';
-        assert narrow.step(g, wall, 520) == 'S' && narrow.mode == Pilot.Mode.IDLE;
+        assert narrow.step(g, wall, 520) == 'S';
+    }
+
+    static void narrowCorridor() {
+        Grid g = new Grid();
+        for (int x = 0; x <= 800; x += Grid.CELL) {
+            g.evidence[Grid.cell(x, 0)] = -4;
+            g.evidence[Grid.cell(x, 200)] = g.evidence[Grid.cell(x, -200)] = 8;
+        }
+        assert !g.clearTurn(200);
+        assert g.plan(Grid.cell(0, 0), Grid.cell(800, 0), false, false).isEmpty();
+        Pilot p = new Pilot();
+        p.goals.add(Grid.cell(800, 0));
+        p.start(Pilot.Mode.ROUTE, g, 1);
+        Frame f = frame(0, 0, 0, 5, 1500, 260, 260);
+        assert p.step(g, f, 10) == 'F'; // Estimated chassis gaps both around 7.5 cm.
+        assert p.wireCommand(g, 'F').equals("G 800 0");
+        f.rays[1].mm = -1;
+        assert p.step(g, f, 100) == 'F'; // One observed wall is enough for straight motion.
+        f.rays[2].mm = 210;
+        assert p.step(g, f, 200) == 'S';
+
+        Grid corner = new Grid();
+        Pilot turn = new Pilot();
+        turn.goals.add(Grid.cell(400, 400));
+        turn.start(Pilot.Mode.SURVEY, corner, 1);
+        turn.path.add(Grid.cell(200, 0));
+        turn.path.add(Grid.cell(400, 0));
+        turn.path.add(Grid.cell(400, 200));
+        turn.path.add(Grid.cell(400, 400));
+        f = frame(0, 0, 0, 5, 1500, 900, 900);
+        assert turn.step(corner, f, 10) == 'F';
+        assert turn.wireCommand(corner, 'F').equals("G 400 0");
+        corner.x = 150;
+        assert turn.step(corner, f, 15) == 'F';
+        corner.x = 370;
+        assert turn.step(corner, f, 20) == 'L';
+        corner.evidence[Grid.cell(400, -200)] = 8;
+        assert turn.step(corner, f, 30) == 'S'; // Obstacle in the body sweep, outside the front beam.
     }
 
     static void peripheralFrames() {
@@ -161,6 +200,7 @@ public final class NavigationTest {
         }
         mapping();
         paths();
+        narrowCorridor();
         peripheralFrames();
         System.out.println("Android mapping, landmark correction and replanning passed");
     }

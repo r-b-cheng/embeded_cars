@@ -1,4 +1,5 @@
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 #include "protocol.h"
 #include "calibration.h"
@@ -51,13 +52,16 @@ void sim_tick(uint32_t now) {
     double turn = (r - l) * dt / 135, dist = (r + l) * dt / 2;
     double nx = x + dist * cos(theta + turn / 2), ny = y + dist * sin(theta + turn / 2);
     bool touch = false;
-    for (int k = 0; k < 16; k++)
-        if (solid(nx + 100 * cos(k * pi / 8), ny + 100 * sin(k * pi / 8)))
-            touch = true;
+    // Sample the perimeter of a 300 x 150 mm chassis, including the swept corners.
+    const double new_angle = theta + turn, c = cos(new_angle), s = sin(new_angle);
+    for (int a = -150; a <= 150; a += 25)
+        for (int b = -75; b <= 75; b += 25)
+            if ((abs(a) == 150 || abs(b) == 75) && solid(nx + a*c - b*s, ny + a*s + b*c))
+                touch = true;
     if (!touch) {
         x = nx;
         y = ny;
-    } else if (fabs(dist) > .01)
+    } else if (fabs(dist) > .01 || fabs(turn) > .001)
         contacts++;
     theta += turn;
     if (car.feedback) {

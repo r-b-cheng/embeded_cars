@@ -90,6 +90,22 @@ final class Grid {
         if (hit >= 0) evidence[hit] = (byte)Math.max(evidence[hit], 5);
     }
 
+    boolean clearTurn(int radius) {
+        int rings = (int)Math.ceil(radius / (double)CELL + 0.5);
+        int here = cell(x, y);
+        if (here < 0) return false;
+        for (int a = -rings; a <= rings; a++)
+            for (int b = -rings; b <= rings; b++) {
+                double cx = xOf(here) + a * CELL, cy = yOf(here) + b * CELL;
+                double dx = Math.max(0, Math.abs(x - cx) - CELL / 2.0);
+                double dy = Math.max(0, Math.abs(y - cy) - CELL / 2.0);
+                if (Math.hypot(dx, dy) >= radius) continue;
+                int id = cell(cx, cy);
+                if (id < 0 || evidence[id] >= 2) return false;
+            }
+        return true;
+    }
+
     boolean clearApproach(int destination) {
         double dx = xOf(destination) - x, dy = yOf(destination) - y;
         int origin = cell(x, y), samples = Math.max(1, (int)Math.ceil(Math.hypot(dx, dy) / (CELL / 4.0)));
@@ -176,6 +192,10 @@ final class Grid {
 
     /** Four-connected shortest path. Inflate obstacles by one cell around the chassis. */
     ArrayList<Integer> plan(int start, int goal, boolean frontier, boolean survey) {
+        return plan(start, goal, frontier, survey, true);
+    }
+
+    ArrayList<Integer> plan(int start, int goal, boolean frontier, boolean survey, boolean wide) {
         ArrayList<Integer> result = new ArrayList<>();
         if (start < 0 || (!frontier && goal < 0))
             return result;
@@ -196,7 +216,7 @@ final class Grid {
             for (int off : offsets) {
                 int next = cur + off;
                 if (next < 0 || next >= parent.length || Math.abs(next % N - cur % N) > 1
-                    || parent[next] >= 0 || (!survey && evidence[next] >= 0) || !clear(next))
+                    || parent[next] >= 0 || (!survey && evidence[next] >= 0) || !(wide ? clear(next) : passable(next)))
                     continue;
                 parent[next] = cur;
                 queue[tail++] = next;
@@ -208,8 +228,12 @@ final class Grid {
     }
 
     int temporaryBlock = -1;
+    boolean passable(int id) {
+        return id >= 0 && id < evidence.length && id != temporaryBlock && evidence[id] < 2;
+    }
+
     boolean clear(int id) {
-        if (id == temporaryBlock)
+        if (!passable(id))
             return false;
         int row = id / N, col = id % N;
         if (row < 1 || col < 1 || row >= N - 1 || col >= N - 1)

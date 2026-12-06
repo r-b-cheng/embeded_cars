@@ -55,10 +55,9 @@ typedef struct {
     double heading_integral_trim;
     uint32_t encoder_rises[WHEELS], encoder_same_level_irqs[WHEELS];
     uint32_t link_fault_id, link_fault_ms, link_fault_reason, link_fault_detail;
-    double distance_cut_mm, wall_start_mm;
-    uint32_t wall_started, wall_sample, wall_clear_since;
+    double distance_cut_mm;
+    uint32_t wall_sample;
     int wall_candidate, wall_direction;
-    bool wall_latched;
 } Car;
 void car_trace(Car *car, uint32_t now, int kind, int a, int b);
 void car_feedback(Car *car, uint32_t left_edges, uint32_t right_edges, double delta_yaw_deg, uint32_t now);

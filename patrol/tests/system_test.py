@@ -28,14 +28,14 @@ for mission in ("route", "explore", "detour", "blocked"):
             for j in range(10):
                 now = frame*100 + 10*j
                 sim.sim_tick(now)
-            app.stdin.write(sim.sim_line(b"42 "+cmd, now))
+            app.stdin.write(sim.sim_line(b"42 I "+cmd, now))
             app.stdin.flush()
             action, x, state = app.stdout.readline().decode().strip().split("|", 2)
             cmd = action.encode()
             farthest = max(farthest, int(x))
             if state == "路线已完成":
                 break
-            if mission == "blocked" and cmd == b"S" and ("净空" in state or "未找到可达路径" in state):
+            if mission == "blocked" and cmd == b"S" and ("净空" in state or "空间不足" in state or "未找到可达路径" in state):
                 break
         if mission == "route":
             assert cmd == b"S" and state == "路线已完成" and 700 <= int(x) <= 900

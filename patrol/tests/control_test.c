@@ -206,7 +206,7 @@ static void motion_profiles(void) {
     apply_request(&car, &r, 6100);
     ranges(&car, 6100, 900, 900, 900);
     car_tick(&car, 6110, false);
-    assert(car.state == DRIVING && car.left == 35 && car.right == 35);
+    assert(car.state == DRIVING && car.left > 0 && car.left <= 35 && car.right == 35);
     car_tick(&car, 6760, false);
     assert(car.state == LINK_LOST && !car.left && !car.right && !car.sonar_bypass);
 }
@@ -424,7 +424,7 @@ static void heading_integral(void) {
     car_tick(&c, 1630, false);
     assert(c.left == 43 && c.heading_integral_trim == -4);
 
-    ranges(&c, 1640, 900, 250, 900);
+    ranges(&c, 1640, 900, 350, 900);
     car_tick(&c, 1640, false);
     assert(c.left == 43 && c.right == 55 && !c.wall_direction);
 
@@ -440,43 +440,82 @@ static void wall_clearance(void) {
     for (int direction = -1; direction <= 1; direction += 2) {
         Car c = {.command='S', .imu_ready=true, .feedback=true};
         assert(car_command(&c, 'F', 100));
+        c.motion_pwm = 60;
+        // A centred corridor with about 7.5 cm on either side needs only slow forward motion.
         ranges(&c, 100, 1000, 260, 265);
         car_tick(&c, 100, false);
         ranges(&c, 110, 1000, 260, 265);
         car_tick(&c, 110, false);
-        assert(c.state == DRIVING && !c.wall_direction && !c.wall_candidate);
+        assert(c.state == DRIVING && c.left > 0 && c.right > 0 && c.left < 60 && c.right < 60);
+        assert(!c.wall_direction && !c.wall_candidate);
 
-        const int close_left = direction < 0 ? 250 : 700;
-        const int close_right = direction > 0 ? 250 : 700;
+        // About 12 cm and 33 cm: steer towards the midpoint after two independent samples.
+        const int close_left = direction < 0 ? 340 : 700;
+        const int close_right = direction > 0 ? 340 : 700;
         ranges(&c, 120, 1000, close_left, close_right);
         car_tick(&c, 120, false);
         car_tick(&c, 130, false);
         assert(!c.wall_direction && c.wall_candidate == direction);
         ranges(&c, 140, 1000, close_left, close_right);
         car_tick(&c, 140, false);
-        assert(c.wall_direction == direction && c.wall_latched && (c.right-c.left)*direction > 0);
+        assert(c.wall_direction == direction && (c.right - c.left) * direction > 0);
 
-        c.yaw_deg = direction * 8;
-        c.center_mm += 151;
+        ranges(&c, 150, 1000, 520, 500);
+        car_tick(&c, 150, false);
+        assert(c.state == DRIVING && !c.wall_direction);
+        ranges(&c, 160, 1000, 210, 900);
         car_tick(&c, 160, false);
-        assert(!c.wall_direction && c.wall_latched && (c.right-c.left)*direction < 0);
-        ranges(&c, 170, 1000, close_left, close_right);
-        car_tick(&c, 170, false);
-        assert(!c.wall_direction && c.wall_latched);
-        ranges(&c, 180, 1000, 410, 410);
-        car_tick(&c, 180, false);
-        assert(c.wall_latched);
-        ranges(&c, 500, 1000, 410, 410);
-        car_tick(&c, 500, false);
-        assert(c.wall_latched);
-        assert(car_command(&c, 'F', 1080));
-        ranges(&c, 1080, 1000, 410, 410);
-        car_tick(&c, 1080, false);
-        assert(!c.wall_latched);
-        ranges(&c, 1090, 1000, 219, 650);
-        car_tick(&c, 1090, false);
         assert(c.state == BLOCKED && !c.left && !c.right);
     }
+
+    Car c = {.command='S', .imu_ready=true, .feedback=true};
+    assert(car_command(&c, 'F', 100));
+    c.motion_pwm = 60;
+    ranges(&c, 100, 1000, -1, 340);
+    car_tick(&c, 100, false);
+    assert(c.state == DRIVING && !c.wall_direction);
+    ranges(&c, 120, 1000, -1, 340);
+    car_tick(&c, 120, false);
+    assert(c.wall_direction == 1 && c.right > c.left);
+    ranges(&c, 140, 1000, -1, 650);
+    car_tick(&c, 140, false);
+    assert(c.state == DRIVING && !c.wall_direction);
+
+    // A diagonal hit from an earlier pose must include the displacement in clearance.
+    ranges(&c, 150, 1000, -1, 240);
+    c.y = -20;
+    car_tick(&c, 150, false);
+    assert(c.state == BLOCKED);
+    ranges(&c, 160, 1000, 700, -1);
+    car_tick(&c, 160, false);
+    assert(c.state == BLOCKED);
+    ranges(&c, 170, 1000, 700, 350);
+    car_tick(&c, 170, false);
+    assert(c.state == DRIVING);
+
+    c.y = 0;
+    assert(car_command(&c, 'G', 200));
+    c.goal_x = 400;
+    ranges(&c, 200, 1000, 340, 750);
+    car_tick(&c, 200, false);
+    ranges(&c, 220, 1000, 340, 750);
+    car_tick(&c, 220, false);
+    assert(c.wall_direction == -1);
+    c.x = 320;
+    ranges(&c, 250, 1000, 260, 750);
+    car_tick(&c, 250, false);
+    assert(c.state == DRIVING && !c.wall_direction && c.left < 40 && c.right < 40);
+    ranges(&c, 260, 1000, 210, 750);
+    car_tick(&c, 260, false);
+    assert(c.state == BLOCKED);
+
+    assert(car_command(&c, 'L', 300));
+    ranges(&c, 300, 1000, 900, 340);
+    car_tick(&c, 300, false);
+    assert(c.state == BLOCKED);
+    ranges(&c, 320, 1000, 900, 360);
+    car_tick(&c, 320, false);
+    assert(c.state == DRIVING && c.left < 0 && c.right > 0);
 }
 
 static void distance_stop_lead(void) {
