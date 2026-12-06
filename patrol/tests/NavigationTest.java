@@ -340,6 +340,7 @@ public final class NavigationTest {
         VisionGrid.Basis shortHeading = new VisionGrid.Basis(0, 0, 0, .25f, 0);
         assert shortHeading.cell(.2f, 0) == Grid.cell(200, 0);
         assert !VisionGrid.depthAgreesWithFloor(12, 8, 32392, 0);
+        assert !VisionGrid.depthAgreesWithFloor(12, 0, 1, 4883);
         assert VisionGrid.depthAgreesWithFloor(12, 300, 30, 0);
         assert VisionGrid.depthAgreesWithFloor(0, 0, 100, 0);
         VisionGrid.Basis basis = new VisionGrid.Basis(0, 0, 0, 1, 0);
@@ -363,6 +364,35 @@ public final class NavigationTest {
         assert survey.snapshot()[origin] >= 2;
     }
 
+    static void alignDepthToGround() {
+        DepthAlignment alignment = new DepthAlignment();
+        int[] ground = {550, 640, 735, 840, 960, 1060};
+        int[][] expected = {ground, ground, ground, ground};
+        int[][] raw = {
+            {830, 760, 1120, 720, 670, 790},
+            {610, 790, 690, 750, 1170, 1050},
+            {625, 727, 835, 955, 1091, 1205},
+            {902, 640, 1000, 802, 1100, 759},
+        };
+        alignment.observe(0, 0, expected, raw, ground.length);
+        alignment.observe(.02f, 0, expected, raw, ground.length);
+        alignment.observe(.09f, 0, expected, raw, ground.length);
+        assert alignment.result() == null;
+        alignment.observe(.18f, 0, expected, raw, ground.length);
+        DepthAlignment.Result fit = alignment.result();
+        assert fit != null && fit.layout == 2 && Math.abs(fit.scale - .88) < .01;
+        assert fit.matches == 18 && fit.errorMm <= 1;
+        assert DepthAlignment.matches(840, 955, fit.scale);
+        assert !DepthAlignment.matches(840, 740, fit.scale);
+        assert DepthAlignment.imageRow(4, 90, fit.layout) == 85;
+        assert DepthAlignment.imageColumn(3, 160, fit.layout) == 3;
+
+        DepthAlignment incoherent = new DepthAlignment();
+        int[][] noise = {raw[0], raw[1], raw[0], raw[3]};
+        for (int i = 0; i < 5; ++i) incoherent.observe(i * .10f, 0, expected, noise, ground.length);
+        assert incoherent.result() == null;
+    }
+
     public static void main(String[] args) throws Exception {
         if (args.length > 0) {
             serve(args[0]);
@@ -374,6 +404,7 @@ public final class NavigationTest {
         visualMapping();
         supplementVisualMap();
         validateDepthAgainstGround();
+        alignDepthToGround();
         peripheralFrames();
         System.out.println("Android mapping, landmark correction and replanning passed");
     }

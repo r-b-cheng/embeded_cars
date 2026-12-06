@@ -29,6 +29,7 @@ import android.widget.TextView;
 import com.google.ar.core.Anchor;
 import com.google.ar.core.ArCoreApk;
 import com.google.ar.core.Camera;
+import com.google.ar.core.CameraIntrinsics;
 import com.google.ar.core.Config;
 import com.google.ar.core.Coordinates2d;
 import com.google.ar.core.DepthPoint;
@@ -452,10 +453,19 @@ public final class VisionActivity extends Activity {
         private final float[] rawX = new float[RAW_SAMPLE_LIMIT], rawY = new float[RAW_SAMPLE_LIMIT],
             rawZ = new float[RAW_SAMPLE_LIMIT];
         private final byte[] rawConfidence = new byte[RAW_SAMPLE_LIMIT];
-        private long nextPlaneSample;
+        private static final int MAX_PROBES = 64;
+        private final float[] probeView = new float[MAX_PROBES * 2], probeTexture = new float[MAX_PROBES * 2];
+        private final float[] probeX = new float[MAX_PROBES], probeY = new float[MAX_PROBES], probeZ = new float[MAX_PROBES];
+        private final boolean[] probeDepthHit = new boolean[MAX_PROBES];
+        private final int[] expectedDepth = new int[MAX_PROBES];
+        private final int[][] matchedExpected = new int[DepthAlignment.LAYOUTS][MAX_PROBES];
+        private final int[][] measuredDepth = new int[DepthAlignment.LAYOUTS][MAX_PROBES];
+        private final byte[][] measuredConfidence = new byte[DepthAlignment.LAYOUTS][MAX_PROBES];
+        private DepthAlignment alignment = new DepthAlignment();
         private int planeHits, planeDepthHits, rejectedDepthFrames, directionCm, centreCm;
+        private int referencePairs, projectionErrorMm;
+        private boolean physicalIntrinsics;
         private boolean depthEnabled;
-        private Pose lastPlaneView;
         private boolean depthMisaligned;
         private VisionGrid grid;
         private Anchor start;
@@ -602,16 +612,15 @@ public final class VisionActivity extends Activity {
                 previousBasis = basis != null;
                 Log.i(TAG, previousBasis ? "Map anchor tracking" : "Map anchor tracking paused");
                 nextStatus = 0;
-                lastLowConfidenceView = lastPreviewView = lastPlaneView = null;
+                lastLowConfidenceView = lastPreviewView = null;
                 planeHits = 0;
-                nextPlaneSample = 0;
             }
             if (depthEnabled != (forwardOffset != null)) {
                 setDepthEnabled(forwardOffset != null);
                 return;
             }
             if (depthEnabled && tracking == TrackingState.TRACKING && now >= nextSample) {
-                nextSample = now + 220;
+                nextSample = now + 300;
                 sample(frame, camera, basis);
             }
             if (now >= nextMarks) {
@@ -799,11 +808,6 @@ public final class VisionActivity extends Activity {
         private void sample(com.google.ar.core.Frame frame, Camera camera, VisionGrid.Basis basis) {
             if (basis != null) {
                 ++alignedFrames;
-                long now = SystemClock.elapsedRealtime();
-                if (now >= nextPlaneSample) {
-                    nextPlaneSample = now + 300;
-                    samplePlane(frame, camera, basis);
-                }
                 frame.transformCoordinates2d(Coordinates2d.TEXTURE_NORMALIZED, TEXTURE_CORNERS,
                     Coordinates2d.OPENGL_NORMALIZED_DEVICE_COORDINATES, textureRays);
                 camera.getProjectionMatrix(projection, 0, .05f, 10f);
@@ -816,44 +820,140 @@ public final class VisionActivity extends Activity {
             }
         }
 
-        private void samplePlane(com.google.ar.core.Frame frame, Camera camera, VisionGrid.Basis basis) {
-            Pose pose = camera.getPose();
-            float cameraForward = basis.forward(pose.tx(), pose.tz()), cameraLeft = basis.left(pose.tx(), pose.tz());
-            boolean distinctView = moved(pose, lastPlaneView);
+        private void findPlaneProbes(com.google.ar.core.Frame frame, Camera camera, VisionGrid.Basis basis) {
+            Pose inverse = camera.getPose().inverse();
             int hits = 0;
             for (int row = 1; row < 9; ++row) {
                 for (int col = 1; col < 9; ++col) {
+                    float x = width * col / 9f, y = height * row / 9f;
                     HitResult ground = null, surface = null;
-                    for (HitResult hit : frame.hitTest(width * col / 9f, height * row / 9f)) {
+                    for (HitResult hit : frame.hitTest(x, y)) {
                         if (hit.getTrackable().getTrackingState() != TrackingState.TRACKING) continue;
                         if (surface == null && hit.getTrackable() instanceof DepthPoint) surface = hit;
                         if (ground == null && hit.getTrackable() instanceof Plane) {
                             Plane plane = (Plane)hit.getTrackable();
                             Pose location = hit.getHitPose();
                             if (plane.getType() != Plane.Type.HORIZONTAL_UPWARD_FACING
-                                || Math.abs(location.ty() - basis.y) > .06f || !plane.isPoseInPolygon(location)) continue;
+                                || Math.abs(location.ty() - basis.y) > .04f || !plane.isPoseInPolygon(location)) continue;
                             ground = hit;
                         }
-                        // A depth hit just behind the plane may still validate that surface.
                         if (ground != null && surface != null) break;
                     }
-                    if (ground == null) continue;
-                    ++hits;
-                    if (!distinctView) continue;
+                    if (ground == null || (surface != null && surface.getDistance() < ground.getDistance() - .07f))
+                        continue;
                     Pose point = ground.getHitPose();
-                    boolean corroborated = false;
+                    int depth = Math.round(-1000 * inverse.transformPoint(point.getTranslation())[2]);
+                    if (depth < 350 || depth > 3000) continue;
+                    probeView[2 * hits] = x;
+                    probeView[2 * hits + 1] = y;
+                    probeX[hits] = point.tx();
+                    probeY[hits] = point.ty();
+                    probeZ[hits] = point.tz();
+                    expectedDepth[hits] = depth;
+                    probeDepthHit[hits] = false;
                     if (surface != null) {
                         Pose measured = surface.getHitPose();
-                        if (surface.getDistance() < ground.getDistance() - .07f) continue;
-                        corroborated = Math.abs(measured.ty() - point.ty()) <= .04f
+                        probeDepthHit[hits] = Math.abs(measured.ty() - point.ty()) <= .04f
                             && Math.hypot(measured.tx() - point.tx(), measured.tz() - point.tz()) <= .07f;
-                        if (corroborated) ++planeDepthHits;
                     }
-                    grid.observePlane(basis, point.tx(), point.tz(), corroborated, cameraForward, cameraLeft);
+                    ++hits;
                 }
             }
             planeHits = hits;
-            if (distinctView && hits > 0) lastPlaneView = pose;
+            if (hits == 0) return;
+            frame.transformCoordinates2d(Coordinates2d.VIEW, probeView, Coordinates2d.TEXTURE_NORMALIZED, probeTexture);
+        }
+
+        private DepthProjection alignDepth(com.google.ar.core.Frame frame, Camera camera, VisionGrid.Basis basis,
+            ByteBuffer mm, ByteBuffer quality, Image.Plane distances, Image.Plane scores, int width, int height) {
+            findPlaneProbes(frame, camera, basis);
+            DepthProjection viewport = new DepthProjection(camera.getDisplayOrientedPose(), textureRays, projection, width, height);
+            DepthProjection intrinsics = new DepthProjection(camera.getPose(), camera.getTextureIntrinsics(), width, height);
+            double viewportError = 0, intrinsicsError = 0;
+            for (int i = 0; i < planeHits; ++i) {
+                float texX = probeTexture[2 * i] * width, texY = probeTexture[2 * i + 1] * height;
+                viewportError += projectionError(viewport, i, texX, texY);
+                intrinsicsError += projectionError(intrinsics, i, texX, texY);
+            }
+            physicalIntrinsics = planeHits > 0 && intrinsicsError + .005 * planeHits < viewportError;
+            DepthProjection projector = physicalIntrinsics ? intrinsics : viewport;
+            projectionErrorMm = planeHits == 0 ? 0
+                : (int)Math.round(1000 * Math.min(intrinsicsError, viewportError) / planeHits);
+
+            Pose cameraPose = camera.getPose();
+            float cameraForward = basis.forward(cameraPose.tx(), cameraPose.tz());
+            float cameraLeft = basis.left(cameraPose.tx(), cameraPose.tz());
+            referencePairs = 0;
+            for (int i = 0; i < planeHits; ++i) {
+                int col = (int)Math.floor(probeTexture[2 * i] * width);
+                int row = (int)Math.floor(probeTexture[2 * i + 1] * height);
+                boolean paired = false;
+                for (int layout = 0; layout < DepthAlignment.LAYOUTS; ++layout) {
+                    measuredDepth[layout][i] = matchedExpected[layout][i] = 0;
+                    measuredConfidence[layout][i] = 0;
+                    matchProbe(i, col, row, layout, projector, mm, quality, distances, scores, width, height);
+                    paired |= measuredDepth[layout][i] > 0;
+                }
+                if (paired) ++referencePairs;
+            }
+            if (projectionErrorMm <= 35)
+                alignment.observe(cameraForward, cameraLeft, matchedExpected, measuredDepth, planeHits);
+            DepthAlignment.Result model = alignment.result();
+            int matched = 0, paired = 0;
+            for (int i = 0; i < planeHits; ++i) {
+                boolean rawMatch = false;
+                if (model != null) {
+                    int measured = measuredDepth[model.layout][i];
+                    if (measured > 0) {
+                        ++paired;
+                        rawMatch = DepthAlignment.matches(matchedExpected[model.layout][i], measured, model.scale);
+                        if (rawMatch) ++matched;
+                    }
+                }
+                boolean confident = model != null && (measuredConfidence[model.layout][i] & 255) >= VisionGrid.LOW_CONFIDENCE;
+                boolean confirmed = probeDepthHit[i] || (rawMatch && confident && projectionErrorMm <= 35);
+                if (confirmed) ++planeDepthHits;
+                grid.observePlane(basis, probeX[i], probeZ[i], confirmed, cameraForward, cameraLeft);
+            }
+            depthMisaligned = model == null || projectionErrorMm > 35 || (paired >= 5 && matched * 2 < paired);
+            return projector;
+        }
+
+        private void matchProbe(int probe, int col, int row, int layout, DepthProjection projector,
+            ByteBuffer mm, ByteBuffer quality, Image.Plane distances, Image.Plane scores, int width, int height) {
+            int best = 0;
+            for (int y = Math.max(0, row - 2); y <= Math.min(height - 1, row + 2); ++y) {
+                int sy = DepthAlignment.imageRow(y, height, layout);
+                for (int x = Math.max(0, col - 2); x <= Math.min(width - 1, col + 2); ++x) {
+                    int sx = DepthAlignment.imageColumn(x, width, layout);
+                    int certainty = quality.get(quality.position() + sy * scores.getRowStride()
+                        + sx * scores.getPixelStride()) & 255;
+                    if (certainty < 32) continue;
+                    int score = certainty - (Math.abs(x - col) + Math.abs(y - row)) * 24;
+                    if (score <= best) continue;
+                    int measured = mm.getShort(mm.position() + sy * distances.getRowStride()
+                        + sx * distances.getPixelStride()) & 65535;
+                    if (measured < 250 || measured > 5000) continue;
+                    projector.project(x + .5f, y + .5f, 1, cameraPoint, worldPoint);
+                    float dy = worldPoint[1] - projector.pose.ty();
+                    if (dy >= -.10f) continue;
+                    float metres = (probeY[probe] - projector.pose.ty()) / dy;
+                    if (metres < .35f || metres > 3f) continue;
+                    projector.project(x + .5f, y + .5f, metres, cameraPoint, worldPoint);
+                    if (Math.hypot(worldPoint[0] - probeX[probe], worldPoint[2] - probeZ[probe]) > .09) continue;
+                    best = score;
+                    measuredDepth[layout][probe] = measured;
+                    matchedExpected[layout][probe] = Math.round(metres * 1000);
+                    measuredConfidence[layout][probe] = (byte)certainty;
+                }
+            }
+        }
+
+        private double projectionError(DepthProjection model, int probe, float x, float y) {
+            model.project(x, y, expectedDepth[probe] * .001f, cameraPoint, worldPoint);
+            return Math.sqrt((worldPoint[0] - probeX[probe]) * (worldPoint[0] - probeX[probe])
+                + (worldPoint[1] - probeY[probe]) * (worldPoint[1] - probeY[probe])
+                + (worldPoint[2] - probeZ[probe]) * (worldPoint[2] - probeZ[probe]));
         }
 
         private boolean moved(Pose cameraPose, Pose priorView) {
@@ -878,17 +978,22 @@ public final class VisionActivity extends Activity {
                     ++rawFramesMapped;
                 }
                 DepthProjection projector = basis == null ? null
-                    : new DepthProjection(camera.getDisplayOrientedPose(), textureRays, projection, w, h);
+                    : alignDepth(frame, camera, basis, mm, quality, distances, scores, w, h);
+                DepthAlignment.Result model = alignment.result();
+                int layout = model == null ? 0 : model.layout;
+                double scale = model == null ? 1 : model.scale;
                 int raw = 0, valid = 0, samples = 0, floor = 0, above = 0, below = 0;
                 boolean moving = projector != null && moved(projector.pose, lastLowConfidenceView);
                 int stride = Math.max(1, (int)Math.ceil(Math.sqrt(w * h / (double)RAW_SAMPLE_LIMIT)));
                 for (int row = 0; row < h; row += stride) {
-                    int distanceRow = mm.position() + row * distances.getRowStride();
-                    int scoreRow = quality.position() + row * scores.getRowStride();
+                    int imageRow = DepthAlignment.imageRow(row, h, layout);
+                    int distanceRow = mm.position() + imageRow * distances.getRowStride();
+                    int scoreRow = quality.position() + imageRow * scores.getRowStride();
                     for (int col = 0; col < w; col += stride) {
-                        int certainty = quality.get(scoreRow + col * scores.getPixelStride()) & 255;
+                        int imageCol = DepthAlignment.imageColumn(col, w, layout);
+                        int certainty = quality.get(scoreRow + imageCol * scores.getPixelStride()) & 255;
                         if (certainty == 0) continue;
-                        int value = mm.getShort(distanceRow + col * distances.getPixelStride()) & 65535;
+                        int value = mm.getShort(distanceRow + imageCol * distances.getPixelStride()) & 65535;
                         if (value < 250 || value > 5000) continue;
                         ++raw;
                         if (certainty < VisionGrid.HIGH_CONFIDENCE
@@ -896,7 +1001,7 @@ public final class VisionActivity extends Activity {
                         ++valid;
                         if (basis == null) continue;
                         if (samples >= RAW_SAMPLE_LIMIT) continue;
-                        projector.point(col, row, value, cameraPoint, worldPoint);
+                        projector.project(col + .5f, row + .5f, (float)(value * scale * .001), cameraPoint, worldPoint);
                         float height = worldPoint[1] - basis.y;
                         if (height < -VisionGrid.FLOOR_TOLERANCE) ++below;
                         else if (height > VisionGrid.FLOOR_TOLERANCE) ++above;
@@ -911,7 +1016,7 @@ public final class VisionActivity extends Activity {
                 aboveFloor += above;
                 belowFloor += below;
                 if (samples > 0) {
-                    depthMisaligned = !VisionGrid.depthAgreesWithFloor(planeHits, floor, above, below);
+                    depthMisaligned |= !VisionGrid.depthAgreesWithFloor(planeHits, floor, above, below);
                     if (depthMisaligned) ++rejectedDepthFrames;
                     else {
                         for (int i = 0; i < samples; ++i)
@@ -957,7 +1062,7 @@ public final class VisionActivity extends Activity {
                     for (int col = 0; col < w; col += stride) {
                         int value = mm.getShort(offset + col * plane.getPixelStride()) & 65535;
                         if (value < 350 || value > 2500) continue;
-                        projector.point(col, row, value, cameraPoint, worldPoint);
+                        projector.project(col + .5f, row + .5f, value * .001f, cameraPoint, worldPoint);
                         if (Math.abs(worldPoint[1] - basis.y) > VisionGrid.FLOOR_TOLERANCE) continue;
                         grid.observePreview(basis, worldPoint[0], worldPoint[1], worldPoint[2]);
                         ++points;
@@ -1009,7 +1114,9 @@ public final class VisionActivity extends Activity {
             else if (!hasMap) hint = "慢慢横移，保持起点和砖缝在画面中。";
             else if (!canNavigate(cells)) hint = "可保存部分地图。浅黄为预览，导航需要白格。";
             else hint = "继续扫通道和障碍物底部。白格为已确认地面。";
-            if (anchored && depthMisaligned) hint = "原始深度偏离已识别地面，保留平面扫图。";
+            if (anchored && depthMisaligned) hint = alignment.result() == null
+                ? "正在用已识别地面核对深度，请缓慢横移。"
+                : "当前深度与地面不符，保留已确认地图。";
             String depthStatus = depthEnabled ? "深度 " + depthFrames + " 帧 · 原始 " + rawPoints + " 点 · 采样 "
                 + usablePoints + " 点" : "方向确认后开始采集深度";
             String message = hint + "\n" + depthStatus
@@ -1017,6 +1124,7 @@ public final class VisionActivity extends Activity {
             boolean offerHeading = baseMap == null && forwardOffset == null && start != null
                 && start.getTrackingState() == TrackingState.TRACKING
                 && camera.getTrackingState() == TrackingState.TRACKING;
+            DepthAlignment.Result model = alignment.result();
             String detail = (baseMap == null ? "新建扫描" : "补扫旧图")
                 + "\n起点 " + (markedOrigin ? "已选" : "未选")
                 + " · 方向 " + (markedDirection ? directionCm + " cm" : "未选")
@@ -1025,6 +1133,9 @@ public final class VisionActivity extends Activity {
                 + "\n地面高度带 " + groundSamples + " 点 · 高于 " + aboveFloor + " · 低于 " + belowFloor
                 + "\n完整深度预览 " + previewFrames + " 次 · 地面 " + previewGroundSamples
                 + " 点 · 缺匹配位姿 " + previewWithoutPose + " 次"
+                + "\n本帧参照像素 " + referencePairs + " · 射线误差 " + projectionErrorMm + " mm"
+                + "\n深度对齐 " + (model == null ? "未确认" : String.format(java.util.Locale.ROOT,
+                    "方向 %d · 系数 %.3f · 中位误差 %d mm · 配准 %d 点", model.layout, model.scale, model.errorMm, model.matches))
                 + "\n平面深度交叉确认 " + planeDepthHits + " 点 · 拒绝偏离地面的帧 " + rejectedDepthFrames
                 + "\n白格 " + floor + " · 预览 " + provisional + " · 障碍 " + obstacle
                 + (baseMap == null ? "" : " · 修正 " + changed + " 格");
@@ -1061,8 +1172,8 @@ public final class VisionActivity extends Activity {
             alignedFrames = rawFramesMapped = groundSamples = aboveFloor = belowFloor = 0;
             previewFrames = previewGroundSamples = previewWithoutPose = 0;
             markedOrigin = markedDirection = depthMisaligned = false;
-            lastPlaneView = null;
-            nextPlaneSample = 0;
+            alignment = new DepthAlignment();
+            referencePairs = projectionErrorMm = 0;
             planeHits = planeDepthHits = rejectedDepthFrames = directionCm = centreCm = 0;
             nextDiagnosticsSave = 0;
         }
@@ -1083,10 +1194,20 @@ public final class VisionActivity extends Activity {
             rowY = (ndc[5] - ndc[1]) / (projection[5] * height);
         }
 
-        void point(int col, int row, int mm, float[] camera, float[] world) {
-            float metres = mm * .001f;
-            camera[0] = (startX + colX * (col + .5f) + rowX * (row + .5f)) * metres;
-            camera[1] = (startY + colY * (col + .5f) + rowY * (row + .5f)) * metres;
+        DepthProjection(Pose pose, CameraIntrinsics intrinsics, int width, int height) {
+            this.pose = pose;
+            int[] image = intrinsics.getImageDimensions();
+            float[] focal = intrinsics.getFocalLength(), centre = intrinsics.getPrincipalPoint();
+            startX = -centre[0] / focal[0];
+            startY = centre[1] / focal[1];
+            colX = image[0] / (focal[0] * width);
+            colY = rowX = 0;
+            rowY = -image[1] / (focal[1] * height);
+        }
+
+        void project(float col, float row, float metres, float[] camera, float[] world) {
+            camera[0] = (startX + colX * col + rowX * row) * metres;
+            camera[1] = (startY + colY * col + rowY * row) * metres;
             camera[2] = -metres;
             pose.transformPoint(camera, 0, world, 0);
         }

@@ -94,7 +94,7 @@ final class VisionGrid {
     static boolean depthAgreesWithFloor(int referenceHits, int ground, int above, int below) {
         int total = ground + above + below;
         // A visible tracked floor and near-zero floor points indicate a coherent depth error.
-        return referenceHits < 5 || total < 30 || ground * 20 >= total || above * 10 < total * 9;
+        return referenceHits < 5 || total < 30 || ground * 20 >= total || Math.max(above, below) * 10 < total * 9;
     }
 
     void observePlane(Basis basis, float x, float z, boolean depthConfirmed, float cameraForward, float cameraLeft) {
