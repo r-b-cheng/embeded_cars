@@ -60,7 +60,7 @@ static uint32_t board_micros(void)
 static void board_delay_us(uint32_t us)
 {
     /* SysCtlDelay 每循环 3 个时钟；80MHz 而非原 STM32 的 72MHz */
-    SysCtlDelay(us * (SysCtlClockGet() / 3000000UL));
+    SysCtlDelay(us * (SYS_CLK_HZ / 3000000UL));
 }
 
 /* ---------------- GPIO ---------------- */
@@ -174,7 +174,7 @@ void Board_Init(void)
     GPIOPinConfigure(GPIO_PA0_U0RX);
     GPIOPinConfigure(GPIO_PA1_U0TX);
     GPIOPinTypeUART(GPIO_PORTA_BASE, GPIO_PIN_0 | GPIO_PIN_1);
-    UARTConfigSetExpClk(UART0_BASE, SysCtlClockGet(), 115200,
+    UARTConfigSetExpClk(UART0_BASE, SYS_CLK_HZ, 115200,
                         UART_CONFIG_WLEN_8 | UART_CONFIG_STOP_ONE |
                         UART_CONFIG_PAR_NONE);
     UARTFIFOEnable(UART0_BASE);
@@ -206,7 +206,7 @@ void Board_Init(void)
     TimerEnable(WTIMER0_BASE, TIMER_A);
 
     /* SysTick continues to supply the millisecond control loop. */
-    SysTickPeriodSet(SysCtlClockGet() / 1000UL);   /* 80000 计数 = 1ms */
+    SysTickPeriodSet(SYS_CLK_HZ / 1000UL);   /* 80000 计数 = 1ms */
     IntRegister(FAULT_SYSTICK, systick_isr);
     SysTickIntEnable();
     SysTickEnable();

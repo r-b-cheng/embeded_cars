@@ -1,0 +1,8 @@
+build/
+__pycache__/
+*.pyc
+data/turn_*.csv
+data/summary.csv
+data/errors.png
+data/icr.png
+
