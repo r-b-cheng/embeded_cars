@@ -1,0 +1,32 @@
+name: Active Sonar Android
+on:
+  push:
+    branches: ['feature/active-sonar-android-v0.1']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Run local sonar regression
+        run: make -C patrol active-sonar-test
+      - name: Run existing Android navigation regression
+        run: |
+          make -C patrol build/java/org/embeddedcars/patrol/NavigationTest.class
+          java -ea -cp patrol/build/java org.embeddedcars.patrol.NavigationTest
+      - name: Build Android APK
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          bash patrol/android/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: patrol-active-sonar-debug
+          path: patrol/dist/patrol-debug.apk
+          if-no-files-found: error
