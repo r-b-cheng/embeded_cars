@@ -2,7 +2,7 @@
 
 ## 安装与开始
 
-1. 打开本分支的 [Active Sonar Android Actions](https://github.com/r-b-cheng/embeded_cars/actions/workflows/active-sonar-android.yml)，选择成功的运行，在 Artifacts 下载 `patrol-active-sonar-debug`，解压并安装 `patrol-active-sonar-debug.apk`。已有成功构建：[0c752c0](https://github.com/r-b-cheng/embeded_cars/actions/runs/47786797007)。
+1. 打开本分支的 [Active Sonar Android Actions](https://github.com/r-b-cheng/embeded_cars/actions/workflows/active-sonar-android.yml)，选择成功的运行，在 Artifacts 下载 `patrol-active-sonar-debug`，解压并安装 `patrol-active-sonar-debug.apk`。已通过 Java 与 C 固件协议联动的成功构建：[39442ae](https://github.com/r-b-cheng/embeded_cars/actions/runs/47787406815)。
 2. CI 测试包为独立 Android 应用 `org.embeddedcars.patrol.activesonar`，显示名「小车主动建图」。保留原巡逻 App 及其地图、日志；启动前关闭原 App，避免占用热点 TCP 7071。CI 每次生成独立 debug 签名，后续试验包若签名不同，只能卸载旧的**试验包**再安装（先导出其日志）；不要卸载原 App。
 3. 使用原有热点和最新双轮 IMU 固件连接。支持 K/I 完整遥测。停车后在「外设」选自动扫描、开启超声，关闭「仅保留 5 cm 停车保护」；如提示待确认地图起点，先完成确认。等待 IMU 就绪和停车确认。无需更改本次建图 MCU 固件。
 4. 在平整封闭地面测试。以两驱动轮轴中点标记起点和车头角度；确认车身中心周围半径 40 cm 的全高及地面无遮挡（包括后方），远离楼梯、宠物和人员。保持目视监护，随时可按车端 SW1 或 App「停车」。HC-SR04 存在盲区，程序不能保证真实安全。
@@ -37,9 +37,11 @@ javac --release 8 -encoding UTF-8 -cp patrol/build/java -d patrol/build/java pat
 python3 patrol/tests/active_sonar_protocol.py
 ```
 
-成功构建 0c752c0 的同观测对照：24 组（4 场景、15/30°、3 个随机种子），墙体匹配容差 100 mm、半径 2.5 m；单射线 F1 0.2903，扇形 0.4210，扇形+圆弧裁剪 0.4210。24 组都移动并在模型内返回，零模拟碰撞，实际最大平移约 100 mm。专项测试验证两次独立空闲证据可删除虚假圆弧点，同时保留真实候选；综合场景中没有证明裁剪额外提高 F1。运动模型没有真实地面打滑、安装误差、镜面反射或多径；宿主 JVM/CI APK 构建不能代替实际手机、真车测试。现阶段不要合并到主分支或用于无人监管场景。
+成功构建 0c752c0 的同观测对照：24 组（4 场景、15/30°、3 个随机种子），墙体匹配容差 100 mm、半径 2.5 m；单射线 F1 0.2903，扇形 0.4210，扇形+圆弧裁剪 0.4210。24 组都移动并在模型内返回，零模拟碰撞，实际最大平移约 100 mm。专项测试验证两次独立空闲证据可删除虚假圆弧点，同时保留真实候选；综合场景中没有证明裁剪额外提高 F1。运动模型没有真实地面打滑、安装误差、镜面反射或多径；宿主 JVM/CI APK 构建不能代替实际手机、真车测试。当前按用户要求将实验功能合入主分支，仍不得用于无人监管场景。
 
 参考：
 - Moravec, Elfes, [High Resolution Maps from Wide Angle Sonar](https://publications.ri.cmu.edu/high-resolution-maps-from-wide-angle-sonar), ICRA 1985.
 - Silver et al., [Arc Carving: Obtaining Accurate, Low Latency Maps from Ultrasonic Range Sensors](https://publications.ri.cmu.edu/arc-carving-obtaining-accurate-low-latency-maps-from-ultrasonic-range-sensors), ICRA 2004.
 - Yamauchi, *A Frontier-Based Approach for Autonomous Exploration*, CIRA 1997. 本实现仅使用可达候选和可见不确定格的近似信息收益，非完整互信息优化。
+
+联动验收（39442ae）：K 协议 Java 控制器接现有 C 固件模拟器，3 个观测位置、12 个扫描视角，模拟真值返程 (1,-1) mm，最大活动半径 99.8 mm、碰撞 0；APK 编译和签名通过。真实手机与实车尚未验收。主分支已有的波束实测标定资料未自动改变本版声束参数。

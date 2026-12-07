@@ -1,0 +1,126 @@
+clip,source,label,split,start_sample,end_sample
+clips/train/go_straight_00.wav,go straight.mp3,1,train,1040,9040
+clips/train/go_straight_01.wav,go straight.mp3,1,train,15360,24880
+clips/train/go_straight_02.wav,go straight.mp3,1,train,31840,41040
+clips/val/go_straight_03.wav,go straight.mp3,1,val,49200,56640
+clips/test/go_straight_04.wav,go straight.mp3,1,test,61920,71600
+clips/train/go_straight_05.wav,go straight.mp3,1,train,76720,86240
+clips/train/go_straight_06.wav,go straight.mp3,1,train,92480,100080
+clips/train/go_straight_07.wav,go straight.mp3,1,train,109680,119680
+clips/train/go_straight_08.wav,go straight.mp3,1,train,125280,134640
+clips/review/go_straight_09.wav,go straight.mp3,1,review,137120,143360
+clips/val/go_straight_10.wav,go straight.mp3,1,val,147280,156720
+clips/test/go_straight_11.wav,go straight.mp3,1,test,162800,171680
+clips/review/turn_left_00.wav,turn left.mp3,2,review,0,5200
+clips/train/turn_left_01.wav,turn left.mp3,2,train,10320,20160
+clips/train/turn_left_02.wav,turn left.mp3,2,train,25840,35680
+clips/train/turn_left_03.wav,turn left.mp3,2,train,42320,52320
+clips/train/turn_left_04.wav,turn left.mp3,2,train,59440,69440
+clips/val/turn_left_05.wav,turn left.mp3,2,val,75280,85040
+clips/test/turn_left_06.wav,turn left.mp3,2,test,98240,107680
+clips/test/turn_left_07.wav,turn left.mp3,2,test,120400,129040
+clips/train/turn_left_08.wav,turn left.mp3,2,train,136480,143920
+clips/train/turn_left_09.wav,turn left.mp3,2,train,150880,157760
+clips/train/turn_left_10.wav,turn left.mp3,2,train,165840,172160
+clips/train/turn_left_11.wav,turn left.mp3,2,train,180880,188160
+clips/val/turn_left_12.wav,turn left.mp3,2,val,196960,204080
+clips/hard_negative/turn_left_13.wav,turn left.mp3,0,hard_negative,211280,218400
+clips/test/turn_left_14.wav,turn left.mp3,2,test,224960,232000
+clips/train/turn_right_00.wav,turn right.mp3,3,train,0,6640
+clips/train/turn_right_01.wav,turn right.mp3,3,train,15280,22400
+clips/train/turn_right_02.wav,turn right.mp3,3,train,31280,38400
+clips/train/turn_right_03.wav,turn right.mp3,3,train,46240,54080
+clips/train/turn_right_04.wav,turn right.mp3,3,train,62080,69440
+clips/train/turn_right_05.wav,turn right.mp3,3,train,75760,84800
+clips/val/turn_right_06.wav,turn right.mp3,3,val,91280,99200
+clips/val/turn_right_07.wav,turn right.mp3,3,val,107360,116320
+clips/test/turn_right_08.wav,turn right.mp3,3,test,123040,131680
+clips/test/turn_right_09.wav,turn right.mp3,3,test,137440,146320
+clips/test/turn_right_10.wav,turn right.mp3,3,test,153360,161520
+clips/train/turn_right_11.wav,turn right.mp3,3,train,169200,176480
+clips/train/turn_right_12.wav,turn right.mp3,3,train,184800,192720
+clips/train/turn_right_13.wav,turn right.mp3,3,train,199280,206720
+clips/train/turn_right_14.wav,turn right.mp3,3,train,214000,223040
+clips/train/turn_right_15.wav,turn right.mp3,3,train,228560,236640
+clips/train/turn_right_16.wav,turn right.mp3,3,train,242800,250080
+clips/val/turn_right_17.wav,turn right.mp3,3,val,255680,265200
+clips/val/turn_right_18.wav,turn right.mp3,3,val,271600,280400
+clips/test/turn_right_19.wav,turn right.mp3,3,test,286320,295840
+clips/test/turn_right_20.wav,turn right.mp3,3,test,299200,309200
+clips/hard_negative/turn_right_21.wav,turn right.mp3,0,hard_negative,313680,326480
+clips/review/reversing_00.wav,reversing.mp3,4,review,0,3280
+clips/train/reversing_01.wav,reversing.mp3,4,train,10800,19440
+clips/train/reversing_02.wav,reversing.mp3,4,train,25920,34480
+clips/train/reversing_03.wav,reversing.mp3,4,train,40000,48720
+clips/train/reversing_04.wav,reversing.mp3,4,train,53360,60000
+clips/train/reversing_05.wav,reversing.mp3,4,train,66080,72800
+clips/train/reversing_06.wav,reversing.mp3,4,train,79200,85840
+clips/train/reversing_07.wav,reversing.mp3,4,train,91920,98640
+clips/val/reversing_08.wav,reversing.mp3,4,val,106000,114640
+clips/test/reversing_09.wav,reversing.mp3,4,test,117120,124960
+clips/test/reversing_10.wav,reversing.mp3,4,test,132960,142080
+clips/train/reversing_11.wav,reversing.mp3,4,train,146000,154960
+clips/train/reversing_12.wav,reversing.mp3,4,train,158400,167360
+clips/train/reversing_13.wav,reversing.mp3,4,train,170560,179600
+clips/train/reversing_14.wav,reversing.mp3,4,train,183920,192960
+clips/train/reversing_15.wav,reversing.mp3,4,train,196400,207040
+clips/train/reversing_16.wav,reversing.mp3,4,train,208080,217040
+clips/val/reversing_17.wav,reversing.mp3,4,val,220480,229200
+clips/val/reversing_18.wav,reversing.mp3,4,val,233040,242000
+clips/test/reversing_19.wav,reversing.mp3,4,test,245520,254000
+clips/test/reversing_20.wav,reversing.mp3,4,test,257200,266160
+clips/test/reversing_21.wav,reversing.mp3,4,test,269360,278560
+clips/train/stop_00.wav,stop.mp3,5,train,7920,16560
+clips/train/stop_01.wav,stop.mp3,5,train,22720,31120
+clips/train/stop_02.wav,stop.mp3,5,train,36000,45120
+clips/train/stop_03.wav,stop.mp3,5,train,49200,57200
+clips/train/stop_04.wav,stop.mp3,5,train,62560,70640
+clips/train/stop_05.wav,stop.mp3,5,train,75120,84000
+clips/val/stop_06.wav,stop.mp3,5,val,88560,96640
+clips/review/stop_07.wav,stop.mp3,5,review,97760,101680
+clips/test/stop_08.wav,stop.mp3,5,test,101680,109520
+clips/test/stop_09.wav,stop.mp3,5,test,116000,122160
+clips/train/stop_10.wav,stop.mp3,5,train,125920,134720
+clips/review/stop_11.wav,stop.mp3,5,review,134720,138400
+clips/train/stop_12.wav,stop.mp3,5,train,140720,145760
+clips/train/stop_13.wav,stop.mp3,5,train,153360,160480
+clips/train/stop_14.wav,stop.mp3,5,train,166080,171120
+clips/train/stop_15.wav,stop.mp3,5,train,178960,184080
+clips/train/stop_16.wav,stop.mp3,5,train,191840,196640
+clips/train/stop_17.wav,stop.mp3,5,train,205120,209680
+clips/val/stop_18.wav,stop.mp3,5,val,216800,222320
+clips/test/stop_19.wav,stop.mp3,5,test,230080,234880
+clips/test/stop_20.wav,stop.mp3,5,test,245120,249520
+clips/train/turn_left2_00.wav,turn left2.mp3,2,train,3200,14640
+clips/train/turn_left2_01.wav,turn left2.mp3,2,train,18560,29920
+clips/train/turn_left2_02.wav,turn left2.mp3,2,train,35120,46560
+clips/train/turn_left2_03.wav,turn left2.mp3,2,train,50400,61360
+clips/train/turn_left2_04.wav,turn left2.mp3,2,train,65920,76880
+clips/train/turn_left2_05.wav,turn left2.mp3,2,train,81600,92640
+clips/train/turn_left2_06.wav,turn left2.mp3,2,train,97680,108800
+clips/train/turn_left2_07.wav,turn left2.mp3,2,train,112400,123200
+clips/train/turn_left2_08.wav,turn left2.mp3,2,train,127360,138720
+clips/train/turn_left2_09.wav,turn left2.mp3,2,train,142640,155360
+clips/train/turn_left2_10.wav,turn left2.mp3,2,train,160240,170800
+clips/val/turn_left2_11.wav,turn left2.mp3,2,val,176080,188800
+clips/val/turn_left2_12.wav,turn left2.mp3,2,val,192800,203520
+clips/test/turn_left2_13.wav,turn left2.mp3,2,test,208240,219120
+clips/test/turn_left2_14.wav,turn left2.mp3,2,test,225440,236640
+clips/test/turn_left2_15.wav,turn left2.mp3,2,test,241280,252320
+clips/test/turn_left2_16.wav,turn left2.mp3,2,test,257760,268320
+clips/train/turn_right2_00.wav,turn right2.mp3,3,train,6800,18080
+clips/train/turn_right2_01.wav,turn right2.mp3,3,train,21600,33040
+clips/train/turn_right2_02.wav,turn right2.mp3,3,train,37280,48320
+clips/train/turn_right2_03.wav,turn right2.mp3,3,train,51920,63280
+clips/train/turn_right2_04.wav,turn right2.mp3,3,train,67520,78720
+clips/train/turn_right2_05.wav,turn right2.mp3,3,train,83680,94720
+clips/train/turn_right2_06.wav,turn right2.mp3,3,train,100400,112160
+clips/train/turn_right2_07.wav,turn right2.mp3,3,train,116160,126640
+clips/train/turn_right2_08.wav,turn right2.mp3,3,train,132320,143600
+clips/train/turn_right2_09.wav,turn right2.mp3,3,train,151280,162160
+clips/val/turn_right2_10.wav,turn right2.mp3,3,val,166400,177520
+clips/val/turn_right2_11.wav,turn right2.mp3,3,val,182960,193520
+clips/test/turn_right2_12.wav,turn right2.mp3,3,test,197280,208480
+clips/test/turn_right2_13.wav,turn right2.mp3,3,test,213120,223600
+clips/test/turn_right2_14.wav,turn right2.mp3,3,test,229280,240320
+clips/test/turn_right2_15.wav,turn right2.mp3,3,test,245280,254720

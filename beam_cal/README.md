@@ -73,21 +73,34 @@ make TIVAWARE='C:\ti\TivaWare_C_Series-2.2.0.295'
 .\build.ps1 -TivaWare 'C:\ti\TivaWare_C_Series-2.2.0.295'
 ```
 
-烧录：用 LM Flash Programmer（ICDI，`EK-TM4C123GXL`）或 CCS/UniFlash，
-把 `build/beam_cal.bin` 写到 **0x00000000**，擦除必要页并校验后复位。
-烧录会覆盖板上现有固件，先按现有流程备份。
+### 无 TivaWare 的裸机版本（本次台架实测使用）
 
-> 本目录尚未在实机烧录验证：当前开发机没有 Arm 工具链和 TivaWare，
-> 只完成了 Python 全流程与单元测试。固件复用了 `Board_Init`、`clib_ultrasonic`
-> 和 `servo_sg90` 启动文件，第一次上板请先空载观察串口输出。
+如果只装了 `arm-none-eabi-gcc`、没有 TivaWare，可以构建自包含的
+`firmware/main_bare.c`（16 MHz PIOSC、UART0、PC7 舵机、PA2/PB2 超声）：
+
+```bash
+make bare
+# 输出 build/beam_cal_bare.bin
+```
+
+该版本已于 2026-12-07 在 EK-TM4C123GXL 上烧录并完成真实扫描；
+串口输出格式与 `build/beam_cal.bin` 相同。TivaWare 版本在本开发机未烧录。
+
+烧录：用 LM Flash Programmer（ICDI，`EK-TM4C123GXL`）、CCS/UniFlash，
+或 CCS Scripting 把 `build/beam_cal_bare.bin` 写到 **0x00000000**，
+擦除必要页并校验后复位。烧录会覆盖板上现有固件，先按现有流程备份。
+
+> 本次实测数据与生成的栅格保存在 [`data/measured/`](data/measured/README.md)，
+> 包含原始串口日志、扫描 CSV、单距离模型和扇形栅格。
 
 ## 4. 串口与快速自检
 
 用任意串口工具打开板载 DEBUG USB 的 COM 口（115200 8N1），应看到：
 
 ```text
-#BEAMCAL 1 firmware=beam_cal
-# beam_cal commands: s=sweep  c=center  h=help  ?=parameters
+#BEAMCAL 1 firmware=beam_cal_bare
+# Output: S <sweep> <sample> <angle_mdeg> <valid> <echo_us> <distance_mm>
+# commands: s=sweep  t=single  d=diag  c=center  h=help  ?=parameters
 # PARAM range=-45..45 step=2 samples=20 period_ms=70 settle_ms=150 angles=46 center_us=1500 per_deg_us=11.11
 #READY
 ```
@@ -105,7 +118,9 @@ S 1 1 -45000 0 0 -1
 
 - 每行 7 个字段：`S 扫描号 样本号 角度(毫度) 有效 回波µs 距离mm`。
 - `有效=1` 仅表示回波宽度在 116–23320 µs 内；是否「距离正确」由 PC 端按已知目标距离判断。
-- `c` 回中，`h` 帮助，`?` 打印参数。
+- `c` 回中，`t` 中心单次测量，`d` 回波诊断，`h` 帮助，`?` 打印参数。
+- **注意**：从 −45° 起、步长 2° 得到的是 −45,−43,…,−1,+1,…,+45，**没有 0°**。
+  下一次固件会在中心补一个 0° 采样点，再做干净波束标定。
 
 采样间隔在固件里是 **70 ms**（实验下限 60 ms，留 10 ms 余量）；如需更慢，
 改 `beam_cal_config.h` 的 `BEAMCAL_SAMPLE_PERIOD_MS` 后重新编译。

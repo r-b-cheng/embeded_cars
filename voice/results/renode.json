@@ -1,0 +1,634 @@
+{
+  "finish_peak_us": 5887,
+  "frame_peak_us": 458,
+  "finish_calls": 101,
+  "max_interval": 15,
+  "dispatch_peak_us": 5918,
+  "voice_heap_high_water": 0,
+  "stack_high_water_bytes": 1552,
+  "cpu_mips": 80,
+  "test_commands": 27,
+  "recorded_pause_controls": 6,
+  "field_reference_cases": 60,
+  "field_extra_cases": 5,
+  "cases": [
+    {
+      "clip": "clips/test/go_straight_04.wav",
+      "truth": "STRAIGHT",
+      "recognized": "STRAIGHT",
+      "command": "F 55 0"
+    },
+    {
+      "clip": "clips/test/go_straight_11.wav",
+      "truth": "STRAIGHT",
+      "recognized": "STRAIGHT",
+      "command": "F 55 0"
+    },
+    {
+      "clip": "clips/test/turn_left_06.wav",
+      "truth": "LEFT90",
+      "recognized": "LEFT90",
+      "command": "A 1 90 60 0"
+    },
+    {
+      "clip": "clips/test/turn_left_07.wav",
+      "truth": "LEFT90",
+      "recognized": "LEFT90",
+      "command": "A 2 90 60 0"
+    },
+    {
+      "clip": "clips/test/turn_left_14.wav",
+      "truth": "LEFT90",
+      "recognized": "LEFT90",
+      "command": "A 3 90 60 0"
+    },
+    {
+      "clip": "clips/test/turn_right_08.wav",
+      "truth": "RIGHT90",
+      "recognized": "RIGHT90",
+      "command": "A 4 -90 60 0"
+    },
+    {
+      "clip": "clips/test/turn_right_09.wav",
+      "truth": "RIGHT90",
+      "recognized": "RIGHT90",
+      "command": "A 5 -90 60 0"
+    },
+    {
+      "clip": "clips/test/turn_right_10.wav",
+      "truth": "RIGHT90",
+      "recognized": "RIGHT90",
+      "command": "A 6 -90 60 0"
+    },
+    {
+      "clip": "clips/test/turn_right_19.wav",
+      "truth": "RIGHT90",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "clips/test/turn_right_20.wav",
+      "truth": "RIGHT90",
+      "recognized": "RIGHT90",
+      "command": "A 7 -90 60 0"
+    },
+    {
+      "clip": "clips/test/reversing_09.wav",
+      "truth": "REVERSE",
+      "recognized": "REVERSE",
+      "command": "B 50 1"
+    },
+    {
+      "clip": "clips/test/reversing_10.wav",
+      "truth": "REVERSE",
+      "recognized": "REVERSE",
+      "command": "B 50 1"
+    },
+    {
+      "clip": "clips/test/reversing_19.wav",
+      "truth": "REVERSE",
+      "recognized": "REVERSE",
+      "command": "B 50 1"
+    },
+    {
+      "clip": "clips/test/reversing_20.wav",
+      "truth": "REVERSE",
+      "recognized": "REVERSE",
+      "command": "B 50 1"
+    },
+    {
+      "clip": "clips/test/reversing_21.wav",
+      "truth": "REVERSE",
+      "recognized": "REVERSE",
+      "command": "B 50 1"
+    },
+    {
+      "clip": "clips/test/stop_08.wav",
+      "truth": "STOP",
+      "recognized": "STOP",
+      "command": "S"
+    },
+    {
+      "clip": "clips/test/stop_09.wav",
+      "truth": "STOP",
+      "recognized": "STOP",
+      "command": "S"
+    },
+    {
+      "clip": "clips/test/stop_19.wav",
+      "truth": "STOP",
+      "recognized": "STOP",
+      "command": "S"
+    },
+    {
+      "clip": "clips/test/stop_20.wav",
+      "truth": "STOP",
+      "recognized": "STOP",
+      "command": "S"
+    },
+    {
+      "clip": "clips/test/turn_left2_13.wav",
+      "truth": "LEFT90",
+      "recognized": "LEFT90",
+      "command": "A 8 90 60 0"
+    },
+    {
+      "clip": "clips/test/turn_left2_14.wav",
+      "truth": "LEFT90",
+      "recognized": "LEFT90",
+      "command": "A 9 90 60 0"
+    },
+    {
+      "clip": "clips/test/turn_left2_15.wav",
+      "truth": "LEFT90",
+      "recognized": "LEFT90",
+      "command": "A 10 90 60 0"
+    },
+    {
+      "clip": "clips/test/turn_left2_16.wav",
+      "truth": "LEFT90",
+      "recognized": "LEFT90",
+      "command": "A 11 90 60 0"
+    },
+    {
+      "clip": "clips/test/turn_right2_12.wav",
+      "truth": "RIGHT90",
+      "recognized": "RIGHT90",
+      "command": "A 12 -90 60 0"
+    },
+    {
+      "clip": "clips/test/turn_right2_13.wav",
+      "truth": "RIGHT90",
+      "recognized": "RIGHT90",
+      "command": "A 13 -90 60 0"
+    },
+    {
+      "clip": "clips/test/turn_right2_14.wav",
+      "truth": "RIGHT90",
+      "recognized": "RIGHT90",
+      "command": "A 14 -90 60 0"
+    },
+    {
+      "clip": "clips/test/turn_right2_15.wav",
+      "truth": "RIGHT90",
+      "recognized": "RIGHT90",
+      "command": "A 15 -90 60 0"
+    },
+    {
+      "clip": "clips/hard_negative/turn_left_13.wav",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "clips/hard_negative/turn_right_21.wav",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "pauses/turn_left2_13.wav",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "pauses/turn_left2_14.wav",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "pauses/turn_left2_15.wav",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "pauses/turn_right2_12.wav",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "pauses/turn_right2_13.wav",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "pauses/turn_right2_14.wav",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/368000-376000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/376000-384000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/384000-392000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/392000-400000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/400000-408000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/408000-416000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/416000-424000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/424000-432000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/432000-440000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/440000-448000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/448000-456000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/456000-464000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/848000-856000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/856000-864000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/864000-872000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/872000-880000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/880000-888000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/888000-896000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/896000-904000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/904000-912000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/912000-920000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/920000-928000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/928000-936000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/936000-944000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/1328000-1336000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/1336000-1344000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/1344000-1352000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/1352000-1360000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/1360000-1368000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/1368000-1376000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/1376000-1384000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/1384000-1392000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/1392000-1400000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/1400000-1408000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/1408000-1416000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/1416000-1424000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/1808000-1816000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/1816000-1824000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/1824000-1832000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/1832000-1840000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/1840000-1848000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/1848000-1856000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/1856000-1864000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/1864000-1872000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/1872000-1880000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/1880000-1888000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/1888000-1896000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/1896000-1904000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/2288000-2296000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/2296000-2304000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/2304000-2312000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/2312000-2320000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/2320000-2328000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/2328000-2336000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/2336000-2344000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/2344000-2352000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/2352000-2360000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/2360000-2368000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/2368000-2376000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/2376000-2384000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/384000-396000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/850000-858000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/1388000-1390000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/2344000-2346000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "environment/2346000-2354000",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "silence",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "bad_crc",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "too_short",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    }
+  ]
+}

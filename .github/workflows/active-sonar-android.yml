@@ -1,12 +1,16 @@
 name: Active Sonar Android
 on:
   push:
-    branches: ['feature/active-sonar-android-v0.1']
+    branches: [main, 'feature/active-sonar-android-v0.1']
+    paths:
+      - 'patrol/**'
+      - 'voice/patrol.mk'
+      - '.github/workflows/active-sonar-android.yml'
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: active-sonar-android
+  group: active-sonar-android-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   test-and-build:
