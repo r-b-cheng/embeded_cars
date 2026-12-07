@@ -5,12 +5,17 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: active-sonar-android
+  cancel-in-progress: true
 jobs:
   test-and-build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -21,12 +26,32 @@ jobs:
         run: |
           make -C patrol build/java/org/embeddedcars/patrol/NavigationTest.class
           java -ea -cp patrol/build/java org.embeddedcars.patrol.NavigationTest
-      - name: Build Android APK
+      - uses: android-actions/setup-android@v3
+      - name: Build isolated Android test APK
         run: |
           sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          # Use a different package/authority to preserve users' existing APK,
+          # maps, and logs despite CI's independent debug signing certificate.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('patrol/android/AndroidManifest.xml')
+          s = p.read_text()
+          s = s.replace('package="org.embeddedcars.patrol"', 'package="org.embeddedcars.patrol.activesonar"')
+          for name in ('MainActivity', 'VisionActivity', 'PilotProvider'):
+              s = s.replace('android:name=".'+name+'"', 'android:name="org.embeddedcars.patrol.'+name+'"')
+          s = s.replace('org.embeddedcars.patrol.pilot"', 'org.embeddedcars.patrol.activesonar.pilot"')
+          s = s.replace('android:label="小车巡逻"', 'android:label="小车主动建图"')
+          s = s.replace('android:versionName="0.27"', 'android:versionName="0.28-active-sonar"')
+          s = s.replace('android:versionCode="27"', 'android:versionCode="28"')
+          p.write_text(s)
+          PY
           bash patrol/android/build.sh
+          mv patrol/dist/patrol-debug.apk patrol/dist/patrol-active-sonar-debug.apk
+          sha256sum patrol/dist/patrol-active-sonar-debug.apk | tee patrol/dist/active-sonar-sha256.txt
       - uses: actions/upload-artifact@v4
         with:
           name: patrol-active-sonar-debug
-          path: patrol/dist/patrol-debug.apk
+          path: |
+            patrol/dist/patrol-active-sonar-debug.apk
+            patrol/dist/active-sonar-sha256.txt
           if-no-files-found: error
