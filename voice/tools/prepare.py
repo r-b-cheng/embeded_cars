@@ -1,4 +1,4 @@
-"""Split repeats from the five source tracks and retain uncertain events for review."""
+"""Split repeats from the supplied source tracks and retain uncertain events for review."""
 
 import argparse
 import csv
@@ -60,8 +60,12 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("sources", type=Path)
     args = parser.parse_args()
-    rows, hashes = [], []
-    for label, name in enumerate(NAMES, 1):
+    rows, hashes, pauses = [], [], []
+    tracks = list(enumerate(NAMES, 1))
+    for label, name in [(2, "turn left2"), (3, "turn right2")]:
+        if (args.sources / (name + ".mp3")).is_file():
+            tracks.append((label, name))
+    for label, name in tracks:
         src = args.sources / (name + ".mp3")
         digest = hashlib.sha256(src.read_bytes()).hexdigest()
         original = digest == ORIGINAL_HASHES.get(src.name)
@@ -90,7 +94,13 @@ def main():
             original and any(lo <= a / 100 < hi for lo, hi in REVIEW.get(name, []))
             for a, _ in spans
         ]
-        split = assign(len(spans) - sum(review))
+        usable = len(spans) - sum(review)
+        if name in ("turn left2", "turn right2"):
+            if usable < 7:
+                raise ValueError(f"Too few phrases to split {src.name}: {usable}")
+            split = iter(["train"] * (usable - 6) + ["val"] * 2 + ["test"] * 4)
+        else:
+            split = assign(usable)
         for i, (a, b) in enumerate(spans):
             # Include weak consonants on both sides, keeping adjacent slices disjoint.
             start = max(0, a - 20, (spans[i - 1][1] + a) // 2 if i else 0) * 80
@@ -113,6 +123,22 @@ def main():
             dest.parent.mkdir(exist_ok=True, parents=True)
             wavfile.write(dest, 8000, x[start:end])
             rows.append([path.as_posix(), src.name, target, fold, start, end])
+        if name in ("turn left2", "turn right2"):
+            reserved = [r for r in rows if r[1] == src.name and r[3] == "test"]
+            for previous, following in zip(reserved, reserved[1:]):
+                # Use only gaps between two held-out commands, outside both padded crops.
+                a, b = previous[5], following[4]
+                if b - a < 960:
+                    continue
+                path = Path("pauses") / Path(previous[0]).name
+                dest = ROOT / "build" / path
+                dest.parent.mkdir(exist_ok=True, parents=True)
+                wavfile.write(dest, 8000, x[a:b])
+                pauses.append([path.as_posix(), src.name, a, b])
+    with (ROOT / "results" / "pauses.csv").open("w") as f:
+        w = csv.writer(f, lineterminator="\n")
+        w.writerow(["clip", "source", "start_sample", "end_sample"])
+        w.writerows(pauses)
     with (ROOT / "results" / "segments.csv").open("w") as f:
         w = csv.writer(f, lineterminator="\n")
         w.writerow(["clip", "source", "label", "split", "start_sample", "end_sample"])

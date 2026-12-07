@@ -93,6 +93,11 @@ def main():
         (r["example"], read_clip(ROOT / "build" / r["example"]), 0, 0, False)
         for r in checks
     )
+    with (ROOT / "results/pauses.csv").open() as f:
+        pauses = list(csv.DictReader(f))
+    samples.extend(
+        (r["clip"], read_clip(ROOT / "build" / r["clip"]), 0, 0, False) for r in pauses
+    )
     samples.extend(
         [
             ("silence", b"\xff" * 3000, 0, 0, False),
@@ -117,9 +122,9 @@ def main():
         )
         args = []
         for name, audio, _, _, _ in samples:
-            if not name.startswith("clips/"):
+            if not name.startswith(("clips/", "pauses/")):
                 continue
-            stem = Path(name).stem
+            stem = name.replace("/", "_")
             raw = tmp / (stem + ".pcm")
             frame = tmp / (stem + ".frame")
             with wave.open(str(ROOT / "build" / name)) as f:
@@ -240,7 +245,7 @@ def main():
         # A truncated packet stops motion, enters retry, and never produces a K reply.
         assert (
             wire.rstrip().endswith("AT+RST")
-            and values[2] == len(rows) + len(checks) + 1
+            and values[2] == len(rows) + len(checks) + len(pauses) + 1
         ), values
         used = len(stack.read_bytes().lstrip(b"\xa5"))  # painted exception/main stack
         report = {
@@ -248,6 +253,7 @@ def main():
             "stack_high_water_bytes": used,
             "cpu_mips": 80,
             "test_commands": len(rows),
+            "recorded_pause_controls": len(pauses),
             "cases": results,
         }
         if "--quick" not in sys.argv:

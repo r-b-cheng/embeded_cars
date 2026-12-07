@@ -1,13 +1,14 @@
 {
-  "finish_peak_us": 5608,
+  "finish_peak_us": 5628,
   "frame_peak_us": 458,
-  "finish_calls": 22,
+  "finish_calls": 36,
   "max_interval": 14,
-  "dispatch_peak_us": 5639,
+  "dispatch_peak_us": 5659,
   "voice_heap_high_water": 0,
   "stack_high_water_bytes": 1552,
   "cpu_mips": 80,
-  "test_commands": 19,
+  "test_commands": 27,
+  "recorded_pause_controls": 6,
   "cases": [
     {
       "clip": "clips/test/go_straight_04.wav",
@@ -30,32 +31,32 @@
     {
       "clip": "clips/test/turn_left_07.wav",
       "truth": "LEFT90",
-      "recognized": "UNKNOWN",
-      "command": "S"
+      "recognized": "LEFT90",
+      "command": "A 2 90 60 0"
     },
     {
       "clip": "clips/test/turn_left_14.wav",
       "truth": "LEFT90",
-      "recognized": "UNKNOWN",
-      "command": "S"
+      "recognized": "LEFT90",
+      "command": "A 3 90 60 0"
     },
     {
       "clip": "clips/test/turn_right_08.wav",
       "truth": "RIGHT90",
       "recognized": "RIGHT90",
-      "command": "A 2 -90 60 0"
+      "command": "A 4 -90 60 0"
     },
     {
       "clip": "clips/test/turn_right_09.wav",
       "truth": "RIGHT90",
       "recognized": "RIGHT90",
-      "command": "A 3 -90 60 0"
+      "command": "A 5 -90 60 0"
     },
     {
       "clip": "clips/test/turn_right_10.wav",
       "truth": "RIGHT90",
       "recognized": "RIGHT90",
-      "command": "A 4 -90 60 0"
+      "command": "A 6 -90 60 0"
     },
     {
       "clip": "clips/test/turn_right_19.wav",
@@ -66,14 +67,14 @@
     {
       "clip": "clips/test/turn_right_20.wav",
       "truth": "RIGHT90",
-      "recognized": "UNKNOWN",
-      "command": "S"
+      "recognized": "RIGHT90",
+      "command": "A 7 -90 60 0"
     },
     {
       "clip": "clips/test/reversing_09.wav",
       "truth": "REVERSE",
-      "recognized": "UNKNOWN",
-      "command": "S"
+      "recognized": "REVERSE",
+      "command": "B 50 1"
     },
     {
       "clip": "clips/test/reversing_10.wav",
@@ -124,6 +125,54 @@
       "command": "S"
     },
     {
+      "clip": "clips/test/turn_left2_13.wav",
+      "truth": "LEFT90",
+      "recognized": "LEFT90",
+      "command": "A 8 90 60 0"
+    },
+    {
+      "clip": "clips/test/turn_left2_14.wav",
+      "truth": "LEFT90",
+      "recognized": "LEFT90",
+      "command": "A 9 90 60 0"
+    },
+    {
+      "clip": "clips/test/turn_left2_15.wav",
+      "truth": "LEFT90",
+      "recognized": "LEFT90",
+      "command": "A 10 90 60 0"
+    },
+    {
+      "clip": "clips/test/turn_left2_16.wav",
+      "truth": "LEFT90",
+      "recognized": "LEFT90",
+      "command": "A 11 90 60 0"
+    },
+    {
+      "clip": "clips/test/turn_right2_12.wav",
+      "truth": "RIGHT90",
+      "recognized": "RIGHT90",
+      "command": "A 12 -90 60 0"
+    },
+    {
+      "clip": "clips/test/turn_right2_13.wav",
+      "truth": "RIGHT90",
+      "recognized": "RIGHT90",
+      "command": "A 13 -90 60 0"
+    },
+    {
+      "clip": "clips/test/turn_right2_14.wav",
+      "truth": "RIGHT90",
+      "recognized": "RIGHT90",
+      "command": "A 14 -90 60 0"
+    },
+    {
+      "clip": "clips/test/turn_right2_15.wav",
+      "truth": "RIGHT90",
+      "recognized": "RIGHT90",
+      "command": "A 15 -90 60 0"
+    },
+    {
       "clip": "clips/hard_negative/turn_left_13.wav",
       "truth": "UNKNOWN",
       "recognized": "UNKNOWN",
@@ -131,6 +180,42 @@
     },
     {
       "clip": "clips/hard_negative/turn_right_21.wav",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "pauses/turn_left2_13.wav",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "pauses/turn_left2_14.wav",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "pauses/turn_left2_15.wav",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "pauses/turn_right2_12.wav",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "pauses/turn_right2_13.wav",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "pauses/turn_right2_14.wav",
       "truth": "UNKNOWN",
       "recognized": "UNKNOWN",
       "command": "S"

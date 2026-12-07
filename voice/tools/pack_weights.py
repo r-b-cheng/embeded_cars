@@ -15,10 +15,11 @@ for layer in range(6):
         blob.extend(struct.pack(f"<{len(values)}{fmt}", *values))
     scale = float(re.search(rf" s{layer} = (.+?)f;", source)[1])
     blob.extend(struct.pack("<f", scale))
-threshold = float(re.search(r" reject_margin = (.+?)f;", source)[1])
-blob.extend(struct.pack("<f", threshold))
+for name in ("reject_margin", "motion_known_margin", "stop_known_margin"):
+    threshold = float(re.search(rf" {name} = (.+?)f;", source)[1])
+    blob.extend(struct.pack("<f", threshold))
 (root / "dist").mkdir(exist_ok=True)
 (root / "dist/voice-weights.bin").write_bytes(blob)
 print(
-    f"Exported {len(blob)} bytes including all biases, scales and rejection threshold."
+    f"Exported {len(blob)} bytes including all biases, scales and rejection thresholds."
 )

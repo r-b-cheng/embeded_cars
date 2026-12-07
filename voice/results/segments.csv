@@ -91,3 +91,36 @@ clips/train/stop_17.wav,stop.mp3,5,train,205120,209680
 clips/val/stop_18.wav,stop.mp3,5,val,216800,222320
 clips/test/stop_19.wav,stop.mp3,5,test,230080,234880
 clips/test/stop_20.wav,stop.mp3,5,test,245120,249520
+clips/train/turn_left2_00.wav,turn left2.mp3,2,train,3200,14640
+clips/train/turn_left2_01.wav,turn left2.mp3,2,train,18560,29920
+clips/train/turn_left2_02.wav,turn left2.mp3,2,train,35120,46560
+clips/train/turn_left2_03.wav,turn left2.mp3,2,train,50400,61360
+clips/train/turn_left2_04.wav,turn left2.mp3,2,train,65920,76880
+clips/train/turn_left2_05.wav,turn left2.mp3,2,train,81600,92640
+clips/train/turn_left2_06.wav,turn left2.mp3,2,train,97680,108800
+clips/train/turn_left2_07.wav,turn left2.mp3,2,train,112400,123200
+clips/train/turn_left2_08.wav,turn left2.mp3,2,train,127360,138720
+clips/train/turn_left2_09.wav,turn left2.mp3,2,train,142640,155360
+clips/train/turn_left2_10.wav,turn left2.mp3,2,train,160240,170800
+clips/val/turn_left2_11.wav,turn left2.mp3,2,val,176080,188800
+clips/val/turn_left2_12.wav,turn left2.mp3,2,val,192800,203520
+clips/test/turn_left2_13.wav,turn left2.mp3,2,test,208240,219120
+clips/test/turn_left2_14.wav,turn left2.mp3,2,test,225440,236640
+clips/test/turn_left2_15.wav,turn left2.mp3,2,test,241280,252320
+clips/test/turn_left2_16.wav,turn left2.mp3,2,test,257760,268320
+clips/train/turn_right2_00.wav,turn right2.mp3,3,train,6800,18080
+clips/train/turn_right2_01.wav,turn right2.mp3,3,train,21600,33040
+clips/train/turn_right2_02.wav,turn right2.mp3,3,train,37280,48320
+clips/train/turn_right2_03.wav,turn right2.mp3,3,train,51920,63280
+clips/train/turn_right2_04.wav,turn right2.mp3,3,train,67520,78720
+clips/train/turn_right2_05.wav,turn right2.mp3,3,train,83680,94720
+clips/train/turn_right2_06.wav,turn right2.mp3,3,train,100400,112160
+clips/train/turn_right2_07.wav,turn right2.mp3,3,train,116160,126640
+clips/train/turn_right2_08.wav,turn right2.mp3,3,train,132320,143600
+clips/train/turn_right2_09.wav,turn right2.mp3,3,train,151280,162160
+clips/val/turn_right2_10.wav,turn right2.mp3,3,val,166400,177520
+clips/val/turn_right2_11.wav,turn right2.mp3,3,val,182960,193520
+clips/test/turn_right2_12.wav,turn right2.mp3,3,test,197280,208480
+clips/test/turn_right2_13.wav,turn right2.mp3,3,test,213120,223600
+clips/test/turn_right2_14.wav,turn right2.mp3,3,test,229280,240320
+clips/test/turn_right2_15.wav,turn right2.mp3,3,test,245280,254720

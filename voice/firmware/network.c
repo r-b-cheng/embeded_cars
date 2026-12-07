@@ -29,7 +29,7 @@ static int dot(const int8_t *a, const int8_t *b, unsigned n) {
     return sum;
 }
 
-int voice_predict(const int8_t input[VOICE_INPUTS], float *margin) {
+int voice_scores(const int8_t input[VOICE_INPUTS], float *margin, float *known_gap) {
     // Zero border supplies SAME padding. Reuse the depthwise row immediately.
     static int8_t first[VOICE_STEPS + 4][32];
     int32_t sums[5];
@@ -74,6 +74,7 @@ int voice_predict(const int8_t input[VOICE_INPUTS], float *margin) {
             second = s;
     }
     *margin = top - second;
+    *known_gap = top - sums[0] * s3;
     if (best == 2) {
         int8_t h[64];
         for (int j = 0; j < 64; j++)
@@ -88,11 +89,17 @@ int voice_predict(const int8_t input[VOICE_INPUTS], float *margin) {
     return best < 2 ? best : best + 1;
 }
 
+int voice_predict(const int8_t input[VOICE_INPUTS], float *margin) {
+    float known_gap;
+    return voice_scores(input, margin, &known_gap);
+}
+
 int voice_finish(void) {
     int8_t input[VOICE_INPUTS];
-    float margin;
+    float margin, known_gap;
     if (!voice_features(input))
         return UNKNOWN;
-    int label = voice_predict(input, &margin);
-    return margin >= reject_margin ? label : UNKNOWN;
+    int label = voice_scores(input, &margin, &known_gap);
+    float min_known = label == STOP ? stop_known_margin : motion_known_margin;
+    return margin >= reject_margin && known_gap >= min_known ? label : UNKNOWN;
 }

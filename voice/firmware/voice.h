@@ -13,5 +13,6 @@ void voice_begin(void);
 void voice_sample(uint8_t mulaw);
 int voice_features(int8_t out[VOICE_INPUTS]);
 int voice_predict(const int8_t input[VOICE_INPUTS], float *margin);
+int voice_scores(const int8_t input[VOICE_INPUTS], float *margin, float *known_gap);
 int voice_finish(void);
 #endif
