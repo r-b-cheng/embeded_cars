@@ -9,6 +9,9 @@ final class Frame {
     }
     final Ray[] rays = new Ray[3];
     int state, x, y, angle;
+    double preciseHeading;
+    boolean hasPreciseHeading;
+    double headingDegrees() { return hasPreciseHeading ? preciseHeading : angle; }
 
     boolean full, peripherals, sonarEnabled, diagnostics, rawSonar;
     int servoMode, imuDiag, sonarFlags;
@@ -59,7 +62,9 @@ final class Frame {
         f.x = Integer.parseInt(t[3]);
         f.y = Integer.parseInt(t[4]);
         int heading = Integer.parseInt(t[5]);
-        f.angle = command.startsWith("P ") ? (int)Math.round(heading / 1000.0) : heading;
+        f.hasPreciseHeading = command.startsWith("P ");
+        f.preciseHeading = f.hasPreciseHeading ? heading / 1000.0 : heading;
+        f.angle = (int)Math.round(f.preciseHeading);
         f.rawSonar = rawSonar;
         if (rawSonar) f.sonarFlags = Integer.parseInt(t[73]);
         f.diagnostics = t.length >= 70;

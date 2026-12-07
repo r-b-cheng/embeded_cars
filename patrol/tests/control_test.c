@@ -306,7 +306,10 @@ static void heading_and_reverse(void) {
         if (i == 1)
             assert(c.left == -45 && c.right == -55);
     }
-    assert(c.state == DRIVING && !c.left && !c.right && c.x < -100 && c.center_mm > 100);
+    /* One ~10.4 mm pulse interval is discarded on a powered reversal because
+       single-channel encoders cannot resolve coasting direction. Task progress
+       retains its legacy semantics; pose must not invent that interval. */
+    assert(c.state == DRIVING && !c.left && !c.right && c.x < -90 && c.x > -105 && c.center_mm > 100);
     assert(parse_request("4 U D 2 900 100 0", &r));
     apply_request(&c, &r, 245);
     assert(c.target == -100 && c.last_command == 240 && c.motion_pwm == 55);
@@ -980,7 +983,32 @@ static void sonar_escape(void) {
     assert(c.state == LINK_LOST && !c.left && !c.right);
 }
 
+static void signed_pose_feedback(void) {
+    const double tick = 204.2 * 1.021 / 20;
+    Car c = {.left = -70, .right = 70};
+    car_feedback(&c, 2, 1, 20, 10);
+    const double h = 10 * 3.141592653589793 / 180;
+    const double length = -tick / 2 * sin(h) / h;
+    assert(fabs(c.x - length * cos(h)) < 1e-4);
+    assert(fabs(c.y - length * sin(h)) < 1e-4);
+    assert(c.center_mm == 0); /* legacy pivot task-progress contract */
+    double x = c.x, y = c.y;
+    c.left = 70; c.right = -70;
+    car_feedback(&c, 3, 3, -10, 20);
+    assert(c.x == x && c.y == y); /* ambiguous first reversal interval */
+    car_feedback(&c, 5, 4, -10, 30);
+    assert(hypot(c.x-x,c.y-y) > 5); /* next signed interval is integrated */
+    c.left = c.right = 0;
+    x=c.x; y=c.y;
+    car_feedback(&c, 8, 8, 0, 1000);
+    assert(c.x == x && c.y == y); /* unpowered pushing direction unknown */
+    c = (Car){.left = -70, .right = 70};
+    car_feedback(&c, 10, 10, 90, 10);
+    assert(fabs(c.x)+fabs(c.y) < 1e-6); /* symmetric ideal pivot */
+}
+
 int main(void) {
+    signed_pose_feedback();
     safety();
     api();
     test_forward();

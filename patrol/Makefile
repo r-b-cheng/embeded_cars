@@ -94,6 +94,6 @@ include ../voice/patrol.mk
 active-sonar-test: build/java/org/embeddedcars/patrol/ActiveSonarTest.class
 	java -ea -cp build/java org.embeddedcars.patrol.ActiveSonarTest
 
-build/java/org/embeddedcars/patrol/ActiveSonarTest.class: tests/ActiveSonarTest.java $(addprefix $(JAVA_SRC)/,ActiveSonar.java Frame.java)
+build/java/org/embeddedcars/patrol/ActiveSonarTest.class: tests/ActiveSonarTest.java $(addprefix $(JAVA_SRC)/,ActiveSonar.java Frame.java PoseFusion.java SonarMatcher.java)
 	mkdir -p build/java
 	javac --release 8 -encoding UTF-8 -d build/java $^
