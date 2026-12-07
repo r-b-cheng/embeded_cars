@@ -35,6 +35,7 @@ final class ActiveSonar {
         final BitSet possibleHit=new BitSet(N*N);
         final HashSet<Long> used=new HashSet<>();
         int independentViews;
+        final boolean carving;
         static int id(double x,double y) {
             int i=(int)Math.round(x/CELL)+MID,j=(int)Math.round(y/CELL)+MID;
             return i<0||i>=N||j<0||j>=N?-1:i*N+j;
@@ -45,7 +46,8 @@ final class ActiveSonar {
             return (((long)Math.round(x/100)+1000)*2001+Math.round(y/100)+1000)*24+
                 Math.floorMod((int)Math.round(a/15),24);
         }
-        LocalMap(){Arrays.fill(lastFreeKey,-1);}
+        LocalMap(){this(true);}
+        LocalMap(boolean carving){this.carving=carving;Arrays.fill(lastFreeKey,-1);}
         void integrate(ArrayList<Reading> batch, double px,double py,double heading) {
             // Repeated telemetry and repeated scans at an unchanged view do not multiply confidence.
             if (!used.add(key(px,py,heading))) return;
@@ -79,7 +81,7 @@ final class ActiveSonar {
             }
             // Arc carving: remove contradicted candidate cells only from independent views,
             // with a second free observation. No invented center-ray hit.
-            for(Arc old:arcs){
+            if(carving) for(Arc old:arcs){
                 if(Math.hypot(old.x-px,old.y-py)<90 &&
                    Math.abs(wrap(old.a-heading))<25) continue;
                 for(int id=old.cells.nextSetBit(0);id>=0;id=old.cells.nextSetBit(id+1))
