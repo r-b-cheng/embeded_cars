@@ -63,6 +63,35 @@ def read_scan(path: str):
     return scan
 
 
+def plot_grid(grid, scan, pose, path: str) -> None:
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+    except ImportError:
+        print("[fan] matplotlib not installed; skipping plot", file=sys.stderr)
+        return
+    c = grid.config
+    x, y, yaw = pose
+    fig, ax = plt.subplots(figsize=(8, 5))
+    ax.imshow(grid.probability(), origin="lower",
+              extent=[c.x_min_mm, c.x_min_mm + c.width_mm,
+                      c.y_min_mm, c.y_min_mm + c.height_mm],
+              cmap="gray_r", vmin=0.0, vmax=1.0)
+    for bearing, distance, hit in scan:
+        angle = yaw + math.radians(bearing)
+        ax.plot([x, x + distance * math.cos(angle)],
+                [y, y + distance * math.sin(angle)],
+                color=("tab:red" if hit else "tab:blue"), lw=0.6, alpha=0.7)
+    ax.plot([x], [y], marker="o", color="tab:green", markersize=6)
+    ax.set_xlabel("x (mm)")
+    ax.set_ylabel("y (mm)")
+    ax.set_title("angle-weighted fan grid, p_occupied")
+    fig.tight_layout()
+    fig.savefig(path, dpi=140)
+    plt.close(fig)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", required=True, help="beam_model.json")
@@ -76,6 +105,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--sample-step-deg", type=float, default=2.0)
     parser.add_argument("--demo", action="store_true")
     parser.add_argument("--scan", help="CSV with bearing_deg,distance_mm,hit")
+    parser.add_argument("--plot", action="store_true")
     args = parser.parse_args(argv)
 
     model = DetectionModel.load_json(args.model)
@@ -99,6 +129,8 @@ def main(argv: list[str] | None = None) -> int:
 
     grid.to_pgm(args.out_prefix + ".pgm")
     grid.to_csv(args.out_prefix + ".csv")
+    if args.plot:
+        plot_grid(grid, scan, pose, args.out_prefix + ".png")
     hits = sum(1 for m in scan if m[2])
     print(f"[fan] pose=({x:g},{y:g},{yaw_deg:g} deg) rays={len(scan)} hits={hits}")
     print(f"[fan] grid {config.nx}x{config.ny} @ {args.cell_mm:g} mm")
