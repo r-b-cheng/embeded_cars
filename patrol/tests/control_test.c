@@ -953,6 +953,33 @@ static void stop_only_and_board_route(void) {
     assert(c.state == LINK_LOST && !c.left && !c.right);
 }
 
+static void sonar_escape(void) {
+    Car c = {.command = 'S', .feedback = true, .imu_ready = true, .sonar_stop_only = true};
+    Request r;
+    ranges(&c, 100, 45, 900, 900);
+    assert(car_command(&c, 'F', 101));
+    car_tick(&c, 101, false);
+    assert(c.state == BLOCKED && !c.left && !c.right);
+    assert(car_command(&c, 'L', 102));
+    car_tick(&c, 102, false);
+    assert(c.state == DRIVING && c.left < 0 && c.right > 0);
+    ranges(&c, 103, 45, 200, 900);
+    car_tick(&c, 103, false);
+    assert(c.state == BLOCKED && !c.left && !c.right);
+    assert(car_command(&c, 'R', 104));
+    car_tick(&c, 104, false);
+    assert(c.state == DRIVING && c.left > 0 && c.right < 0);
+    assert(car_command(&c, 'S', 105));
+    car_tick(&c, 105, false);
+    assert(parse_request("2 K B 60 1", &r));
+    apply_request(&c, &r, 106);
+    car_tick(&c, 106, false);
+    assert(c.state == DRIVING && c.left < 0 && c.right < 0);
+    assert(!c.sonar_bypass && c.sonar[FRONT].close_stop && c.sonar[LEFT].close_stop);
+    car_tick(&c, 757, false);
+    assert(c.state == LINK_LOST && !c.left && !c.right);
+}
+
 int main(void) {
     safety();
     api();
@@ -964,6 +991,7 @@ int main(void) {
     wall_clearance();
     sonar_confirmation();
     stop_only_and_board_route();
+    sonar_escape();
     diagnostic_sonar_angle();
     distance_stop_lead();
     encoder_diagnostics();

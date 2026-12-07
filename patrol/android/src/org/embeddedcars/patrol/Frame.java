@@ -32,6 +32,12 @@ final class Frame {
         return state == 0 && (!full || ("S".equals(applied) && pwmL == 0 && pwmR == 0 && fault == 0));
     }
 
+    static boolean continuesUptime(long previous, long current, long elapsed) {
+        if (previous < 0 || elapsed < 0) return false;
+        long boardElapsed = (current - previous) & 0xffffffffL;
+        return Math.abs(boardElapsed - elapsed) <= 1500;
+    }
+
     boolean fixedSonarAt(int degrees) {
         return parked() && peripherals && servoMode == 1 && sonarEnabled && servo == degrees;
     }

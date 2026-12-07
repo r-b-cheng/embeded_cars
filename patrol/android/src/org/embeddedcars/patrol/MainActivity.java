@@ -12,6 +12,7 @@ import android.util.AtomicFile;
 import java.io.*;
 import java.net.*;
 import java.util.Locale;
+import java.util.Objects;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -26,6 +27,7 @@ public final class MainActivity extends Activity {
     TextView info, ranges;
     Button link, pwmControl, reverseHold, reverseDistance, peripheralControl;
     final Handler ui = new Handler(Looper.getMainLooper());
+    final Runnable reconnect = this::openConnection;
     final ExecutorService worker = Executors.newSingleThreadExecutor();
     static final ThreadPoolExecutor mapWrites = new ThreadPoolExecutor(1,1,0,TimeUnit.SECONDS,
         new ArrayBlockingQueue<>(1),new ThreadPoolExecutor.DiscardOldestPolicy());
@@ -36,7 +38,7 @@ public final class MainActivity extends Activity {
     String task, pendingPeripheral;
     final java.util.ArrayList<Integer> boardRoute = new java.util.ArrayList<>();
     int boardRouteId, uploadedWaypoints, observedRouteId;
-    boolean boardRouteStop, skipReconnectAnchor;
+    boolean boardRouteStop, needsMapOrigin, reportRouteAfterReconnect;
     Integer diagnosticAngle;
     DriveLog log;
     SmartPilot smart;
@@ -44,10 +46,11 @@ public final class MainActivity extends Activity {
     long received;
     String sent = "S", wirePrefix = "";
     static final int EXPORT_LOG = 7, VISION_MAP = 8, MANUAL_MAP = 9;
-    boolean online, connecting;
+    boolean online, connecting, foreground, autoConnect = true;
     int motionPwm;
     char manual = 'S', desired = 'S';
-    String address;
+    String address, connectHost, anchorHost;
+    long anchorBoardMs = -1, anchorReceived;
     Frame last, latestImuEvent;
     AtomicFile file, manualFile;
     long saved, noRangeSince, initialStopSince;
@@ -60,6 +63,7 @@ public final class MainActivity extends Activity {
         file = new AtomicFile(new File(getFilesDir(), "survey-v1"));
         manualFile = new AtomicFile(new File(getFilesDir(), "manual-map-v1.json"));
         address = getPreferences(0).getString("host", "192.168.4.1");
+        if (getPreferences(0).getBoolean("connect_by_ip", false)) connectHost = address;
         motionPwm = getPreferences(0).getInt("motion_pwm", 60);
         log = new DriveLog(getFilesDir());
         smart = new SmartPilot(this);
@@ -79,10 +83,10 @@ public final class MainActivity extends Activity {
         title.setTextColor(0xff173e42);
         head.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         link = button(head, "连接", () -> {
-            if (online || connecting)
+            if (online) {
+                autoConnect = false;
                 disconnect("已断开");
-            else
-                connectDialog();
+            } else connectDialog();
         });
         button(head, "遥测", this::detailsDialog);
         button(head, "智能", this::smartDialog);
@@ -127,6 +131,7 @@ public final class MainActivity extends Activity {
         LinearLayout moves = row(page);
         button(moves, "持续前进", () -> {
             if (last == null) { halt("请先连接小车"); return; }
+            if (last.extended && !last.imuReady) { halt("保持车身静止，等待 IMU 就绪"); return; }
             halt("持续前进中 · 点停车结束");
             desired = manual = 'F';
         });
@@ -147,6 +152,10 @@ public final class MainActivity extends Activity {
         });
         peripheralControl = button(actions, "外设", this::peripheralDialog);
         Button stop = button(actions, "停车", () -> {
+            if (!online) {
+                halt("当前离线 · 用车上 SW1 停车");
+                return;
+            }
             boardRouteStop = true;
             halt("已请求停车");
         });
@@ -174,6 +183,10 @@ public final class MainActivity extends Activity {
             int action = e.getActionMasked();
             if (action == MotionEvent.ACTION_DOWN && online && last != null) {
                 if (motion == 'B' && (!reverseMotion() || !last.imuReady)) return true;
+                if (motion == 'F' && last.extended && !last.imuReady) {
+                    halt("保持车身静止，等待 IMU 就绪");
+                    return true;
+                }
                 halt(motion == 'B' ? "倒车 · 留意车尾 · 松手停车" : "手动 · 松手停车");
                 manual = desired = motion;
                 render();
@@ -319,6 +332,10 @@ public final class MainActivity extends Activity {
             getPreferences(0).edit().remove("manual_map_active").apply();
         }
         grid = reuse ? grid.restarted() : new Grid();
+        needsMapOrigin = false;
+        anchorBoardMs = -1;
+        observedRouteId = 0;
+        reportRouteAfterReconnect = false;
         map.grid = grid;
         map.panX = map.panY = 0;
     }
@@ -473,6 +490,14 @@ public final class MainActivity extends Activity {
         if (boardRouteRunning()) return;
         java.util.ArrayList<String> names = new java.util.ArrayList<>();
         java.util.ArrayList<Runnable> actions = new java.util.ArrayList<>();
+        if (online) {
+            names.add("确认地图起点");
+            actions.add(this::confirmOriginDialog);
+            names.add("开始新测区");
+            actions.add(() -> new AlertDialog.Builder(this).setTitle("开始新测区")
+                .setMessage("停稳后以当前位置建立空白地图。")
+                .setPositiveButton("开始", (d, w) -> setOrigin(false)).setNegativeButton("取消", null).show());
+        }
         if (manualFile.getBaseFile().isFile()) {
             names.add("打开手动地图");
             actions.add(this::openManualMap);
@@ -497,6 +522,7 @@ public final class MainActivity extends Activity {
                     resetMap(false);
                     halt("已打开空白超声地图");
                 }
+                scheduleReconnect(0);
             });
         }
         String diagnostics = VisionActivity.lastScan(this);
@@ -524,12 +550,15 @@ public final class MainActivity extends Activity {
         } catch (IOException | org.json.JSONException e) {
             halt("无法读取手动地图");
         }
+        scheduleReconnect(0);
     }
 
     void setManualMap(Grid loaded) {
         grid = loaded;
         observedRouteId = 0;
-        skipReconnectAnchor = false;
+        needsMapOrigin = true;
+        anchorBoardMs = -1;
+        reportRouteAfterReconnect = false;
         getPreferences(0).edit().putBoolean("manual_map_active", true).apply();
         if (map != null) {
             map.grid = grid;
@@ -561,6 +590,7 @@ public final class MainActivity extends Activity {
                 : source.title + "已载入 · 起点周围还不能导航");
         else
             halt("无法读取视觉地图");
+        scheduleReconnect(0);
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
@@ -612,6 +642,10 @@ public final class MainActivity extends Activity {
             return;
         }
         if (boardRouteRunning() || !boardRoute.isEmpty()) return;
+        if (needsMapOrigin) {
+            confirmOriginDialog();
+            return;
+        }
         if (stopOnly() && m == Pilot.Mode.ROUTE) {
             startBoardRoute();
             return;
@@ -626,7 +660,7 @@ public final class MainActivity extends Activity {
     }
 
     void startBoardRoute() {
-        if (!last.parked() || !last.imuReady || skipReconnectAnchor) {
+        if (!last.parked() || !last.imuReady) {
             halt("请先停稳并确认地图起点和 IMU");
             return;
         }
@@ -668,22 +702,29 @@ public final class MainActivity extends Activity {
         new AlertDialog.Builder(this)
             .setTitle("连接巡逻车")
             .setMessage("先打开手机的 2.4 GHz 热点。小车上线后会主动连接。")
-            .setPositiveButton("等待小车", (d, w) -> mapChoice(null))
+            .setPositiveButton("等待小车", (d, w) -> chooseConnection(null))
             .setNeutralButton("输入 IP", (d, w) -> new AlertDialog.Builder(this)
                 .setTitle("小车或模拟器 IP").setView(field)
-                .setPositiveButton("下一步", (a, b) -> mapChoice(field.getText().toString().trim()))
+                .setPositiveButton("连接", (a, b) -> chooseConnection(field.getText().toString().trim()))
                 .setNegativeButton("取消", null).show())
-            .setNegativeButton("取消", null).show();
+            .setNegativeButton(connecting ? "停止等待" : "取消", connecting ? (d, w) -> {
+                autoConnect = false;
+                disconnect("已停止等待");
+            } : null).show();
     }
-    void mapChoice(String host) {
-        new AlertDialog.Builder(this).setTitle("巡逻地图")
-            .setMessage(grid.manual()
-                ? "把车轴中点放回手动地图标记的位置，车头按地图起点箭头摆正，再选择「复用原图」。"
-                : grid.visionReference ? "将车轴中点放在扫描起点，车头对准前方标记，再复用原图。"
-                : "复用原图时，将车放回原起点并朝原方向。")
-            .setPositiveButton("新测区", (d, w) -> connect(host, false))
-            .setNeutralButton("复用原图", (d, w) -> connect(host, true))
-            .setNegativeButton("取消", null).show();
+    void confirmOriginDialog() {
+        new AlertDialog.Builder(this).setTitle("确认地图起点")
+            .setMessage("将两驱动轮的轴中点放回地图起点，并按起点箭头摆正车头。停稳后确认。")
+            .setPositiveButton("确认起点", (d, w) -> setOrigin(true)).setNegativeButton("取消", null).show();
+    }
+    void setOrigin(boolean reuse) {
+        if (!online || last == null || !last.parked() || boardRouteRunning() || !boardRoute.isEmpty()) {
+            halt("请连接小车并确认停车后再设置起点");
+            return;
+        }
+        resetMap(reuse);
+        acceptPose(last, received);
+        halt(reuse ? "地图起点已确认" : "已开始新测区");
     }
     Socket newSocket() {
         ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
@@ -698,22 +739,39 @@ public final class MainActivity extends Activity {
         }
         return new Socket();
     }
-    void connect(String host, boolean reuse) {
+    void chooseConnection(String host) {
         if (host != null && host.isEmpty()) {
             halt("请输入小车或模拟器的地址");
             return;
         }
-        disconnect(host == null ? "等待热点内的小车" : "正在连接");
+        autoConnect = true;
+        if (Objects.equals(host, connectHost) && (online || connecting)) return;
+        disconnect("已切换连接方式");
+        connectHost = host;
+        android.content.SharedPreferences.Editor prefs = getPreferences(0).edit().putBoolean("connect_by_ip", host != null);
+        if (host != null) {
+            address = host;
+            prefs.putString("host", host);
+        }
+        prefs.apply();
+        scheduleReconnect(0);
+    }
+
+    void scheduleReconnect(long delay) {
+        ui.removeCallbacks(reconnect);
+        if (foreground && autoConnect && !online && !connecting) ui.postDelayed(reconnect, delay);
+    }
+
+    void openConnection() {
+        if (!foreground || !autoConnect || online || connecting) return;
+        String host = connectHost;
         connecting = true;
         final ServerSocket server;
         try { server = host == null ? new ServerSocket() : null; }
-        catch (IOException e) { disconnect("无法监听"); return; }
+        catch (IOException e) { retryAfterDrop("无法监听"); return; }
         listener = server;
-        if (host != null) {
-            address = host;
-            getPreferences(0).edit().putString("host", address).apply();
-        }
-        final int generation = session;
+        final int generation = ++session;
+        pilot.status = host == null ? "自动等待热点内的小车" : "正在连接 " + host;
         render();
         worker.execute(() -> {
             Socket candidate = null;
@@ -725,15 +783,18 @@ public final class MainActivity extends Activity {
                     server.close();
                 } else {
                     candidate = new Socket();
+                    registerSocket(generation, candidate);
                     try {
                         candidate.connect(new InetSocketAddress(host, 7070), 1500);
                     } catch (IOException first) {
                         close(candidate);
                         candidate = newSocket();
+                        registerSocket(generation, candidate);
                         candidate.connect(new InetSocketAddress(host, 7070), 1800);
                     }
                 }
                 final Socket s = candidate;
+                registerSocket(generation, s);
                 s.setSoTimeout(550);
                 s.setTcpNoDelay(true);
                 InputStream in = new BufferedInputStream(s.getInputStream());
@@ -743,17 +804,26 @@ public final class MainActivity extends Activity {
                         close(s);
                         return;
                     }
-                    socket = s;
-                    online = true;
-                    connecting = false;
-                    // Wait for the first valid stopped response before replacing a saved map.
-                    exchange(generation, in, out, true, reuse);
+                    exchange(generation, in, out, true);
                 });
             } catch (Exception e) {
                 close(candidate);
-                failed(generation, e);
+                failed(generation);
             }
         });
+    }
+
+    synchronized void registerSocket(int generation, Socket candidate) throws IOException {
+        if (generation != session) throw new IOException("连接已切换");
+        socket = candidate;
+    }
+
+    void acceptPose(Frame frame, long now) {
+        if (needsMapOrigin || frame.rawSonar) return;
+        grid.accept(frame);
+        anchorBoardMs = frame.extended ? frame.boardMs : -1;
+        anchorHost = connectHost;
+        anchorReceived = now;
     }
     String nextCommand() {
         if (boardRouteStop) return "S";
@@ -781,8 +851,8 @@ public final class MainActivity extends Activity {
         return motionProfiles() && !"S".equals(navigation) ? navigation + " " + activePwm() + " 0" : navigation;
     }
 
-    void exchange(int generation, InputStream in, OutputStream out, boolean first, boolean reuse) {
-        if (generation != session || !online)
+    void exchange(int generation, InputStream in, OutputStream out, boolean first) {
+        if (generation != session || (!online && !first))
             return;
         final boolean negotiate = first && initialStopSince == 0;
         final Frame before = last;
@@ -820,55 +890,55 @@ public final class MainActivity extends Activity {
                 ui.post(() -> {
                     if (generation != session)
                         return;
+                    final long now = SystemClock.elapsedRealtime();
                     if (first) {
                         wirePrefix = accepted.substring(0, accepted.length() - 1);
-                        boolean continueRoutePose = f.routeId != 0 && observedRouteId == f.routeId && reuse;
-                        if (f.routeStatus == Frame.ROUTE_ACTIVE || continueRoutePose) {
-                            skipReconnectAnchor = skipReconnectAnchor || !grid.hasAnchor();
-                        } else if (!f.parked()) {
-                            long now = SystemClock.elapsedRealtime();
+                        if (f.routeStatus != Frame.ROUTE_ACTIVE && !f.parked()) {
                             if (initialStopSince == 0) initialStopSince = now;
                             if (f.state == 8 || now - initialStopSince >= 2500) {
-                                disconnect("车端未确认停车 · 地图已保留");
+                                retryAfterDrop("车端未确认停车");
                                 return;
                             }
                             pilot.status = "等待车端确认停车";
                             render();
-                            ui.postDelayed(() -> exchange(generation, in, out, true, reuse), 100);
+                            ui.postDelayed(() -> exchange(generation, in, out, true), 100);
                             return;
                         }
                         initialStopSince = 0;
-                        if (f.routeStatus != Frame.ROUTE_ACTIVE && !continueRoutePose) {
-                            resetMap(reuse);
-                            skipReconnectAnchor = false;
-                            observedRouteId = 0;
-                        }
+                        boolean sameClock = Objects.equals(anchorHost, connectHost) && f.extended &&
+                            Frame.continuesUptime(anchorBoardMs, f.boardMs, now - anchorReceived);
+                        if ((grid.hasAnchor() && !sameClock) || (f.routeStatus == Frame.ROUTE_ACTIVE && !grid.hasAnchor()))
+                            needsMapOrigin = true;
+                        if (!sameClock && f.routeStatus != Frame.ROUTE_ACTIVE) reportRouteAfterReconnect = false;
                         latestImuEvent = null;
                         if (f.peripherals && f.servoMode == 1 && f.sonarEnabled && f.servo != f.bearing[0])
                             diagnosticAngle = f.servo;
                         pilot.status = "已连接";
+                        online = true;
+                        connecting = false;
                     }
                     last = f;
                     int event = f.eventCode & 255;
                     if (f.eventId != 0 && (event == 8 || event == 9)) latestImuEvent = f;
                     sent = accepted;
-                    received = SystemClock.elapsedRealtime();
+                    received = now;
                     confirmBoardUpload(action, f);
                     if (boardRouteStop && "S".equals(action) && f.parked()) boardRouteStop = false;
                     if (action.equals(pendingPeripheral))
                         confirmPeripheral(action, before, f);
-                    if (!f.rawSonar && !skipReconnectAnchor) grid.accept(f);
+                    acceptPose(f, now);
                     if (f.routeStatus == Frame.ROUTE_ACTIVE) {
                         observedRouteId = f.routeId;
                         manual = desired = 'S';
                         task = null;
                         pilot.status = "车端导航 " + f.routeIndex + "/" + f.routeCount;
-                    } else if (before != null && before.routeStatus == Frame.ROUTE_ACTIVE) {
+                    } else if ((before != null && before.routeStatus == Frame.ROUTE_ACTIVE) ||
+                            (reportRouteAfterReconnect && f.routeId != 0 && f.routeId == observedRouteId)) {
                         if (f.routeStatus == Frame.ROUTE_DONE) pilot.goals.clear();
                         halt(f.routeStatus == Frame.ROUTE_DONE ? "车端路线已完成"
                             : f.routeStatus == Frame.ROUTE_BLOCKED ? "5 cm 超声保护停车" : "车端路线已停止");
                     }
-                    long now = SystemClock.elapsedRealtime();
+                    reportRouteAfterReconnect = false;
                     desired = manual == 'S' ? pilot.step(grid, f, now) : manual;
                     if (f.state != 3) noRangeSince = 0;
                     else if (noRangeSince == 0) noRangeSince = now;
@@ -887,15 +957,15 @@ public final class MainActivity extends Activity {
                         save();
                         saved = now;
                     }
-                    ui.postDelayed(() -> exchange(generation, in, out, false, false), 100);
+                    ui.postDelayed(() -> exchange(generation, in, out, false), 100);
                 });
             } catch (Exception e) {
                 if (settingAngle && e instanceof SocketTimeoutException) {
                     ui.post(() -> {
-                        if (generation == session) disconnect("角度指令未确认 · 请检查固件是否支持自定义角度");
+                        if (generation == session) retryAfterDrop("角度指令未确认");
                     });
                 } else {
-                    failed(generation, e);
+                    failed(generation);
                 }
             }
         });
@@ -913,12 +983,16 @@ public final class MainActivity extends Activity {
         if (SystemClock.elapsedRealtime() > deadline) throw new IOException("遥测超时");
         return line.toString();
     }
-    void failed(int generation, Exception e) {
+    void failed(int generation) {
         ui.post(() -> {
             if (generation == session)
-                disconnect(boardRouteRunning() || (!boardRoute.isEmpty() && uploadedWaypoints == boardRoute.size())
-                    ? "连接中断 · 请重连查看车端路线" : "连接中断 · " + e.getClass().getSimpleName());
+                retryAfterDrop(online ? "连接中断" : "连接未建立");
         });
+    }
+
+    void retryAfterDrop(String why) {
+        disconnect(why + (foreground && autoConnect ? " · 将自动重连" : ""));
+        scheduleReconnect(1500);
     }
     static void close(Socket s) {
         if (s != null)
@@ -928,12 +1002,20 @@ public final class MainActivity extends Activity {
             }
     }
     void disconnect(String why) {
-        ++session;
+        ui.removeCallbacks(reconnect);
+        if (boardRouteRunning()) reportRouteAfterReconnect = true;
+        if (!boardRoute.isEmpty() && uploadedWaypoints == boardRoute.size()) {
+            reportRouteAfterReconnect = true;
+            observedRouteId = boardRouteId;
+        }
+        synchronized (this) {
+            ++session;
+            close(socket);
+            socket = null;
+        }
         online = connecting = false;
         if (listener != null) try { listener.close(); } catch (IOException ignored) {}
         listener = null;
-        close(socket);
-        socket = null;
         if (last != null)
             save();
         last = null;
@@ -946,14 +1028,15 @@ public final class MainActivity extends Activity {
     void render() {
         if (info == null)
             return;
-        link.setText(online ? "断开" : connecting ? "取消" : "连接");
+        link.setText(online ? "断开" : connecting ? "连接设置" : "连接");
         pwmControl.setEnabled(online && last != null && motionProfiles());
         pwmControl.setText("PWM " + activePwm() + "%");
         final boolean allowReverse = online && last != null && last.imuReady && reverseMotion();
         reverseHold.setEnabled(allowReverse);
         reverseDistance.setEnabled(allowReverse);
         peripheralControl.setEnabled(online && last != null && last.peripherals);
-        info.setText((online ? "在线" : "离线") + "  ·  " + pilot.status + "  ·  " + grid.fix);
+        info.setText((online ? "在线" : "离线") + "  ·  " + pilot.status + "  ·  " + grid.fix
+            + (online && needsMapOrigin && !boardRouteRunning() ? "  ·  待确认地图起点" : ""));
         String text = grid.manual() ? "白格 可选　深色 障碍　箭头 小车朝向"
             : grid.visionReference ? "白色 已确认　浅黄 预览　灰色 未知　深色 障碍"
             : "灰色 未知　白色 可通行　深色 障碍";
@@ -1031,6 +1114,7 @@ public final class MainActivity extends Activity {
         if (getPreferences(0).getBoolean("manual_map_active", false)) {
             try (InputStream in = manualFile.openRead()) {
                 grid = ManualMap.parse(ManualMap.read(in));
+                needsMapOrigin = true;
                 return;
             } catch (IOException | org.json.JSONException ignored) {
                 getPreferences(0).edit().remove("manual_map_active").apply();
@@ -1057,6 +1141,10 @@ public final class MainActivity extends Activity {
             loaded.visionReference = vision;
             if (vision) loaded.fix = "视觉地图 · 里程定位";
             grid = loaded;
+            needsMapOrigin = true;
+            anchorBoardMs = -1;
+            observedRouteId = 0;
+            reportRouteAfterReconnect = false;
             getPreferences(0).edit().remove("manual_map_active").apply();
             if (map != null) {
                 map.grid = grid;
@@ -1068,11 +1156,17 @@ public final class MainActivity extends Activity {
             return false;
         }
     }
-    protected void onPause() {
+    @Override protected void onResume() {
+        super.onResume();
+        foreground = true;
+        scheduleReconnect(0);
+    }
+    @Override protected void onPause() {
+        foreground = false;
         disconnect("已停止控制");
         super.onPause();
     }
-    protected void onDestroy() {
+    @Override protected void onDestroy() {
         smart.cancel();
         smart.network.shutdownNow();
         log.closing = true;

@@ -605,6 +605,9 @@ static void control_tick(Car *car, uint32_t now, bool button) {
     }
     const Ray *r = car->rays;
     const bool forward = motion == 'F';
+    const bool retreat = car->sonar_stop_only && reverse;
+    const bool manual_turn = car->sonar_stop_only && (motion == 'L' || motion == 'R') && car->command != 'G';
+    const int turn_side = motion == 'L' ? LEFT : RIGHT;
     double left_gap = INFINITY, right_gap = INFINITY;
     int duty = car->motion_pwm ? car->motion_pwm : DUTY;
     if (!car->sonar_bypass && (car->feedback || car->sonar_stop_only)) {
@@ -621,7 +624,9 @@ static void control_tick(Car *car, uint32_t now, bool button) {
                 reading->close_stop = true;
                 reading->clear_samples = 0;
             }
-            if (reading->close_stop) {
+            // Front-facing rays cannot see the retreat path. For a commanded turn,
+            // keep the latch on the side the nose is turning toward.
+            if (reading->close_stop && !retreat && (!manual_turn || i == turn_side)) {
                 car->state = BLOCKED;
                 return;
             }

@@ -455,6 +455,10 @@ public final class NavigationTest {
             return;
         }
         mapping();
+        assert Frame.continuesUptime(13500, 15560, 2000);
+        assert Frame.continuesUptime(0xffffff00L, 244, 500);
+        assert !Frame.continuesUptime(13500, 560, 2000);
+        assert !Frame.continuesUptime(-1, 560, 2000);
         paths();
         manualMapping();
         narrowCorridor();
