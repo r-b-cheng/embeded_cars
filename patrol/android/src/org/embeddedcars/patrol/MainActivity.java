@@ -135,6 +135,7 @@ public final class MainActivity extends Activity {
         pwmControl = button(drive, "PWM", this::pwmDialog);
         LinearLayout moves = row(page);
         button(moves, "持续前进", () -> {
+            if (localActive()) { halt("已取消局部建图 · 停稳后重新操作"); return; }
             if (last == null) { halt("请先连接小车"); return; }
             if (last.extended && !last.imuReady) { halt("保持车身静止，等待 IMU 就绪"); return; }
             halt("持续前进中 · 点停车结束");
@@ -186,6 +187,9 @@ public final class MainActivity extends Activity {
         Button b = button(row, name, () -> {});
         b.setOnTouchListener((v, e) -> {
             int action = e.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN && localActive()) {
+                halt("已取消局部建图 · 停稳后重新操作"); return true;
+            }
             if (action == MotionEvent.ACTION_DOWN && online && last != null) {
                 if (motion == 'B' && (!reverseMotion() || !last.imuReady)) return true;
                 if (motion == 'F' && last.extended && !last.imuReady) {
@@ -227,6 +231,7 @@ public final class MainActivity extends Activity {
     }
 
     void peripheralDialog() {
+        if (localActive()) { halt("已取消局部建图 · 停稳后重新操作"); return; }
         if (!online || last == null || !last.peripherals) return;
         halt("停车设置外设");
         LinearLayout form = new LinearLayout(this);
@@ -373,6 +378,7 @@ public final class MainActivity extends Activity {
         }
     }
     void pwmDialog() {
+        if (localActive()) { halt("已取消局部建图 · 停稳后重新操作"); return; }
         if (!motionProfiles()) return;
         halt("停车设置 PWM");
         EditText input = new EditText(this);
@@ -395,6 +401,7 @@ public final class MainActivity extends Activity {
             }).show();
     }
     void targetDialog(char motion) {
+        if (localActive()) { halt("已取消局部建图 · 停稳后重新操作"); return; }
         final boolean turn = motion == 'A';
         final boolean reverse = motion == 'B';
         halt("停车设置目标");
@@ -455,6 +462,7 @@ public final class MainActivity extends Activity {
         return input;
     }
     void smartDialog() {
+        if (localActive()) { halt("已取消局部建图 · 停稳后重新操作"); return; }
         if (stopOnly()) {
             halt("超声仅用于停车，请使用图上导航或手动控制");
             return;
@@ -721,7 +729,10 @@ public final class MainActivity extends Activity {
         }
     }
     void halt(String why) {
-        if (localActive()) { localSonar.abort(why); saveLocalSonar(); }
+        if (localActive()) {
+            localSonar.abort(why); saveLocalSonar();
+            note("LOCAL_SONAR", localSonar.summary().replace('\n', ' '));
+        }
         smart.cancel();
         boardRoute.clear();
         if (!why.equals(pilot.status)) note("STATUS",why);
