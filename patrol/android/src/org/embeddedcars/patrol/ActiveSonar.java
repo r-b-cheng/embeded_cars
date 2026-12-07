@@ -11,7 +11,7 @@ import java.util.HashSet;
  */
 final class ActiveSonar {
     static final int N=161, MID=N/2, CELL=50, RANGE=3500;
-    static final int LIMIT=500, PLAN_LIMIT=420, CLEAR=225, SEED_CLEAR=350;
+    static final int LIMIT=500, PLAN_LIMIT=420, CLEAR=225, SEED_CLEAR=400;
     static final long DEADLINE=90000, EXPLORE_UNTIL=55000, WAIT_SCAN=2600;
     static final int MAX_VIEWS=3, PWM=55;
     static final double HIT_HALF=15, FREE_HALF=7.5, BAND=60;
@@ -30,6 +30,7 @@ final class ActiveSonar {
         final short[] freeViews=new short[N*N];
         final int[] lastFreeKey=new int[N*N];
         final ArrayList<Arc> arcs=new ArrayList<>();
+        final BitSet possibleHit=new BitSet(N*N);
         final HashSet<Long> used=new HashSet<>();
         int independentViews;
         static int id(double x,double y) {
@@ -88,7 +89,9 @@ final class ActiveSonar {
         }
         void rebuild(){
             System.arraycopy(free,0,evidence,0,free.length);
+            possibleHit.clear();
             for(Arc a:arcs){
+                possibleHit.or(a.cells);
                 float weight=(float)(1.8/Math.sqrt(Math.max(1,a.cells.cardinality())));
                 for(int i=a.cells.nextSetBit(0);i>=0;i=a.cells.nextSetBit(i+1))
                     evidence[i]=Math.min(4,evidence[i]+weight);
@@ -103,7 +106,7 @@ final class ActiveSonar {
                 int id=i*N+j;double xx=x(id),yy=y(id);
                 if(Math.hypot(xx-px,yy-py)>CLEAR+CELL*.71)continue;
                 // Any surviving arc is a possible collision, even if its occupancy score is low.
-                for(Arc a:arcs) if(a.cells.get(id)) return false;
+                if(possibleHit.get(id)) return false;
                 if(evidence[id]>=OCC)return false;
                 // Only the explicitly operator-verified initial disk can supply prior free space.
                 if(Math.hypot(xx,yy)+CELL*.71<=SEED_CLEAR)continue;
@@ -252,13 +255,13 @@ final class ActiveSonar {
             if(turn(f,originHeading,now))return;
             returned=Math.hypot(px,py)<=30&&Math.abs(wrap(f.angle-originHeading))<=3;
             running=false;phase=Phase.DONE;
-            status=returned?"局部建图完成 · 估计位姿已返回":"局部建图结束 · 返程误差超标";
+            status=returned?(map.independentViews==0?"无有效回波 · 估计位姿已返回":views==1?"原地建图结束 · 无安全或预算充足的选点":"局部建图完成 · 估计位姿已返回"):"局部建图结束 · 返程误差超标";
             return;
         }
         if(phase!=Phase.SCAN)return;
         if(scanIndex>=offsets.length){
             if(views>=MAX_VIEWS||now-started>EXPLORE_UNTIL-12000){beginReturn();return;}
-            double[] next=map.best(px,py,visited);
+            double[] next=map.independentViews>=3?map.best(px,py,visited):null;
             if(next==null){beginReturn();return;}
             gx=next[0];gy=next[1];scanHeading=next[2];phase=Phase.MOVE;parkAt=-1;
             status="局部建图 · 主动选择观测点";return;
