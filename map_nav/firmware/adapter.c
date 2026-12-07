@@ -42,8 +42,10 @@ void map_nav_range(Car *c,uint32_t now,int32_t mm) {
 bool car_command(Car *c,char a,uint32_t now) {
     bool ok=nav_command(&map_nav_vehicle,a,0,0,now); map_nav_sync(c); return ok;
 }
-void car_task(Car *c,char a,int id,int target,uint32_t now) {
-    (void)nav_command(&map_nav_vehicle,a,(uint16_t)id,target,now); map_nav_sync(c);
+bool car_task(Car *c,char a,int id,int target,uint32_t now) {
+    bool ok=nav_command(&map_nav_vehicle,a,(uint16_t)id,target,now);
+    map_nav_sync(c);
+    return ok;
 }
 void car_trace(Car *c,uint32_t now,int kind,int a,int b) {
     c->trace[c->trace_count++%TRACE_CAPACITY]=(Trace){now,kind,a,b};

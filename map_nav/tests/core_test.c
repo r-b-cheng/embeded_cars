@@ -121,6 +121,11 @@ int main(void){
     int len=telemetry(reply,&car,&r,(Event){0},false,&cursor);CHECK(len>0&&len<REPLY_SIZE);
     unsigned spaces=0;for(int i=0;i<len;i++)if(reply[i]==' ')spaces++;
     CHECK(spaces==49 && reply[len-1]=='\n');
+    CHECK(car_task(&car,'D',1,300,10));
+    CHECK(car.command=='D' && car.task_id==1 && car.target==300);
+    CHECK(car_task(&car,'D',1,300,20));
+    CHECK(!car_task(&car,'D',1,400,30));
+    CHECK(car.state==FEEDBACK_FAULT && car.fault==NAV_BAD_COMMAND);
     /* Deterministic invalid-input fuzz; no hardware access. */
     uint32_t seed=42;for(unsigned k=0;k<10000;k++){
         char s[80];unsigned length=k%79;

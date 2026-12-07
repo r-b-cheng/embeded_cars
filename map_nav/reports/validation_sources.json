@@ -10,7 +10,7 @@
     "core/imu_filter.h": "9e2a32cb7c26451ee80faf0062071329e494ba9ba9908b1dba5da884eb3f0a4d",
     "core/nav.c": "93d781683d90178aa7253a6755de8177319dcf53ebe7753ab429fb7fa361bf67",
     "core/nav.h": "0488015ec6d700f33cbc2c5f1aa5047275d2ff2b2f9b360c3cce4eed0849a317",
-    "firmware/adapter.c": "db6351152b98b7b6f60f62baeef182e60b3c9bbd19db5c9ee31e5871c716b116",
+    "firmware/adapter.c": "9c0c97263effb0532e915ec643e7e2f0de3a859cbba3019e024f713d9a717d73",
     "firmware/adapter.h": "fb9609402df738f59c42f13491c75e8c2a60b9aaec7e390c1e1edddd1189c1cf",
     "firmware/protocol.c": "d7e488c4433d210eea047b67e5693e9e7079eecb42e7b517c257dcdc8229169c",
     "host/NavMap.java": "420b5ca6a8d0da2b9a090206f2f2debb5d626fcc4c10ea1ab3f0a64877b41271",
@@ -31,7 +31,7 @@
     "core/imu_filter.h": "9e2a32cb7c26451ee80faf0062071329e494ba9ba9908b1dba5da884eb3f0a4d",
     "core/nav.c": "93d781683d90178aa7253a6755de8177319dcf53ebe7753ab429fb7fa361bf67",
     "core/nav.h": "0488015ec6d700f33cbc2c5f1aa5047275d2ff2b2f9b360c3cce4eed0849a317",
-    "firmware/adapter.c": "db6351152b98b7b6f60f62baeef182e60b3c9bbd19db5c9ee31e5871c716b116",
+    "firmware/adapter.c": "9c0c97263effb0532e915ec643e7e2f0de3a859cbba3019e024f713d9a717d73",
     "firmware/adapter.h": "fb9609402df738f59c42f13491c75e8c2a60b9aaec7e390c1e1edddd1189c1cf",
     "firmware/main.c": "73fd6f574361dd8ce5b76cedc861ea4171636598818fb4461f90dea7077d58f2",
     "firmware/protocol.c": "d7e488c4433d210eea047b67e5693e9e7079eecb42e7b517c257dcdc8229169c",
@@ -44,10 +44,16 @@
     "tests/LogTest.java": "583d2250c62119404afe8073fb298245388bc57ef6240e0764d60b2ed048f112",
     "tests/acceptance.py": "63e63e1195223eb34c52995a2930fe73d89605319fd2f8e38760ca9e486d5df6",
     "tests/arm_engine.py": "8e0be6197961821bdd047e980bd7df6823b71166afee5aa7281dbe18d834a930",
-    "tests/core_test.c": "cb31245a9bf1d1b5eca0aa65635f64f2c629008ac1b01912a80fc1d08098b51a",
+    "tests/core_test.c": "7b64d9319655e6fe2466f026335952f037fc2e8b1e0d8b85e4a32985c9e0fb36",
     "tests/output_guard_test.c": "561fd5dbc876e2411ac1da5f5ba57aac9aa5b450b0d2f121c75d5adec10e8f8b",
     "tests/sensors_test.c": "7f2111c1ec360eb038373efd82999add42cb42d7228dcd00257e035d1a4ab5ec",
     "tests/sim_bridge.c": "ccdce35a13aa66fbb8be263bd09c02da8debea7319efb162876ef72995df8528",
     "tools/convert_map.py": "658c3fb3ce384c4acdd297367d533210e9537a67a20c480928cf572611e7a552"
+  },
+  "matrix_revalidation": {
+    "date": "2026-12-07",
+    "reason": "Shared car_task API now returns the navigation command acceptance result.",
+    "successful_cases_per_profile": 50,
+    "collisions": 0
   }
 }

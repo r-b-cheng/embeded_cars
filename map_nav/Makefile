@@ -9,6 +9,8 @@ ARCH := -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16
 CORE := core/nav.c core/imu_filter.c
 ADAPTER := firmware/adapter.c firmware/protocol.c
 PATROL := ../patrol/firmware
+NAV_HEADERS := $(wildcard core/*.h firmware/*.h) \
+               $(addprefix $(PATROL)/,control.h protocol.h journal.h calibration.h)
 INC := -Icore -Ifirmware -I$(PATROL) -I../library/include -I../wheel_drive
 DRIVERS := sysctl gpio i2c pwm timer systick interrupt cpu fpu uart flash watchdog
 DRIVEROBJ := $(addprefix build/drivers/,$(addsuffix .o,$(DRIVERS)))
@@ -25,9 +27,9 @@ all: native
 native: build/libmapnav.so build/java/org/embeddedcars/mapnav/HostRunner.class
 build:
 	mkdir -p $@
-build/libmapnav.so: $(CORE) $(ADAPTER) tests/sim_bridge.c $(wildcard core/*.h firmware/*.h) | build
+build/libmapnav.so: $(CORE) $(ADAPTER) tests/sim_bridge.c $(NAV_HEADERS) | build
 	$(CC) $(BASEFLAGS) -fPIC -shared $(INC) $(filter %.c,$^) -lm -o $@
-build/core_test: $(CORE) $(ADAPTER) tests/core_test.c $(wildcard core/*.h firmware/*.h) | build
+build/core_test: $(CORE) $(ADAPTER) tests/core_test.c $(NAV_HEADERS) | build
 	$(CC) $(BASEFLAGS) $(INC) $(filter %.c,$^) -lm -o $@
 build/java/org/embeddedcars/mapnav/HostRunner.class: $(wildcard host/*.java) tests/HostRunner.java tests/HostTest.java
 	mkdir -p build/java
@@ -38,7 +40,7 @@ test: native build/core_test
 build/drivers/%.o: $(TIVAWARE)/driverlib/%.c
 	mkdir -p $(@D)
 	$(ARM)-gcc $(BASEFLAGS) -Wno-unused-parameter $(ARCH) -I$(TIVAWARE) -Dgcc -DPART_TM4C123GH6PM -DTARGET_IS_TM4C123_RB1 -c $< -o $@
-build/map_nav$(SUFFIX).elf: $(FW) $(wildcard core/*.h firmware/*.h) $(DRIVEROBJ) ../servo_sg90/startup.S ../servo_sg90/tm4c123gh6pm.ld $(PATROL)/vectors.ld | build
+build/map_nav$(SUFFIX).elf: $(FW) $(NAV_HEADERS) $(DRIVEROBJ) ../servo_sg90/startup.S ../servo_sg90/tm4c123gh6pm.ld $(PATROL)/vectors.ld | build
 	$(ARM)-gcc $(BASEFLAGS) $(ARCH) $(RADIOFLAGS) -fstack-usage $(INC) -I$(TIVAWARE) \
 	 -Dgcc -DPART_TM4C123GH6PM -DTARGET_IS_TM4C123_RB1 ../servo_sg90/startup.S $(FW) $(DRIVEROBJ) \
 	 -nostartfiles --specs=nano.specs --specs=nosys.specs -Wl,--gc-sections,-z,noexecstack,--fatal-warnings,-Map=build/map_nav$(SUFFIX).map \
@@ -56,7 +58,7 @@ clean:
 
 .PHONY: arm-core
 arm-core: build/arm_core.elf
-build/arm_core.elf: $(CORE) $(ADAPTER) tests/sim_bridge.c tests/arm.ld $(wildcard core/*.h firmware/*.h) | build
+build/arm_core.elf: $(CORE) $(ADAPTER) tests/sim_bridge.c tests/arm.ld $(NAV_HEADERS) | build
 	$(ARM)-gcc $(BASEFLAGS) $(ARCH) $(INC) $(CORE) $(ADAPTER) tests/sim_bridge.c \
 	 -nostartfiles --specs=nano.specs --specs=nosys.specs -Wl,-z,noexecstack,-Map=build/arm_core.map \
 	 -T tests/arm.ld -lm -o $@
