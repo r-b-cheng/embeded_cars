@@ -26,7 +26,10 @@ jobs:
         run: |
           make -C patrol build/java/org/embeddedcars/patrol/NavigationTest.class
           java -ea -cp patrol/build/java org.embeddedcars.patrol.NavigationTest
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+          log-accepted-android-sdk-licenses: false
       - name: Build isolated Android test APK
         run: |
           sdkmanager "platforms;android-35" "build-tools;35.0.0"
