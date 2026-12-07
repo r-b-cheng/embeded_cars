@@ -4,7 +4,7 @@ on:
     branches: [feature/sonar-fusion-v0.2]
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 concurrency:
   group: sonar-fusion-${{ github.ref }}
   cancel-in-progress: true
@@ -16,29 +16,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Materialize authorized source changes on feature branch only
-        run: |
-          test "$GITHUB_REF_NAME" = feature/sonar-fusion-v0.2
-          if ! test -f fusion/.transfer/part0; then exit 0; fi
-          python3 - <<'PY'
-          import base64,hashlib,lzma,json,subprocess
-          from pathlib import Path
-          files=[Path('fusion/.transfer/part'+str(i)) for i in range(5)]
-          payload=base64.b64decode(''.join(p.read_text().strip() for p in files),validate=True)
-          assert hashlib.sha256(payload).hexdigest()=='b977d070d16f10ded5f190e23552fccd476e238ae8dea73f363d57a4d7f378aa'
-          data=json.loads(lzma.decompress(payload))
-          assert data['base']=='c3d23a944ce0021e897e19c9cf9817085235f383'
-          subprocess.run(['git','merge-base','--is-ancestor',data['base'],'HEAD'],check=True)
-          subprocess.run(['git','apply','--check','--index','-'],input=data['patch'],text=True,check=True)
-          subprocess.run(['git','apply','--index','-'],input=data['patch'],text=True,check=True)
-          paths=subprocess.check_output(['git','diff','--cached','--name-only'],text=True).splitlines()
-          assert all(p.startswith(('patrol/','fusion/')) for p in paths)
-          subprocess.run(['git','rm','-r','fusion/.transfer'],check=True)
-          PY
-          git config user.name sonar-fusion-ci
-          git config user.email sonar-fusion-ci@users.noreply.github.com
-          git commit -m 'Implement signed MCU odometry and guarded phone sonar fusion with five-scene validation'
-          git push origin HEAD:refs/heads/feature/sonar-fusion-v0.2
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -46,6 +24,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Remove tracked stale build outputs
+        run: rm -f patrol/dist/patrol.bin patrol/dist/patrol-debug.apk
       - name: Toolchain and pinned dependencies
         run: |
           sudo apt-get update -qq
@@ -57,6 +37,14 @@ jobs:
         run: |
           git clone https://github.com/float32/tivaware.git /tmp/fusion-tivaware
           git -C /tmp/fusion-tivaware checkout --detach de9db41509e1cc8e13099d4f3000b176c0246d97
+          mkdir -p /tmp/fusion-tivaware/driverlib/gcc
+          for driver in sysctl gpio i2c pwm timer systick interrupt cpu fpu uart flash watchdog; do
+            arm-none-eabi-gcc -Os -ffunction-sections -fdata-sections -mcpu=cortex-m4 -mthumb \
+              -mfloat-abi=hard -mfpu=fpv4-sp-d16 -Dgcc -DPART_TM4C123GH6PM -DTARGET_IS_TM4C123_RB1 \
+              -I/tmp/fusion-tivaware -c /tmp/fusion-tivaware/driverlib/$driver.c \
+              -o /tmp/fusion-tivaware/driverlib/gcc/$driver.o
+          done
+          arm-none-eabi-ar rcs /tmp/fusion-tivaware/driverlib/gcc/libdriver.a /tmp/fusion-tivaware/driverlib/gcc/*.o
           make -C patrol TIVAWARE=/tmp/fusion-tivaware
           arm-none-eabi-size -A patrol/build/patrol.elf > fusion/results/full-firmware-sections.txt
       - uses: android-actions/setup-android@v4
@@ -88,7 +76,7 @@ jobs:
           cp patrol/build/patrol.elf artifacts/firmware/ 2>/dev/null || true
           cp patrol/dist/patrol.bin artifacts/firmware/patrol-fusion-ap.bin 2>/dev/null || true
           cp patrol/dist/patrol-debug.apk artifacts/patrol-fusion-debug.apk 2>/dev/null || true
-          cp fusion/README.md artifacts/ 2>/dev/null || true
+          cp fusion/README.md artifacts/
           git archive --format=tar.gz -o artifacts/source.tar.gz HEAD
           git rev-parse HEAD > artifacts/source-commit.txt
           (arm-none-eabi-gcc --version; java -version; python -m pip freeze) > artifacts/versions.txt 2>&1

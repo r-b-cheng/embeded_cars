@@ -12,6 +12,10 @@ void sim_feedback(unsigned now,unsigned left,unsigned right,int valid,float gyro
     car.imu_yaw_rate=gyro*100;
     car_feedback(&car,left,right,gyro,now);
 }
+void sim_observe_one(unsigned now,int sector,int mm) {
+    if(sector>=0&&sector<SECTORS)car_measure(&car,sector,mm,now);
+}
+/* Deliberately simultaneous triple: stress workload, not physical scan cadence. */
 void sim_observe(unsigned now) {
     for(int i=0;i<SECTORS;i++)car_measure(&car,i,2000,now);
 }

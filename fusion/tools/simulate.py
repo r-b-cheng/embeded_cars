@@ -43,12 +43,14 @@ def compile_sources(out):
 
 class Case:
     tick_mm=204.2*1.021/20
-    def __init__(self,fw,seed,stress,wall,summary):
+    def __init__(self,fw,seed,stress,wall,summary,record_cpu=False):
         self.fw=fw
         for f in fw:f.reset()
         self.rng=np.random.default_rng(seed);self.stress=stress;self.wall=np.array(wall,float).reshape(-1,2,2)
         self.xy=np.zeros(2);self.yaw=0.;self.travel=np.zeros(2);self.phase=self.rng.uniform(0,1,2);self.now=0;self.lines=[];self.max_radius=0
         self.mcu=[]
+        self.record_cpu=record_cpu
+        self.cpu_rng=np.random.default_rng(seed+100000) # independent: never changes estimator inputs
         self.summary=summary;self.yaw_bias=self.rng.normal(0,.025 if stress else .005)
     def tick(self,l,r,dyaw,gyro_error=0,lateral=0):
         self.now+=10
@@ -59,7 +61,15 @@ class Case:
         counts=np.floor(self.travel/self.tick_mm+self.phase).astype(int)
         gyro=math.degrees(dyaw)+gyro_error+self.yaw_bias*.01+self.rng.normal(0,.002)
         entry=[self.now,int(counts[0]),int(counts[1]),gyro,int(np.sign(l))*70,int(np.sign(r))*70]
-        self.mcu.append(entry)
+        echo_sector=-1;echo_mm=-1
+        if self.record_cpu and self.now%150==0:
+            echo_sector=(0,1,0,2)[(self.now//150-1)%4]
+            bearing=(0,35,-35)[echo_sector]
+            origin=self.xy+60*np.array([math.cos(self.yaw),math.sin(self.yaw)])
+            d=cone_distance(origin,self.yaw+math.radians(bearing),math.radians(30),self.wall,3500)
+            if math.isfinite(d) and d>=20 and self.cpu_rng.random()>=.05:
+                echo_mm=max(20,int(round(d+self.cpu_rng.normal(0,10))))
+        self.mcu.append(entry+[echo_sector,echo_mm])
         for f in self.fw:f.step(*entry)
         if self.now%100==0:
             a,b=[f.pose() for f in self.fw]
@@ -114,10 +124,10 @@ def main():
         for seed in range(args.seed_start,args.seed_start+args.seeds):
             lines.append(f'C {name} {profile} {seed}')
             lines+=['W '+' '.join(map(str,w)) for w in wall]
-            case=Case(fw,seed,profile=='stress',wall,summary);lines+=case.run();radii.append(case.max_radius)
+            case=Case(fw,seed,profile=='stress',wall,summary,seed==args.seed_start and profile=='nominal');lines+=case.run();radii.append(case.max_radius)
             if seed==args.seed_start and profile=='nominal':
                 with (out/(name+'_mcu.csv')).open('w',newline='') as f:
-                    writer=csv.writer(f);writer.writerow(['ms','left','right','gyro_deg','duty_left','duty_right']);writer.writerows(case.mcu)
+                    writer=csv.writer(f);writer.writerow(['ms','left','right','gyro_deg','duty_left','duty_right','echo_sector','echo_mm']);writer.writerows(case.mcu)
     trace='\n'.join(lines)+'\n'
     import gzip
     with gzip.open(out/'replay.txt.gz','wt') as f:f.write(trace)
