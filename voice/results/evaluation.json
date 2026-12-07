@@ -1,0 +1,295 @@
+{
+  "augmentation_seed": 1234,
+  "selected_model_seed": 1236,
+  "epochs": 44,
+  "thresholds": {
+    "gap": 0.5,
+    "motion_over_unknown": 1.5481533002853394,
+    "stop_over_unknown": 3.9782183361053467
+  },
+  "other_words_validation": {
+    "confusion": [
+      [
+        200,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    ],
+    "correct_commands": 0,
+    "commands": 0,
+    "false_accepts": 0,
+    "negatives": 200
+  },
+  "other_words_test": {
+    "confusion": [
+      [
+        199,
+        0,
+        0,
+        0,
+        0,
+        1
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    ],
+    "correct_commands": 0,
+    "commands": 0,
+    "false_accepts": 1,
+    "negatives": 200
+  },
+  "validation": {
+    "confusion": [
+      [
+        564,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        2,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        4,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        6,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        3,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        2
+      ]
+    ],
+    "correct_commands": 17,
+    "commands": 17,
+    "false_accepts": 0,
+    "negatives": 564
+  },
+  "test": {
+    "confusion": [
+      [
+        564,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        2,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        7,
+        0,
+        0,
+        0
+      ],
+      [
+        1,
+        0,
+        0,
+        8,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        5,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        4
+      ]
+    ],
+    "correct_commands": 26,
+    "commands": 27,
+    "false_accepts": 0,
+    "negatives": 564
+  },
+  "confirmed_noise_regression": {
+    "confusion": [
+      [
+        2,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    ],
+    "correct_commands": 0,
+    "commands": 0,
+    "false_accepts": 0,
+    "negatives": 2
+  },
+  "environment_gate": {
+    "seed": 914,
+    "epochs": 35,
+    "integer_cutoff": 235
+  }
+}

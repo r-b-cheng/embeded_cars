@@ -4,6 +4,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef PATROL_VOICE
+#include "voice.h"
+#include "stream.h"
+static uint32_t voice_at;
+static unsigned voice_id;
+#endif
+
 #ifdef PATROL_PERSONAL
 #include "hotspot.h"
 #endif
@@ -50,6 +57,9 @@ static void record_link_fault(uint32_t now, enum RadioFault reason, unsigned det
 }
 
 static void release(void) {
+#ifdef PATROL_VOICE
+    stream_cancel();
+#endif
     if (handshaken) ++vehicle->disconnects;
     cursor = trace_cursor = 0;
     if (vehicle->route_status != ROUTE_ACTIVE)
@@ -96,6 +106,10 @@ static void configure(uint32_t now) {
 }
 
 void radio_tick(uint32_t now) {
+#ifdef PATROL_VOICE
+    if (stream_active() && now - voice_at > 550)
+        radio_reset(now, RADIO_BAD_INPUT, 4);
+#endif
 #ifdef PATROL_PERSONAL
     if (phase == LISTEN && owner < 0 && gateway[0] && now - last_dial >= 3000) {
         char command[64];
@@ -120,12 +134,7 @@ void radio_tick(uint32_t now) {
     }
 }
 
-static void respond(const Request *r, uint32_t now) {
-    const bool diagnostic_query = r->action == 'Q';
-    Event event = diagnostic_query ? journal_latest_imu(journal) :
-        r->extended ? journal_after(journal, cursor) : (Event){0};
-    if (event.id && !diagnostic_query) cursor = event.id;
-    int n = telemetry(reply, vehicle, r, event, journal && journal->failed, &trace_cursor);
+static void send_reply(int n, uint32_t now) {
     char send[32];
     snprintf(send, sizeof send, "AT+CIPSEND=%d,%d\r\n", owner, n);
     phase = PROMPT;
@@ -133,9 +142,50 @@ static void respond(const Request *r, uint32_t now) {
     radio_write(send);
 }
 
+static void respond(const Request *r, uint32_t now) {
+    const bool diagnostic_query = r->action == 'Q';
+    Event event = diagnostic_query ? journal_latest_imu(journal) :
+        r->extended ? journal_after(journal, cursor) : (Event){0};
+    if (event.id && !diagnostic_query) cursor = event.id;
+    int n = telemetry(reply, vehicle, r, event, journal && journal->failed, &trace_cursor);
+    send_reply(n, now);
+}
+
+#ifdef PATROL_VOICE
+static void voice_result(int label, uint32_t now) {
+    static const char *const names[] = {"UNKNOWN","STRAIGHT","LEFT90","RIGHT90","REVERSE","STOP"};
+    char motion[32];
+    if (label == LEFT90 || label == RIGHT90) {
+        voice_id = voice_id % 65535 + 1;
+        snprintf(motion, sizeof motion, "A %u %d 60 0", voice_id, label == LEFT90 ? 90 : -90);
+    } else {
+        snprintf(motion, sizeof motion, "%s", label == STRAIGHT ? "F 55 0" :
+                 label == REVERSE ? "B 50 1" : "S");
+    }
+    char line[40];
+    snprintf(line, sizeof line, "0 U %s", motion);
+    Request r;
+    if (!parse_request(line, &r)) { radio_reset(now, RADIO_BAD_INPUT, 5); return; }
+    apply_request(vehicle, &r, now);
+    // If a board interlock declined the motion, the phone must not renew it.
+    if (vehicle->command != r.action) { label = UNKNOWN; strcpy(motion, "S"); }
+    int n = snprintf(reply, sizeof reply, "K %s %s\n", names[label], motion);
+    send_reply(n, now);
+}
+#endif
+
 static void command_byte(char c, uint32_t now) {
     if (source != owner || owner < 0)
         return;
+#ifdef PATROL_VOICE
+    if (stream_active()) {
+        voice_at = now;
+        int result = stream_byte((uint8_t)c);
+        if (result == -2 || (result >= 0 && phase != LISTEN)) radio_reset(now, RADIO_BAD_INPUT, 6);
+        else if (result >= 0) voice_result(result, now);
+        return;
+    }
+#endif
     if (c != '\n') {
         if (c < 32 || c > 126 || size >= sizeof request - 1)
             discard = true;
@@ -144,6 +194,16 @@ static void command_byte(char c, uint32_t now) {
         return;
     }
     request[size] = 0;
+#ifdef PATROL_VOICE
+    if (handshaken && !discard && !strcmp(request, "!K1") && !has_deferred &&
+        (phase == LISTEN || phase == SENDING)) {
+        size = 0;
+        car_command(vehicle, 'S', now);
+        stream_start();
+        voice_at = now;
+        return;
+    }
+#endif
     Request r = {0};
     bool valid = !discard && parse_request(request, &r);
     if (!valid) {
