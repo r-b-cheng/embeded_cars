@@ -1,6 +1,6 @@
 {
-  "weights_bytes": 25952,
-  "complete_flash_image_bytes": 80220,
+  "weights_bytes": 33800,
+  "complete_flash_image_bytes": 88380,
   "static_sram_extent_bytes": 13932,
   "heap_alignment_padding_bytes": 4,
   "reserved_heap_bytes": 1024,

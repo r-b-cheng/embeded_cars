@@ -8,7 +8,7 @@ VLINK := -nostartfiles --specs=nano.specs --specs=nosys.specs -Wl,--gc-sections,
 VFLAGS := $(CFLAGS) -O2 -ffp-contract=off $(ARCH) -DPART_TM4C123GH6PM -DTARGET_IS_TM4C123_RB1 -DPATROL_VOICE -I$(VFW) -Ifirmware -I$(TIVAWARE) -I$(LIB)/include -I$(WHEEL)
 .PHONY: voice voice-renode
 voice: $(VROOT)/dist/patrol-voice.bin $(VROOT)/dist/voice-weights.bin
-$(VROOT)/dist/voice-weights.bin: $(VFW)/weights.inc $(VROOT)/tools/pack_weights.py
+$(VROOT)/dist/voice-weights.bin: $(VFW)/weights.inc $(VFW)/gate_weights.inc $(VROOT)/tools/pack_weights.py
 	python3 $(VROOT)/tools/pack_weights.py
 $(VROOT)/dist/patrol-voice.bin: $(VBUILD)/patrol-voice.elf
 	mkdir -p $(@D)

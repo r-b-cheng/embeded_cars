@@ -2,6 +2,7 @@
 
 import csv
 import json
+import hashlib
 import re
 import struct
 import subprocess
@@ -98,6 +99,37 @@ def main():
     samples.extend(
         (r["clip"], read_clip(ROOT / "build" / r["clip"]), 0, 0, False) for r in pauses
     )
+    with (ROOT / "results/environment_windows.csv").open() as f:
+        held = [r for r in csv.DictReader(f) if r["split"] == "test"]
+    field_cases = [r for r in held if r["reference"] == "1"]
+    # Also exercise a different failure window for each v2/v3 false label.
+    extras = []
+    for version in ("v2", "v3"):
+        seen = set()
+        for r in held:
+            k = int(r[version])
+            if k and k not in seen and r["reference"] == "0":
+                seen.add(k)
+                if r not in extras:
+                    extras.append(r)
+    field_cases += extras
+    field_pcm = {}
+    with wave.open(str(ROOT / "build/environment/negative.wav")) as recording:
+        assert (
+            recording.getframerate(),
+            recording.getnchannels(),
+            recording.getsampwidth(),
+        ) == (8000, 1, 2)
+        all_pcm = recording.readframes(recording.getnframes())
+    field_report = json.loads((ROOT / "results/field_evaluation.json").read_text())
+    assert hashlib.sha256(all_pcm).hexdigest() == field_report["pcm_sha256"]
+    for r in field_cases:
+        a, b = int(r["start_sample"]), int(r["end_sample"])
+        name = f"environment/{a}-{b}"
+        raw = all_pcm[2 * a : 2 * b]
+        field_pcm[name] = raw
+        audio = bytes(encode(x[0]) for x in struct.iter_unpack("<h", raw))
+        samples.append((name, audio, 0, int(r["v3"]), False))
     samples.extend(
         [
             ("silence", b"\xff" * 3000, 0, 0, False),
@@ -122,13 +154,16 @@ def main():
         )
         args = []
         for name, audio, _, _, _ in samples:
-            if not name.startswith(("clips/", "pauses/")):
+            if not name.startswith(("clips/", "pauses/", "environment/")):
                 continue
             stem = name.replace("/", "_")
             raw = tmp / (stem + ".pcm")
             frame = tmp / (stem + ".frame")
-            with wave.open(str(ROOT / "build" / name)) as f:
-                raw.write_bytes(f.readframes(f.getnframes()))
+            if name in field_pcm:
+                raw.write_bytes(field_pcm[name])
+            else:
+                with wave.open(str(ROOT / "build" / name)) as f:
+                    raw.write_bytes(f.readframes(f.getnframes()))
             args.extend([raw, frame])
             raw_frames[name] = frame
         subprocess.run(
@@ -245,7 +280,8 @@ def main():
         # A truncated packet stops motion, enters retry, and never produces a K reply.
         assert (
             wire.rstrip().endswith("AT+RST")
-            and values[2] == len(rows) + len(checks) + len(pauses) + 1
+            and values[2]
+            == len(rows) + len(checks) + len(pauses) + len(field_cases) + 1
         ), values
         used = len(stack.read_bytes().lstrip(b"\xa5"))  # painted exception/main stack
         report = {
@@ -254,6 +290,8 @@ def main():
             "cpu_mips": 80,
             "test_commands": len(rows),
             "recorded_pause_controls": len(pauses),
+            "field_reference_cases": len(field_cases) - len(extras),
+            "field_extra_cases": len(extras),
             "cases": results,
         }
         if "--quick" not in sys.argv:

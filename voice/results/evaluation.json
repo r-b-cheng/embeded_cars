@@ -66,9 +66,9 @@
   "other_words_test": {
     "confusion": [
       [
-        198,
+        199,
         0,
-        1,
+        0,
         0,
         0,
         1
@@ -116,7 +116,7 @@
     ],
     "correct_commands": 0,
     "commands": 0,
-    "false_accepts": 2,
+    "false_accepts": 1,
     "negatives": 200
   },
   "validation": {
@@ -286,5 +286,10 @@
     "commands": 0,
     "false_accepts": 0,
     "negatives": 2
+  },
+  "environment_gate": {
+    "seed": 914,
+    "epochs": 35,
+    "integer_cutoff": 235
   }
 }

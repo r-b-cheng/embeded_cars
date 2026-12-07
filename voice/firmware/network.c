@@ -1,5 +1,6 @@
 #include "voice.h"
 #include "weights.inc"
+#include "gate_weights.inc"
 #include <string.h>
 
 static int8_t activate(int32_t sum, float scale) {
@@ -94,6 +95,21 @@ int voice_predict(const int8_t input[VOICE_INPUTS], float *margin) {
     return voice_scores(input, margin, &known_gap);
 }
 
+/* Pair the 24 whole-phrase frames before a small binary verifier. Its only
+   possible effect on the five-class model's result is to veto a command. */
+int32_t voice_gate_score(const int8_t input[VOICE_INPUTS]) {
+    enum { ROWS = VOICE_STEPS / 2, INPUTS = ROWS * VOICE_BANDS };
+    int8_t pairs[INPUTS], hidden[32];
+    for (unsigned t = 0; t < ROWS; ++t) {
+        const int8_t *row = input + 2 * t * VOICE_BANDS;
+        for (unsigned k = 0; k < VOICE_BANDS; ++k)
+            pairs[t * VOICE_BANDS + k] = row[k] + row[VOICE_BANDS + k];
+    }
+    for (unsigned h = 0; h < sizeof hidden; ++h)
+        hidden[h] = activate(gate_b[h] + dot(pairs, gate_w + h * INPUTS, INPUTS), gate_scale);
+    return dot(hidden, gate_out, sizeof hidden);
+}
+
 int voice_finish(void) {
     int8_t input[VOICE_INPUTS];
     float margin, known_gap;
@@ -101,5 +117,7 @@ int voice_finish(void) {
         return UNKNOWN;
     int label = voice_scores(input, &margin, &known_gap);
     float min_known = label == STOP ? stop_known_margin : motion_known_margin;
-    return margin >= reject_margin && known_gap >= min_known ? label : UNKNOWN;
+    if (label == UNKNOWN || margin < reject_margin || known_gap < min_known)
+        return UNKNOWN;
+    return voice_gate_score(input) >= gate_threshold ? label : UNKNOWN;
 }

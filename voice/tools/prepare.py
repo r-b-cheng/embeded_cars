@@ -9,6 +9,8 @@ import numpy as np
 from scipy import ndimage, signal
 from scipy.io import wavfile
 
+import environment_audio
+
 ROOT = Path(__file__).resolve().parents[1]
 NAMES = ["go straight", "turn left", "turn right", "reversing", "stop"]
 # Short isolated events, clipped starts and low-level sounds in the supplied tracks.
@@ -143,6 +145,10 @@ def main():
         w = csv.writer(f, lineterminator="\n")
         w.writerow(["clip", "source", "label", "split", "start_sample", "end_sample"])
         w.writerows(rows)
+    field = args.sources / "negative.mp3"
+    if field.is_file():
+        digest, _ = environment_audio.prepare(field, ROOT / "build")
+        hashes.append(digest + "  " + field.name)
     (ROOT / "results" / "sources.sha256").write_text("\n".join(hashes) + "\n")
     from collections import Counter
 
