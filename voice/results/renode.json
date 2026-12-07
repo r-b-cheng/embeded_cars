@@ -1,0 +1,157 @@
+{
+  "finish_peak_us": 5608,
+  "frame_peak_us": 458,
+  "finish_calls": 22,
+  "max_interval": 14,
+  "dispatch_peak_us": 5639,
+  "voice_heap_high_water": 0,
+  "stack_high_water_bytes": 1552,
+  "cpu_mips": 80,
+  "test_commands": 19,
+  "cases": [
+    {
+      "clip": "clips/test/go_straight_04.wav",
+      "truth": "STRAIGHT",
+      "recognized": "STRAIGHT",
+      "command": "F 55 0"
+    },
+    {
+      "clip": "clips/test/go_straight_11.wav",
+      "truth": "STRAIGHT",
+      "recognized": "STRAIGHT",
+      "command": "F 55 0"
+    },
+    {
+      "clip": "clips/test/turn_left_06.wav",
+      "truth": "LEFT90",
+      "recognized": "LEFT90",
+      "command": "A 1 90 60 0"
+    },
+    {
+      "clip": "clips/test/turn_left_07.wav",
+      "truth": "LEFT90",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "clips/test/turn_left_14.wav",
+      "truth": "LEFT90",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "clips/test/turn_right_08.wav",
+      "truth": "RIGHT90",
+      "recognized": "RIGHT90",
+      "command": "A 2 -90 60 0"
+    },
+    {
+      "clip": "clips/test/turn_right_09.wav",
+      "truth": "RIGHT90",
+      "recognized": "RIGHT90",
+      "command": "A 3 -90 60 0"
+    },
+    {
+      "clip": "clips/test/turn_right_10.wav",
+      "truth": "RIGHT90",
+      "recognized": "RIGHT90",
+      "command": "A 4 -90 60 0"
+    },
+    {
+      "clip": "clips/test/turn_right_19.wav",
+      "truth": "RIGHT90",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "clips/test/turn_right_20.wav",
+      "truth": "RIGHT90",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "clips/test/reversing_09.wav",
+      "truth": "REVERSE",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "clips/test/reversing_10.wav",
+      "truth": "REVERSE",
+      "recognized": "REVERSE",
+      "command": "B 50 1"
+    },
+    {
+      "clip": "clips/test/reversing_19.wav",
+      "truth": "REVERSE",
+      "recognized": "REVERSE",
+      "command": "B 50 1"
+    },
+    {
+      "clip": "clips/test/reversing_20.wav",
+      "truth": "REVERSE",
+      "recognized": "REVERSE",
+      "command": "B 50 1"
+    },
+    {
+      "clip": "clips/test/reversing_21.wav",
+      "truth": "REVERSE",
+      "recognized": "REVERSE",
+      "command": "B 50 1"
+    },
+    {
+      "clip": "clips/test/stop_08.wav",
+      "truth": "STOP",
+      "recognized": "STOP",
+      "command": "S"
+    },
+    {
+      "clip": "clips/test/stop_09.wav",
+      "truth": "STOP",
+      "recognized": "STOP",
+      "command": "S"
+    },
+    {
+      "clip": "clips/test/stop_19.wav",
+      "truth": "STOP",
+      "recognized": "STOP",
+      "command": "S"
+    },
+    {
+      "clip": "clips/test/stop_20.wav",
+      "truth": "STOP",
+      "recognized": "STOP",
+      "command": "S"
+    },
+    {
+      "clip": "clips/hard_negative/turn_left_13.wav",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "clips/hard_negative/turn_right_21.wav",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "silence",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "bad_crc",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    },
+    {
+      "clip": "too_short",
+      "truth": "UNKNOWN",
+      "recognized": "UNKNOWN",
+      "command": "S"
+    }
+  ]
+}

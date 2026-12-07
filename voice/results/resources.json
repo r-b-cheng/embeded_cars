@@ -1,0 +1,11 @@
+{
+  "weights_bytes": 25944,
+  "complete_flash_image_bytes": 80156,
+  "static_sram_extent_bytes": 13932,
+  "heap_alignment_padding_bytes": 4,
+  "reserved_heap_bytes": 1024,
+  "reserved_stack_bytes": 4096,
+  "complete_sram_budget_bytes": 19056,
+  "vector_initial_sp": "0x20004a70",
+  "vector_reset_entry": "0x281"
+}
