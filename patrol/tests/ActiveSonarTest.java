@@ -92,10 +92,47 @@ public final class ActiveSonarTest {
         if(scene==3){w.add(new double[]{650,-450,1000,600});w.add(new double[]{-900,800,600,800});}
         return w.toArray(new double[0][]);
     }
+    static void centerRay(float[] evidence,ActiveSonar.Reading r){
+        double a=Math.toRadians(r.a),ux=Math.cos(a),uy=Math.sin(a);
+        int last=-1,hit=ActiveSonar.LocalMap.id(r.x+r.d*ux,r.y+r.d*uy);
+        for(int d=50;d<r.d-60;d+=25){
+            int id=ActiveSonar.LocalMap.id(r.x+d*ux,r.y+d*uy);
+            if(id>=0&&id!=last&&id!=hit)evidence[id]=Math.max(-4,evidence[id]-.85f);
+            last=id;
+        }
+        if(hit>=0)evidence[hit]=Math.min(4,evidence[hit]+1.8f);
+    }
+    // Surface F1, with 100 mm match tolerance; all wall samples within 2.5 m.
+    static double surfaceF1(float[] ev,double[][] walls){
+        ArrayList<double[]> predicted=new ArrayList<>(),truth=new ArrayList<>();
+        for(int i=0;i<ev.length;i++)if(ev[i]>=ActiveSonar.OCC){
+            double x=ActiveSonar.LocalMap.x(i),y=ActiveSonar.LocalMap.y(i);
+            if(Math.hypot(x,y)<=2500)predicted.add(new double[]{x,y});
+        }
+        for(double[] w:walls){
+            int n=Math.max(1,(int)Math.ceil(Math.hypot(w[2]-w[0],w[3]-w[1])/50));
+            for(int i=0;i<=n;i++){
+                double x=w[0]+(w[2]-w[0])*i/n,y=w[1]+(w[3]-w[1])*i/n;
+                if(Math.hypot(x,y)<=2500)truth.add(new double[]{x,y});
+            }
+        }
+        if(predicted.isEmpty()||truth.isEmpty())return 0;
+        int tp=0,covered=0;
+        for(double[] p:predicted){
+            for(double[] w:walls)if(distance(p[0],p[1],w)<=100){tp++;break;}
+        }
+        for(double[] t:truth)for(double[] p:predicted)
+            if(Math.hypot(t[0]-p[0],t[1]-p[1])<=100){covered++;break;}
+        double precision=tp/(double)predicted.size(),recall=covered/(double)truth.size();
+        return precision+recall==0?0:2*precision*recall/(precision+recall);
+    }
+    static double sumRay,sumUncarved,sumCarved;static int metricCases;
     static int mission(int scene,double width,int seed){
         Frame f=frame();f.angle=(seed%3)*60-60;f.x=0;f.y=0;
         ActiveSonar m=new ActiveSonar(f,0,0);Random rng=new Random(seed);
         double[][] w=walls(scene);
+        float[] ray=new float[ActiveSonar.N*ActiveSonar.N];
+        ActiveSonar.LocalMap uncarved=new ActiveSonar.LocalMap(false);
         String active="S";long due=0;int collisions=0;
         double maxRadius=0;
         for(long now=0;now<=ActiveSonar.DEADLINE+1000&&m.running;now+=100){
@@ -132,7 +169,13 @@ public final class ActiveSonarTest {
                 double range=sector(sx,sy,r.angle,width,w);
                 r.mm=range>=20&&range<=4000&&rng.nextDouble()>.05?(int)Math.round(range+rng.nextGaussian()*10):-1;
             }
+            int prior=m.map.independentViews;
             m.tick(f,now);
+            if(m.map.independentViews>prior){
+                ArrayList<ActiveSonar.Reading> batch=new ArrayList<>();
+                for(ActiveSonar.Reading r:m.samples)if(r!=null){batch.add(r);centerRay(ray,r);}
+                uncarved.integrate(batch,m.px,m.py,f.angle);
+            }
             maxRadius=Math.max(maxRadius,Math.hypot(f.x,f.y));
         }
         check(collisions==0,"simulated swept collision");
@@ -143,6 +186,9 @@ public final class ActiveSonarTest {
         check(m.map.independentViews>=3,"valid views");
         System.out.printf(java.util.Locale.ROOT,"scene=%d beam=%.0f seed=%d views=%d scan=%d radius=%.1f return=%.1f update=%.2fms plan=%.2fms%n",
             scene,width,seed,m.views,m.map.independentViews,maxRadius,Math.hypot(f.x,f.y),m.maxUpdateNs/1e6,m.maxPlanNs/1e6);
+        double a=surfaceF1(ray,w),b=surfaceF1(uncarved.evidence,w),c=surfaceF1(m.map.evidence,w);
+        sumRay+=a;sumUncarved+=b;sumCarved+=c;metricCases++;
+        System.out.printf(java.util.Locale.ROOT,"same-observation F1 ray=%.4f sector=%.4f carved=%.4f%n",a,b,c);
         return m.views;
     }
     public static void main(String[] args){
@@ -152,5 +198,6 @@ public final class ActiveSonarTest {
             if(mission(scene,width,seed)>1)translated++;
         check(translated>0,"active mapper never selected a different position");
         System.out.println("ActiveSonar tests passed; 24 kinematic missions; translated="+translated);
+        System.out.printf(java.util.Locale.ROOT,"Mean matched-wall F1 (n=%d) ray=%.4f sector=%.4f carved=%.4f%n",metricCases,sumRay/metricCases,sumUncarved/metricCases,sumCarved/metricCases);
     }
 }
