@@ -26,6 +26,11 @@ jobs:
         run: |
           make -C patrol build/java/org/embeddedcars/patrol/NavigationTest.class
           java -ea -cp patrol/build/java org.embeddedcars.patrol.NavigationTest
+      - name: Run Java and C firmware protocol integration
+        run: |
+          make -C patrol sim
+          javac --release 8 -encoding UTF-8 -cp patrol/build/java -d patrol/build/java patrol/tests/ActiveSonarProtocolTest.java
+          python3 patrol/tests/active_sonar_protocol.py
       - uses: android-actions/setup-android@v4
         with:
           packages: 'platform-tools'
