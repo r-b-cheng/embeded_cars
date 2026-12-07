@@ -51,6 +51,8 @@
 
 [巡逻原型、接线、APK、固件与验收步骤](patrol/README.md)整合双轮驱动、SG90 扫描、HC-SR04 和 ESP-01S。按 3–6 V 电机修订供电说明。实车定位和避障性能尚待现场验收。
 
-## 板端语音遥控
+## 板端语音遥控（可选）
+
+普通巡逻固件默认关闭语音功能。显式执行 `make -C patrol VOICE=1` 可生成独立的 `voice/dist/patrol-voice.bin`。只有明确要求语音烧录时才选用该镜像。
 
 [五条英语口令的模型、Android 客户端、TM4C123 固件和 Renode 验证](voice/README.md)。

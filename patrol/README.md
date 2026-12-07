@@ -2,6 +2,19 @@
 
 Android 负责遥控、途经点和地图。TM4C123G 采集左右轮独立的 LM393 脉冲、GY-521 六轴原始值和三向声呐，在车上执行定距、定角、避障和断联停车。手机显示双轮 RPM、车速、累计路程和相对航向，在「遥测」内可查看完整传感器与诊断字段。
 
+## 固件选择与烧录
+
+日常编译和烧录默认使用普通巡逻固件。以下命令都在仓库根目录执行，只生成镜像。
+
+| 用途 | 编译命令 | 输出镜像（相对仓库根目录） |
+|---|---|---|
+| 普通巡逻，车载热点 | `make -C patrol` | `patrol/dist/patrol.bin` |
+| 普通巡逻，手机热点 | `make -C patrol personal` | `patrol/build/personal/patrol.bin` |
+| 语音遥控，车载热点 | `make -C patrol VOICE=1` | `voice/dist/patrol-voice.bin` |
+| 语音遥控，手机热点 | `make -C patrol VOICE=1 personal` | `patrol/build/personal/patrol-voice.bin` |
+
+手机热点版本需要先按下文配置本机热点参数。只有明确要求把语音功能烧录到开发板时，才在烧录工具中选择对应的 `patrol-voice.bin`。语音识别可单独用 `make -C patrol voice-renode` 在模拟器上验证。[语音模型、手机端和使用说明](../voice/README.md)
+
 ## 接线和首次使用
 
 1. 对照[逐针表和校准步骤](WIRING.md)或[整车接线图](wiring.png)安装模块。先断开电机支路，复测 IN1–IN4 在停车后全部为低。11 月 24 日的旧固件曾出现停车后两路仍高，新版改了 PWM 切换顺序，仍需在车上复测。[旧台架记录](bench/2026-11-24.md)

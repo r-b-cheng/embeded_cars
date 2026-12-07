@@ -13,7 +13,7 @@
 
 ## 使用
 
-1. 用 TI UniFlash 或项目现有的烧录工具，把 `dist/patrol-voice.bin` 写到 TM4C123GH6PM 的 Flash 起始地址 `0x00000000`。固件已内置模型。最后两页属于原项目的车辆日志。若要保留日志，仅擦除程序占用的页。
+1. 只有明确要求在开发板上烧录语音功能时，才用 TI UniFlash 或项目现有的烧录工具，把 `dist/patrol-voice.bin` 写到 TM4C123GH6PM 的 Flash 起始地址 `0x00000000`。固件已内置模型。最后两页属于原项目的车辆日志。若要保留日志，仅擦除程序占用的页。
 2. ESP-01S 接原项目的 UART1，115200、8N1，使用 ESP AT 固件。启动语音版后，Android 手机连接 `Patrol-Car` 热点，默认密码 `SurveyCar01`。接线见[巡逻车接线表](../patrol/WIRING.md)。
 3. 安装 `dist/car-voice.apk`，授予麦克风权限，点击“连接小车”。默认地址为 `192.168.4.1:7070`。现有巡逻 App 与语音 App 共享同一个控制连接，使用语音前先断开另一客户端。
 4. 按住按钮，说一句口令，松手确认；每次最多 2 秒。开始新一段录音时车端先停车。手机收到已执行的指令后，每约 120 ms 加一个往返时间续约。按“停车并断开”或离开应用会关闭连接；车辆沿用原固件的断连处理和 650 ms 运动租约。B 指令沿用原倒车协议及限距，车上没有后向测距数据。
@@ -75,7 +75,7 @@ v3 在 v2 接受口令后加一次二分类。它复用 20 个 log-mel 频带，
 
 ## 构建与复现
 
-在仓库根目录运行。训练使用 Python 3.10、NumPy 2.2、SciPy 1.15、PyTorch 2.10、FFmpeg、宿主 C 编译器。现成的权重已随源码提供；只编译固件时无需训练环境。
+在仓库根目录运行。训练使用 Python 3.10、NumPy 2.2、SciPy 1.15、PyTorch 2.10、FFmpeg、宿主 C 编译器。现成的权重已随源码提供。直接编译语音版可执行下方带 `VOICE=1` 的 make 命令，也可用 `make -C patrol voice`。默认编译入口 `make -C patrol` 生成普通巡逻镜像。两种镜像使用独立的输出路径。
 
 ```bash
 git clone https://github.com/Jakobovski/free-spoken-digit-dataset /tmp/car-fsdd
@@ -86,8 +86,8 @@ unzip -qo /tmp/car-mini.zip -d /tmp/car-mini
 python voice/tools/prepare.py /embedded
 python voice/tools/train.py /tmp/car-fsdd /tmp/car-mini/mini_speech_commands
 python voice/tools/train_gate.py /embedded/negative.mp3 /tmp/car-fsdd /tmp/car-mini/mini_speech_commands
-make -C patrol -f Makefile -f ../voice/patrol.mk voice TIVAWARE=/path/to/TivaWare
-make -C patrol -f Makefile -f ../voice/patrol.mk voice-renode TIVAWARE=/path/to/TivaWare
+make -C patrol VOICE=1 TIVAWARE=/path/to/TivaWare
+make -C patrol voice-renode TIVAWARE=/path/to/TivaWare
 ANDROID_HOME=/path/to/Android/Sdk bash voice/android/build.sh
 ```
 

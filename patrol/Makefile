@@ -10,8 +10,10 @@ SOURCES := $(wildcard firmware/*.c) $(WHEEL)/wheel.c $(WHEEL)/board_tm4c123g.c \
 .PHONY: all test
 all:
 ELF := build/patrol.elf
+BIN := dist/patrol.bin
 ifdef PERSONAL
 ELF := build/personal/patrol.elf
+BIN := build/personal/patrol.bin
 RADIO_FLAGS := -DPATROL_PERSONAL -Ibuild/personal
 $(ELF): build/personal/hotspot.h
 endif
@@ -23,20 +25,18 @@ $(ELF): $(SOURCES) $(wildcard firmware/*.h) firmware/vectors.ld $(BOARD)/startup
 	  -T firmware/vectors.ld -L$(TIVAWARE)/driverlib/gcc \
 	  -ldriver -lm -o $@
 	$(ARM)-size $@
-ifndef PERSONAL
-all: dist/patrol.bin
-dist/patrol.bin: $(ELF)
-	mkdir -p dist
-	$(ARM)-objcopy -O binary $< $@
-
+# A plain build always selects the ordinary image, even if VOICE is in the environment.
+ifeq ($(origin VOICE):$(VOICE),command line:1)
+all: voice
 else
-all: build/personal/patrol.bin
-build/personal/patrol.bin: $(ELF)
-	$(ARM)-objcopy -O binary $< $@
+all: $(BIN)
 endif
+$(BIN): $(ELF)
+	mkdir -p $(@D)
+	$(ARM)-objcopy -O binary $< $@
 .PHONY: personal
 personal:
-	$(MAKE) PERSONAL=1 build/personal/patrol.bin
+	$(MAKE) PERSONAL=1 all
 
 .PHONY: sim
 sim: build/sim_car.so
@@ -51,6 +51,7 @@ test: build/control_test build/station_test build/java/org/embeddedcars/patrol/N
 	java -ea -cp build/java org.embeddedcars.patrol.NavigationTest
 	java -ea -cp build/java org.embeddedcars.patrol.DriveLogTest
 	python3 tests/system_test.py
+	python3 tests/voice_build_options.py
 
 HOST_TEST_SRC := tests/control_test.c firmware/control.c firmware/radio.c firmware/journal.c firmware/protocol.c
 build/station_test: $(HOST_TEST_SRC) $(wildcard firmware/*.h) tests/hotspot.h
@@ -86,3 +87,5 @@ renode-test: build/renode.elf
 build/java/org/embeddedcars/patrol/DriveLogTest.class: tests/DriveLogTest.java $(JAVA_SRC)/DriveLog.java
 	mkdir -p build/java
 	javac -encoding UTF-8 -d build/java $^
+
+include ../voice/patrol.mk
