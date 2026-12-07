@@ -23,6 +23,9 @@ import java.util.concurrent.Executors;
 public final class MainActivity extends Activity {
     Grid grid = new Grid();
     Pilot pilot = new Pilot();
+    ActiveSonar localSonar;
+    AtomicFile localSonarFile;
+    boolean localActive() { return localSonar != null && localSonar.running; }
     MapView map;
     TextView info, ranges;
     Button link, pwmControl, reverseHold, reverseDistance, peripheralControl;
@@ -61,6 +64,7 @@ public final class MainActivity extends Activity {
     public void onCreate(Bundle b) {
         super.onCreate(b);
         file = new AtomicFile(new File(getFilesDir(), "survey-v1"));
+        localSonarFile = new AtomicFile(new File(getFilesDir(), "local-sonar-v1"));
         manualFile = new AtomicFile(new File(getFilesDir(), "manual-map-v1.json"));
         address = getPreferences(0).getString("host", "192.168.4.1");
         if (getPreferences(0).getBoolean("connect_by_ip", false)) connectHost = address;
@@ -97,7 +101,7 @@ public final class MainActivity extends Activity {
         map.pilot = pilot;
         page.addView(map, new LinearLayout.LayoutParams(-1, 0, 1));
         map.tap = id -> {
-            if (!boardRouteRunning() && boardRoute.isEmpty() && pilot.mode == Pilot.Mode.IDLE && pilot.goals.size() < 48) {
+            if (!localActive() && !boardRouteRunning() && boardRoute.isEmpty() && pilot.mode == Pilot.Mode.IDLE && pilot.goals.size() < 48) {
                 if (grid.manual() && grid.evidence[id] >= 0) {
                     pilot.status = "请选择白色通行格";
                     render();
@@ -121,6 +125,7 @@ public final class MainActivity extends Activity {
         button(routes, "图上导航", () -> start(Pilot.Mode.ROUTE));
         button(routes, "自主探索", () -> start(Pilot.Mode.EXPLORE));
         button(routes, "地图", this::mapDialog);
+        button(routes, "建图", this::localSonarDialog);
         LinearLayout drive = row(page);
         hold(drive, "左转", 'L');
         hold(drive, "前进", 'F');
@@ -130,6 +135,7 @@ public final class MainActivity extends Activity {
         pwmControl = button(drive, "PWM", this::pwmDialog);
         LinearLayout moves = row(page);
         button(moves, "持续前进", () -> {
+            if (localActive()) { halt("已取消局部建图 · 停稳后重新操作"); return; }
             if (last == null) { halt("请先连接小车"); return; }
             if (last.extended && !last.imuReady) { halt("保持车身静止，等待 IMU 就绪"); return; }
             halt("持续前进中 · 点停车结束");
@@ -181,6 +187,9 @@ public final class MainActivity extends Activity {
         Button b = button(row, name, () -> {});
         b.setOnTouchListener((v, e) -> {
             int action = e.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN && localActive()) {
+                halt("已取消局部建图 · 停稳后重新操作"); return true;
+            }
             if (action == MotionEvent.ACTION_DOWN && online && last != null) {
                 if (motion == 'B' && (!reverseMotion() || !last.imuReady)) return true;
                 if (motion == 'F' && last.extended && !last.imuReady) {
@@ -222,6 +231,7 @@ public final class MainActivity extends Activity {
     }
 
     void peripheralDialog() {
+        if (localActive()) { halt("已取消局部建图 · 停稳后重新操作"); return; }
         if (!online || last == null || !last.peripherals) return;
         halt("停车设置外设");
         LinearLayout form = new LinearLayout(this);
@@ -368,6 +378,7 @@ public final class MainActivity extends Activity {
         }
     }
     void pwmDialog() {
+        if (localActive()) { halt("已取消局部建图 · 停稳后重新操作"); return; }
         if (!motionProfiles()) return;
         halt("停车设置 PWM");
         EditText input = new EditText(this);
@@ -390,6 +401,7 @@ public final class MainActivity extends Activity {
             }).show();
     }
     void targetDialog(char motion) {
+        if (localActive()) { halt("已取消局部建图 · 停稳后重新操作"); return; }
         final boolean turn = motion == 'A';
         final boolean reverse = motion == 'B';
         halt("停车设置目标");
@@ -450,6 +462,7 @@ public final class MainActivity extends Activity {
         return input;
     }
     void smartDialog() {
+        if (localActive()) { halt("已取消局部建图 · 停稳后重新操作"); return; }
         if (stopOnly()) {
             halt("超声仅用于停车，请使用图上导航或手动控制");
             return;
@@ -486,10 +499,108 @@ public final class MainActivity extends Activity {
             .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, "patrol-drive.tsv");
         startActivityForResult(intent, EXPORT_LOG);
     }
+    void localSonarDialog() {
+        if (localActive()) {
+            new AlertDialog.Builder(this).setTitle("局部建图正在运行")
+                .setMessage(localSonar.summary()).setNegativeButton("继续", null)
+                .setPositiveButton("取消并停车", (d,w)->halt("用户取消局部建图")).show();
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle("主动超声局部建图（试验版）")
+            .setMessage("仅在平整地面、无人和宠物进入的区域测试。请用尺确认初始车身中心周围半径 40 cm 内全高及地面无遮挡，包括后方；保持目视监护，手边可按 SW1 或停车。\n"
+                +"活动中心半径上限 50 cm，90 秒含返程，55% PWM 上限，使用完整超声保护。回波或定位异常时停车，可能需要人工取回。")
+            .setNegativeButton("取消", null).setNeutralButton("查看上次局部图",(d,w)->showLocalSonar())
+            .setPositiveButton("确认净空并开始",(d,w)->startLocalSonar()).show();
+    }
+    void startLocalSonar() {
+        long now=SystemClock.elapsedRealtime();
+        if (!online || last==null || now-received>500 || !ActiveSonar.ready(last) ||
+            !("K ".equals(wirePrefix)||"I ".equals(wirePrefix)) || needsMapOrigin ||
+            diagnosticAngle!=null || task!=null || pendingPeripheral!=null || manual!='S' ||
+            pilot.mode!=Pilot.Mode.IDLE || smart.mode!=SmartPilot.Mode.OFF ||
+            boardRouteRunning() || !boardRoute.isEmpty() || boardRouteStop) {
+            halt("请停稳、确认起点与 IMU，并在外设中恢复完整自动扫描后重试");
+            return;
+        }
+        halt("准备局部建图");
+        localSonar=new ActiveSonar(last, now, taskId);
+        pilot.status=localSonar.status;
+        note("LOCAL_SONAR", "start bounded mapping radius 500 mm");
+        render();
+    }
+    void saveLocalSonar() {
+        if (localSonar==null) return;
+        final ActiveSonar m=localSonar;
+        final float[] ev=m.map.evidence.clone();
+        final java.util.ArrayList<double[]> trace=new java.util.ArrayList<>(m.trace);
+        final String summary=m.summary();
+        new Thread(()->{
+            synchronized(localSonarFile) {
+                FileOutputStream out=null;
+                try {
+                    out=localSonarFile.startWrite();
+                    DataOutputStream data=new DataOutputStream(out);
+                    data.writeInt(ActiveSonar.N);data.writeUTF(summary);
+                    for(float e:ev)data.writeFloat(e);
+                    data.writeInt(trace.size());
+                    for(double[] p:trace){data.writeDouble(p[0]);data.writeDouble(p[1]);}
+                    data.flush();localSonarFile.finishWrite(out);
+                } catch(IOException ex) { if(out!=null)localSonarFile.failWrite(out); }
+            }
+        },"local-sonar-save").start();
+    }
+    void showLocalSonar() {
+        if (localActive()) return;
+        float[] ev; java.util.ArrayList<double[]> trace=new java.util.ArrayList<>();
+        String summary;
+        if(localSonar!=null){
+            ev=localSonar.map.evidence;trace.addAll(localSonar.trace);summary=localSonar.summary();
+        } else {
+            synchronized(localSonarFile) {
+                try(DataInputStream in=new DataInputStream(localSonarFile.openRead())){
+                    if(in.readInt()!=ActiveSonar.N)throw new IOException("size");
+                    summary=in.readUTF();ev=new float[ActiveSonar.N*ActiveSonar.N];
+                    for(int i=0;i<ev.length;i++)ev[i]=in.readFloat();
+                    int n=in.readInt();if(n<0||n>100)throw new IOException("trace");
+                    for(int i=0;i<n;i++)trace.add(new double[]{in.readDouble(),in.readDouble()});
+                }catch(IOException e){
+                    new AlertDialog.Builder(this).setTitle("局部超声地图")
+                        .setMessage("暂无局部建图记录").setPositiveButton("关闭",null).show();return;
+                }
+            }
+        }
+        int n=ActiveSonar.N;
+        android.graphics.Bitmap bmp=android.graphics.Bitmap.createBitmap(n,n,android.graphics.Bitmap.Config.ARGB_8888);
+        for(int i=0;i<ev.length;i++) {
+            float e=ev[i];
+            int color=e>=ActiveSonar.OCC?0xffb64235:e<=ActiveSonar.FREE?0xfff6f8f5:
+                e>0?0xffe4bb77:0xffa7adb2;
+            bmp.setPixel(n-1-i%n,n-1-i/n,color);
+        }
+        android.graphics.Canvas canvas=new android.graphics.Canvas(bmp);
+        android.graphics.Paint pen=new android.graphics.Paint();
+        pen.setColor(0xff167c4a);pen.setStrokeWidth(1.5f);
+        for(int i=1;i<trace.size();i++){
+            double[] a=trace.get(i-1),b=trace.get(i);
+            canvas.drawLine((float)(ActiveSonar.MID-a[1]/ActiveSonar.CELL),(float)(ActiveSonar.MID-a[0]/ActiveSonar.CELL),
+                (float)(ActiveSonar.MID-b[1]/ActiveSonar.CELL),(float)(ActiveSonar.MID-b[0]/ActiveSonar.CELL),pen);
+        }
+        pen.setColor(0xff1e4a96);canvas.drawCircle(ActiveSonar.MID,ActiveSonar.MID,2.5f,pen);
+        ImageView image=new ImageView(this);image.setImageBitmap(bmp);image.setAdjustViewBounds(true);
+        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        LinearLayout body=new LinearLayout(this);body.setOrientation(1);body.setPadding(dp(12),dp(8),dp(12),dp(8));
+        TextView text=new TextView(this);text.setText(summary+"\n5 cm/格 · 红 障碍 · 黄 候选 · 白 空闲 · 灰 未知 · 绿 轨迹 · 蓝 起点");
+        body.addView(text);body.addView(image,new LinearLayout.LayoutParams(-1,dp(310)));
+        new AlertDialog.Builder(this).setTitle("局部超声地图（独立图层）").setView(body)
+            .setPositiveButton("关闭",null).show();
+    }
+
     void mapDialog() {
-        if (boardRouteRunning()) return;
+        if (localActive() || boardRouteRunning()) return;
         java.util.ArrayList<String> names = new java.util.ArrayList<>();
         java.util.ArrayList<Runnable> actions = new java.util.ArrayList<>();
+        names.add("局部超声地图");
+        actions.add(this::showLocalSonar);
         if (online) {
             names.add("确认地图起点");
             actions.add(this::confirmOriginDialog);
@@ -618,6 +729,10 @@ public final class MainActivity extends Activity {
         }
     }
     void halt(String why) {
+        if (localActive()) {
+            localSonar.abort(why); saveLocalSonar();
+            note("LOCAL_SONAR", localSonar.summary().replace('\n', ' '));
+        }
         smart.cancel();
         boardRoute.clear();
         if (!why.equals(pilot.status)) note("STATUS",why);
@@ -629,6 +744,7 @@ public final class MainActivity extends Activity {
         render();
     }
     void start(Pilot.Mode m) {
+        if (localActive()) { halt("已取消局部建图，请停稳后再启动路线"); return; }
         if (stopOnly() && m != Pilot.Mode.ROUTE) {
             halt("超声仅用于停车，请使用图上导航");
             return;
@@ -820,7 +936,7 @@ public final class MainActivity extends Activity {
 
     void acceptPose(Frame frame, long now) {
         if (needsMapOrigin || frame.rawSonar) return;
-        grid.accept(frame);
+        grid.accept(frame, !localActive());
         anchorBoardMs = frame.extended ? frame.boardMs : -1;
         anchorHost = connectHost;
         anchorReceived = now;
@@ -834,6 +950,7 @@ public final class MainActivity extends Activity {
             return "W " + boardRouteId + " " + uploadedWaypoints + " " +
                 grid.waypoint(boardRoute.get(uploadedWaypoints)).substring(2);
         }
+        if (localActive()) return localSonar.command;
         if (pendingPeripheral != null) {
             boolean parked = last != null && last.parked();
             return parked ? pendingPeripheral : "S";
@@ -927,6 +1044,18 @@ public final class MainActivity extends Activity {
                     if (action.equals(pendingPeripheral))
                         confirmPeripheral(action, before, f);
                     acceptPose(f, now);
+                    if (localActive()) {
+                        localSonar.tick(f, now);
+                        taskId = localSonar.id;
+                        pilot.status = localSonar.status;
+                        if (!localSonar.running) {
+                            saveLocalSonar();
+                            note("LOCAL_SONAR", localSonar.summary().replace('\n', ' '));
+                        }
+                        render();
+                        ui.postDelayed(() -> exchange(generation, in, out, false), 100);
+                        return;
+                    }
                     if (f.routeStatus == Frame.ROUTE_ACTIVE) {
                         observedRouteId = f.routeId;
                         manual = desired = 'S';
