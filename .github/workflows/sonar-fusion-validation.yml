@@ -1,0 +1,33 @@
+name: Sonar Fusion Validation
+on:
+  push:
+    branches: [feature/sonar-fusion-v0.2]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: sonar-fusion-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  validate:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Source and baseline tests
+        run: |
+          mkdir -p artifacts
+          git archive --format=tar.gz -o artifacts/source.tar.gz HEAD
+          make -C patrol active-sonar-test 2>&1 | tee artifacts/baseline-java.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sonar-fusion-validation
+          path: artifacts/
+          retention-days: 30
