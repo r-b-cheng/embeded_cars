@@ -508,7 +508,7 @@ public final class MainActivity extends Activity {
         }
         new AlertDialog.Builder(this).setTitle("主动超声局部建图（试验版）")
             .setMessage("仅在平整地面、无人和宠物进入的区域测试。请用尺确认初始车身中心周围半径 40 cm 内全高及地面无遮挡，包括后方；保持目视监护，手边可按 SW1 或停车。\n"
-                +"活动中心半径上限 50 cm，90 秒含返程，55% PWM 上限，使用完整超声保护。回波或定位异常时停车，可能需要人工取回。")
+                +"活动中心半径上限 50 cm，90 秒含返程，直行 55% / 转向 70% PWM 上限，使用完整超声保护。回波或定位异常时停车，可能需要人工取回。")
             .setNegativeButton("取消", null).setNeutralButton("查看上次局部图",(d,w)->showLocalSonar())
             .setPositiveButton("确认净空并开始",(d,w)->startLocalSonar()).show();
     }
@@ -975,7 +975,7 @@ public final class MainActivity extends Activity {
         final Frame before = last;
         final String action = negotiate ? "Q" : first ? "S" : nextCommand();
         final boolean settingAngle = action.startsWith("M ");
-        final String prefix = negotiate ? "K " : settingAngle || "O".equals(action) ? "P " : wirePrefix;
+        final String prefix = negotiate ? "K " : localActive() ? "P " : settingAngle || "O".equals(action) ? "P " : wirePrefix;
         final int id = seq = (seq + 1) & 65535;
         worker.execute(() -> {
             try {

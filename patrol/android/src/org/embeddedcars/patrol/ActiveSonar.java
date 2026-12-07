@@ -13,7 +13,7 @@ final class ActiveSonar {
     static final int N=161, MID=N/2, CELL=50, RANGE=3500;
     static final int LIMIT=500, PLAN_LIMIT=420, CLEAR=225, SEED_CLEAR=400;
     static final long DEADLINE=90000, EXPLORE_UNTIL=55000, WAIT_SCAN=2600;
-    static final int MAX_VIEWS=3, PWM=55;
+    static final int MAX_VIEWS=3, PWM=55, TURN_PWM=70;
     // Provisional 60 mm transducer mount from envs/configs/noisy.json. Measure on the car.
     static final int MOUNT_FORWARD=60;
     static final double HIT_HALF=15, FREE_HALF=7.5, BAND=60;
@@ -23,9 +23,9 @@ final class ActiveSonar {
         Reading(double x,double y,double a,double d) {this.x=x;this.y=y;this.a=a;this.d=d;}
     }
     static final class Arc {
-        final double x,y,a;
+        final double x,y,a,d;
         final BitSet cells;
-        Arc(Reading r,BitSet c) {x=r.x;y=r.y;a=r.a;cells=c;}
+        Arc(Reading r,BitSet c) {x=r.x;y=r.y;a=r.a;d=r.d;cells=c;}
     }
     static final class LocalMap {
         final float[] free=new float[N*N], evidence=new float[N*N];
@@ -35,6 +35,7 @@ final class ActiveSonar {
         final BitSet possibleHit=new BitSet(N*N);
         final HashSet<Long> used=new HashSet<>();
         int independentViews;
+        double safetyMargin;
         final boolean carving;
         static int id(double x,double y) {
             int i=(int)Math.round(x/CELL)+MID,j=(int)Math.round(y/CELL)+MID;
@@ -103,12 +104,12 @@ final class ActiveSonar {
         }
         boolean safeDisk(double px,double py) {
             if(Math.hypot(px,py)>PLAN_LIMIT+1) return false;
-            int reach=(int)Math.ceil((CLEAR+CELL)/CELL);
+            int reach=(int)Math.ceil((CLEAR+CELL+safetyMargin)/CELL);
             int cx=(int)Math.round(px/CELL)+MID,cy=(int)Math.round(py/CELL)+MID;
             for(int i=cx-reach;i<=cx+reach;i++)for(int j=cy-reach;j<=cy+reach;j++){
                 if(i<0||j<0||i>=N||j>=N)return false;
                 int id=i*N+j;double xx=x(id),yy=y(id);
-                if(Math.hypot(xx-px,yy-py)>CLEAR+CELL*.71)continue;
+                if(Math.hypot(xx-px,yy-py)>CLEAR+CELL*.71+safetyMargin)continue;
                 // Any surviving arc is a possible collision, even if its occupancy score is low.
                 if(possibleHit.get(id)) return false;
                 if(evidence[id]>=OCC)return false;
@@ -154,22 +155,27 @@ final class ActiveSonar {
             return value;
         }
         double[] best(double px,double py,ArrayList<double[]> visited){
+            // Reserve maximum task uncertainty for both outbound and return paths.
+            double savedMargin=safetyMargin;safetyMargin=50;
             double best=Double.NEGATIVE_INFINITY;double[] result=null;
-            for(int radius:new int[]{100,200,300,400}) for(int a=0;a<360;a+=45){
+            for(int radius:new int[]{75,150,225,300,375}) for(int a=0;a<360;a+=45){
                 double x=radius*Math.cos(Math.toRadians(a)),y=radius*Math.sin(Math.toRadians(a));
                 boolean old=false;
-                for(double[] p:visited)if(Math.hypot(x-p[0],y-p[1])<85){old=true;break;}
+                for(double[] p:visited)if(Math.hypot(x-p[0],y-p[1])<60){old=true;break;}
                 if(old||!safePath(px,py,x,y)||!safePath(x,y,0,0))continue;
                 for(int h=0;h<360;h+=45){
                     double score=gain(x,y,h)-.035*(Math.hypot(x-px,y-py)+Math.hypot(x,y));
                     if(score>best){best=score;result=new double[]{x,y,h,score};}
                 }
             }
+            safetyMargin=savedMargin;
             return result!=null&&best>5?result:null;
         }
     }
     enum Phase { SCAN, MOVE, RETURN, RESTORE, DONE }
     final LocalMap map=new LocalMap();
+    final PoseFusion pose=new PoseFusion();
+    final SonarMatcher reference=new SonarMatcher();
     final ArrayList<double[]> visited=new ArrayList<>(), trace=new ArrayList<>();
     final double originX,originY,originHeading;
     final long started,epoch;
@@ -180,12 +186,13 @@ final class ActiveSonar {
     long actionAt,parkAt=-1,parkBoard,invalidAt=-1;
     long maxUpdateNs,maxPlanNs;
     double gx,gy,scanHeading,px,py,heading;
-    int[] offsets={0,60,120,180,240,300};
+    int[] offsets={0,90,180,270};
     final Reading[] samples=new Reading[3];
     ActiveSonar(Frame f,long now,int lastId){
-        originX=f.x;originY=f.y;originHeading=f.angle;heading=f.angle;
+        originX=f.x;originY=f.y;originHeading=f.headingDegrees();heading=originHeading;
+        pose.reset(0,0,originHeading,f.boardMs);
         started=now;epoch=f.scanEpoch;id=Math.max(lastId,f.taskId)%65535;
-        scanHeading=f.angle;visited.add(new double[]{0,0});trace.add(new double[]{0,0});
+        scanHeading=originHeading;visited.add(new double[]{0,0});trace.add(new double[]{0,0});
     }
     static double wrap(double a){return Math.IEEEremainder(a,360);}
     static boolean ready(Frame f){
@@ -202,11 +209,11 @@ final class ActiveSonar {
     }
     void issue(char action,int amount,long now){
         if(++actions>80){abort("动作次数上限");return;}
-        id=id%65535+1;command=action+" "+id+" "+amount+" "+PWM+" 0";
+        id=id%65535+1;command=action+" "+id+" "+amount+" "+(action=='A'?TURN_PWM:PWM)+" 0";
         actionAt=now;invalidAt=-1;parkAt=-1;
     }
     boolean turn(Frame f,double target,long now){
-        double e=wrap(target-f.angle);
+        double e=wrap(target-heading);
         if(Math.abs(e)<=2)return false;
         if(!map.safeDisk(px,py)){abort("转向净空不足");return true;}
         issue('A',(int)Math.round(Math.max(-90,Math.min(90,e))),now);
@@ -214,7 +221,12 @@ final class ActiveSonar {
     }
     void tick(Frame f,long now){
         if(!running)return;
-        px=f.x-originX;py=f.y-originY;heading=f.angle;
+        if(!pose.predict(f.x-originX,f.y-originY,f.headingDegrees(),f.boardMs)) {
+            abort("位姿时间戳或增量异常");return;
+        }
+        px=pose.x;py=pose.y;heading=pose.degrees();
+        if(pose.positionSigma()>100){abort("定位不确定性过大");return;}
+        map.safetyMargin=Math.min(50,2*pose.positionSigma());
         if(Math.hypot(px,py)>LIMIT||now-started>=DEADLINE){abort("越界或任务超时，已请求停车");return;}
         if(!f.full||!f.peripherals||!f.imuReady||f.fault!=0||f.scanEpoch!=epoch||
             !f.sonarEnabled||f.sonarStopOnly||f.servoMode!=0||f.routeStatus==Frame.ROUTE_ACTIVE||
@@ -241,6 +253,7 @@ final class ActiveSonar {
                 if(phase==Phase.RETURN){phase=Phase.RESTORE;return;}
                 visited.add(new double[]{px,py});views++;
                 offsets=new int[]{-45,0,45};scanIndex=0;parkAt=-1;phase=Phase.SCAN;
+                reference.beginView();
                 status="局部建图 · 第 "+views+" 个观测位置";
                 return;
             }
@@ -250,7 +263,7 @@ final class ActiveSonar {
             double target=Math.toDegrees(Math.atan2(gy-py,gx-px));
             if(turn(f,target,now))return;
             int step=(int)Math.round(Math.min(100,d));
-            double a=Math.toRadians(f.angle);
+            double a=Math.toRadians(heading);
             if(!map.safePath(px,py,px+step*Math.cos(a),py+step*Math.sin(a))){
                 abort("直行扫掠净空不足");return;
             }
@@ -258,7 +271,7 @@ final class ActiveSonar {
         }
         if(phase==Phase.RESTORE){
             if(turn(f,originHeading,now))return;
-            returned=Math.hypot(px,py)<=30&&Math.abs(wrap(f.angle-originHeading))<=3;
+            returned=Math.hypot(px,py)<=30&&Math.abs(wrap(heading-originHeading))<=3;
             running=false;phase=Phase.DONE;
             status=returned?(map.independentViews==0?"无有效回波 · 估计位姿已返回":views==1?"原地建图结束 · 无安全或预算充足的选点":"局部建图完成 · 估计位姿已返回"):"局部建图结束 · 返程误差超标";
             return;
@@ -294,7 +307,12 @@ final class ActiveSonar {
         ArrayList<Reading> batch=new ArrayList<>();
         for(Reading r:samples)if(r!=null)batch.add(r);
         if(!batch.isEmpty()){
-            long cpu=System.nanoTime();map.integrate(batch,px,py,f.angle);
+            long cpu=System.nanoTime();
+            reference.correct(pose,batch); // Frozen before this position's first scan.
+            px=pose.x;py=pose.y;heading=pose.degrees();
+            ArrayList<Reading> corrected=new ArrayList<>();
+            for(Reading r:batch)corrected.add(pose.transform(r));
+            map.integrate(corrected,px,py,heading);
             maxUpdateNs=Math.max(maxUpdateNs,System.nanoTime()-cpu);
         }
         scanIndex++;parkAt=-1;
@@ -305,6 +323,7 @@ final class ActiveSonar {
         for(float e:map.evidence){if(e>=OCC)occupied++;else if(e<=FREE)clear++;}
         return status+"\n有效扫描视角 "+map.independentViews+"；观测位置 "+views+
             "\n障碍格 "+occupied+"；空闲格 "+clear+
+            "\n墙面修正 "+pose.accepted+" 次；位置 σ "+Math.round(pose.positionSigma())+" mm"+
             String.format(java.util.Locale.ROOT,"\n估计返程误差 %.1f cm / %.1f°",
                 Math.hypot(px,py)/10,Math.abs(wrap(heading-originHeading)))+
             String.format(java.util.Locale.ROOT,"\n手机计算峰值：更新 %.1f ms / 选点 %.1f ms",maxUpdateNs/1e6,maxPlanNs/1e6);

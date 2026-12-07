@@ -2,6 +2,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include "calibration.h"
+#include "pose_delta.h"
 
 /* Open-loop estimates: calibrate under load on the actual floor. */
 #define FULL_SPEED_MM_S 300.0
@@ -173,6 +174,7 @@ void car_feedback(Car *car, uint32_t left_edges, uint32_t right_edges,
     static const unsigned ppr[] = {PULSES_PER_WHEEL_REV, RIGHT_PULSES_PER_WHEEL_REV};
     uint32_t window = now - car->speed_stamp;
     double delta[WHEELS];
+    int observed_sign[WHEELS];
     car->feedback = true;
     for (unsigned i = 0; i < WHEELS; ++i) {
         WheelReading *w = &car->wheels[i];
@@ -184,10 +186,15 @@ void car_feedback(Car *car, uint32_t left_edges, uint32_t right_edges,
             w->silent_ms = 0;
             car->last_encoder_motion = now;
         }
+        observed_sign[i] = w->sign;
         if (duty[i]) {
-            w->sign = duty[i] > 0 ? 1 : -1;
+            const int requested_sign = duty[i] > 0 ? 1 : -1;
+            /* The first interval of a powered reversal is ambiguous while a
+               wheel coasts. Drop that interval instead of inventing direction. */
+            observed_sign[i] = (w->sign && w->sign != requested_sign) ? 0 : requested_sign;
+            w->sign = requested_sign;
             w->driven_at = now;
-        } else if (now - w->driven_at > 250) w->sign = 0;
+        } else if (now - w->driven_at > 250) observed_sign[i] = w->sign = 0;
         if (window >= 250) {
             double turns = (counts[i] - w->window_pulses) / (double)ppr[i];
             w->speed_mm_s = (int)lround(turns * rolling_mm_per_rev[i] * 1000 / window);
@@ -206,9 +213,16 @@ void car_feedback(Car *car, uint32_t left_edges, uint32_t right_edges,
         car->speed_stamp = now;
     }
     double rotation = delta_yaw_deg * PI / 180;
-    if (ls && ls == rs) {
-        car->x += ls * center * cos(car->angle + rotation / 2);
-        car->y += ls * center * sin(car->angle + rotation / 2);
+    /* Keep center_mm's legacy unsigned task-progress semantics. Pose uses
+       signed wheel increments, including unequal counter-rotating wheels. */
+    if ((observed_sign[0] || delta[0] == 0) &&
+        (observed_sign[1] || delta[1] == 0)) {
+        float displacement[2];
+        pose_delta((float)(observed_sign[0] * delta[0]),
+                   (float)(observed_sign[1] * delta[1]),
+                   (float)car->angle, (float)rotation, displacement);
+        car->x += displacement[0];
+        car->y += displacement[1];
     }
     car->yaw_deg += delta_yaw_deg;
     car->angle = remainder(car->angle + rotation, 2 * PI);
