@@ -14,6 +14,8 @@ final class ActiveSonar {
     static final int LIMIT=500, PLAN_LIMIT=420, CLEAR=225, SEED_CLEAR=400;
     static final long DEADLINE=90000, EXPLORE_UNTIL=55000, WAIT_SCAN=2600;
     static final int MAX_VIEWS=3, PWM=55;
+    // Provisional 60 mm transducer mount from envs/configs/noisy.json. Measure on the car.
+    static final int MOUNT_FORWARD=60;
     static final double HIT_HALF=15, FREE_HALF=7.5, BAND=60;
     static final float OCC=.65f, FREE=-.8f;
     static final class Reading {
@@ -174,6 +176,7 @@ final class ActiveSonar {
     Phase phase=Phase.SCAN;
     int id,views=1,scanIndex,actions;
     long actionAt,parkAt=-1,parkBoard,invalidAt=-1;
+    long maxUpdateNs,maxPlanNs;
     double gx,gy,scanHeading,px,py,heading;
     int[] offsets={0,60,120,180,240,300};
     final Reading[] samples=new Reading[3];
@@ -261,7 +264,9 @@ final class ActiveSonar {
         if(phase!=Phase.SCAN)return;
         if(scanIndex>=offsets.length){
             if(views>=MAX_VIEWS||now-started>EXPLORE_UNTIL-12000){beginReturn();return;}
+            long cpu=System.nanoTime();
             double[] next=map.independentViews>=3?map.best(px,py,visited):null;
+            maxPlanNs=Math.max(maxPlanNs,System.nanoTime()-cpu);
             if(next==null){beginReturn();return;}
             gx=next[0];gy=next[1];scanHeading=next[2];phase=Phase.MOVE;parkAt=-1;
             status="局部建图 · 主动选择观测点";return;
@@ -274,15 +279,22 @@ final class ActiveSonar {
             if(r!=null&&samples[i]==null){
                 long delta=(r.stamp-parkBoard)&0xffffffffL,age=(f.boardMs-r.stamp)&0xffffffffL;
                 if(delta>0&&delta<0x80000000L&&age<=1400&&r.mm>=20&&r.mm<=RANGE&&
-                   Math.hypot(r.x-f.x,r.y-f.y)<=100&&Math.abs(wrap(r.angle-f.angle))<=45)
-                    samples[i]=new Reading(r.x-originX,r.y-originY,r.angle,r.mm);
+                   Math.hypot(r.x-f.x,r.y-f.y)<=40&&Math.abs(wrap(r.angle-f.angle))<=45){
+                    // car_measure_echo stores chassis center, not transducer position.
+                    double body=Math.toRadians(r.angle-f.bearing[i]);
+                    samples[i]=new Reading(r.x-originX+MOUNT_FORWARD*Math.cos(body),
+                        r.y-originY+MOUNT_FORWARD*Math.sin(body),r.angle,r.mm);
+                }
             }
             if(samples[i]==null)all=false;
         }
         if(!all&&now-parkAt<WAIT_SCAN)return;
         ArrayList<Reading> batch=new ArrayList<>();
         for(Reading r:samples)if(r!=null)batch.add(r);
-        if(!batch.isEmpty())map.integrate(batch,px,py,f.angle);
+        if(!batch.isEmpty()){
+            long cpu=System.nanoTime();map.integrate(batch,px,py,f.angle);
+            maxUpdateNs=Math.max(maxUpdateNs,System.nanoTime()-cpu);
+        }
         scanIndex++;parkAt=-1;
         status="局部建图 · 视角 "+map.independentViews+" · 圆弧 "+map.arcs.size();
     }
@@ -292,6 +304,7 @@ final class ActiveSonar {
         return status+"\n有效扫描视角 "+map.independentViews+"；观测位置 "+views+
             "\n障碍格 "+occupied+"；空闲格 "+clear+
             String.format(java.util.Locale.ROOT,"\n估计返程误差 %.1f cm / %.1f°",
-                Math.hypot(px,py)/10,Math.abs(wrap(heading-originHeading)));
+                Math.hypot(px,py)/10,Math.abs(wrap(heading-originHeading)))+
+            String.format(java.util.Locale.ROOT,"\n手机计算峰值：更新 %.1f ms / 选点 %.1f ms",maxUpdateNs/1e6,maxPlanNs/1e6);
     }
 }
