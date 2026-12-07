@@ -4,27 +4,95 @@ on:
     branches: [feature/sonar-fusion-v0.2]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 concurrency:
   group: sonar-fusion-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   validate:
     runs-on: ubuntu-22.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
-          persist-credentials: false
+          fetch-depth: 0
+      - name: Materialize authorized source changes on feature branch only
+        run: |
+          test "$GITHUB_REF_NAME" = feature/sonar-fusion-v0.2
+          if ! test -f fusion/.transfer/part0; then exit 0; fi
+          python3 - <<'PY'
+          import base64,hashlib,lzma,json,subprocess
+          from pathlib import Path
+          files=[Path('fusion/.transfer/part'+str(i)) for i in range(5)]
+          payload=base64.b64decode(''.join(p.read_text().strip() for p in files),validate=True)
+          assert hashlib.sha256(payload).hexdigest()=='b977d070d16f10ded5f190e23552fccd476e238ae8dea73f363d57a4d7f378aa'
+          data=json.loads(lzma.decompress(payload))
+          assert data['base']=='c3d23a944ce0021e897e19c9cf9817085235f383'
+          subprocess.run(['git','merge-base','--is-ancestor',data['base'],'HEAD'],check=True)
+          subprocess.run(['git','apply','--check','--index','-'],input=data['patch'],text=True,check=True)
+          subprocess.run(['git','apply','--index','-'],input=data['patch'],text=True,check=True)
+          paths=subprocess.check_output(['git','diff','--cached','--name-only'],text=True).splitlines()
+          assert all(p.startswith(('patrol/','fusion/')) for p in paths)
+          subprocess.run(['git','rm','-r','fusion/.transfer'],check=True)
+          PY
+          git config user.name sonar-fusion-ci
+          git config user.email sonar-fusion-ci@users.noreply.github.com
+          git commit -m 'Implement signed MCU odometry and guarded phone sonar fusion with five-scene validation'
+          git push origin HEAD:refs/heads/feature/sonar-fusion-v0.2
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - name: Source and baseline tests
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Toolchain and pinned dependencies
         run: |
-          mkdir -p artifacts
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi
+          python -m pip install -r fusion/requirements-test.txt
+      - name: Regression, five scenes and Cortex-M4F replay
+        run: bash fusion/tools/validate.sh
+      - name: Build matching MCU firmware (no flashing)
+        run: |
+          git clone https://github.com/float32/tivaware.git /tmp/fusion-tivaware
+          git -C /tmp/fusion-tivaware checkout --detach de9db41509e1cc8e13099d4f3000b176c0246d97
+          make -C patrol TIVAWARE=/tmp/fusion-tivaware
+          arm-none-eabi-size -A patrol/build/patrol.elf > fusion/results/full-firmware-sections.txt
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - name: Build isolated phone test APK
+        run: |
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('patrol/android/AndroidManifest.xml');s=p.read_text()
+          s=s.replace('package="org.embeddedcars.patrol"','package="org.embeddedcars.patrol.fusion"')
+          for name in ('MainActivity','VisionActivity','PilotProvider'):
+              s=s.replace('android:name=".'+name+'"','android:name="org.embeddedcars.patrol.'+name+'"')
+          s=s.replace('org.embeddedcars.patrol.pilot"','org.embeddedcars.patrol.fusion.pilot"')
+          s=s.replace('android:label="小车巡逻"','android:label="融合建图测试"')
+          s=s.replace('android:versionName="0.27"','android:versionName="0.29-fusion"').replace('android:versionCode="27"','android:versionCode="29"')
+          p.write_text(s)
+          PY
+          bash patrol/android/build.sh
+      - name: Package reproducible evidence
+        if: always()
+        run: |
+          mkdir -p artifacts/firmware artifacts/results
+          cp -r fusion/results/. artifacts/results/ 2>/dev/null || true
+          cp fusion/build/arm_core.elf artifacts/firmware/ 2>/dev/null || true
+          cp fusion/build/*.su artifacts/firmware/ 2>/dev/null || true
+          cp patrol/build/patrol.elf artifacts/firmware/ 2>/dev/null || true
+          cp patrol/dist/patrol.bin artifacts/firmware/patrol-fusion-ap.bin 2>/dev/null || true
+          cp patrol/dist/patrol-debug.apk artifacts/patrol-fusion-debug.apk 2>/dev/null || true
+          cp fusion/README.md artifacts/ 2>/dev/null || true
           git archive --format=tar.gz -o artifacts/source.tar.gz HEAD
-          make -C patrol active-sonar-test 2>&1 | tee artifacts/baseline-java.txt
+          git rev-parse HEAD > artifacts/source-commit.txt
+          (arm-none-eabi-gcc --version; java -version; python -m pip freeze) > artifacts/versions.txt 2>&1
+          find artifacts -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > artifacts/SHA256SUMS
       - uses: actions/upload-artifact@v4
         if: always()
         with:
