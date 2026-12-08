@@ -1043,7 +1043,7 @@ public final class MainActivity extends Activity {
                 }
                 return "C 0 2";
             }
-            return hybrid.command;
+            return hybrid.imuPaused && last.parked() ? "Q" : hybrid.command;
         }
         // Once S is acknowledged, poll without clearing a later SW1 or fault latch.
         if (pilot.waitingForImu()) return last.parked() ? "Q" : "S";

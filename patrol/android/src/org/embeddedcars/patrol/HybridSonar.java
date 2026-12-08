@@ -10,8 +10,12 @@ import org.embeddedcars.sonarmapping.Mapping;
 final class HybridSonar {
     static final double RADIUS=.50, SEED=.40, BODY=.225, STEP=.05;
     static final long BUDGET=120000, EXPLORE=90000, SCAN_MS=4000;
-    static final int MAX_VIEWS=5;
+    static final int MAX_VIEWS=5, STRATEGY=0; // chosen after ablation; 0..5 are replayable variants
     final Mapping.Live map;
+    final int variant;
+    double yawAccum,lastYaw;
+    boolean imuPaused;
+    long imuStableSince=-1,lastImuStamp=-1,lastRecoveryBoardMs,lastRecoveryAt;
     final Set<String> used=new HashSet<>();
     final ArrayList<double[]> visits=new ArrayList<>();
     final ArrayList<double[]> samples=new ArrayList<>();
@@ -26,7 +30,9 @@ final class HybridSonar {
     enum Phase { SCAN, MOVE, RETURN, RESTORE, DONE }
     Phase phase=Phase.DONE;
 
-    HybridSonar(Frame f) {
+    HybridSonar(Frame f) {this(f,STRATEGY);}
+    HybridSonar(Frame f,int variant) {
+        if(variant<0||variant>5)throw new IllegalArgumentException("strategy");this.variant=variant;
         pose=pose(f);
         map=new Mapping.Live(new double[]{pose[0]-4,pose[1]-4});
         for(int i=0;i<3;i++)samples.add(new double[0]);
@@ -39,7 +45,8 @@ final class HybridSonar {
     void observe(Frame f,long now) {
         if(!open||!f.full||f.rawSonar)return;
         pose=pose(f);
-        if(!f.parked()||!f.imuReady||!f.sonarEnabled||f.servoMode!=0) {resetScan();return;}
+        if(running){yawAccum+=wrap(pose[2]-lastYaw);lastYaw=pose[2];}
+        if(!f.parked()||!f.imuFresh()||!f.sonarEnabled||f.servoMode!=0) {resetScan();return;}
         if(frozen==null||dist(pose,frozen)>.012||Math.abs(wrap(pose[2]-frozen[2]))>Math.toRadians(2)){
             resetScan();frozen=pose.clone();still=now;stillBoard=f.boardMs;
         }
@@ -78,7 +85,8 @@ final class HybridSonar {
         pose=pose(f);home=pose.clone();goal=null;visits.clear();visits.add(home.clone());
         started=now;id=Math.max(previousId,f.taskId);pwm=Math.max(1,Math.min(60,requestedPwm));
         running=true;returned=false;views=1;phase=Phase.SCAN;command="S";
-        headings=new double[]{home[2],home[2]+Math.PI/2,home[2]+Math.PI,home[2]-Math.PI/2};
+        yawAccum=0;lastYaw=pose[2];imuPaused=false;imuStableSince=lastImuStamp=-1;
+        headings=ordered(new double[]{home[2],home[2]+Math.PI/2,home[2]+Math.PI,home[2]-Math.PI/2});
         headingIndex=0;resetScan();status="局部补图 · 初始扫描";
     }
     void cancel(String why){if(!running)return;running=false;phase=Phase.DONE;command="S";status=why+" · 地图保留";}
@@ -87,17 +95,60 @@ final class HybridSonar {
     void issue(char kind,int amount) {
         id=id%65535+1;command=kind+" "+id+" "+amount+" "+pwm+" 0";resetScan();
     }
+    // For the winding-aware variants, use a heading representative near the
+    // task's original yaw rather than accidentally accumulating full rotations.
+    double representative(double target,double from){
+        double a=wrap(target-home[2]);
+        if(Math.abs(Math.abs(a)-Math.PI)<=Math.toRadians(8)){
+            double other=a>0?a-2*Math.PI:a+2*Math.PI;
+            if(Math.abs(other-from)<Math.abs(a-from))a=other;
+        }
+        return a;
+    }
+    double[] ordered(double[] targets){
+        if(variant<3)return targets;
+        double[] work=new double[targets.length],best=new double[targets.length];
+        double[] score={Double.POSITIVE_INFINITY};
+        orderSearch(targets,0,0,yawAccum,0,work,best,score);return best;
+    }
+    void orderSearch(double[] a,int n,int mask,double from,double cost,double[] work,double[] best,double[] score){
+        if(n==a.length){cost+=.3*Math.abs(from);if(cost<score[0]){score[0]=cost;System.arraycopy(work,0,best,0,n);}return;}
+        for(int i=0;i<a.length;i++)if((mask&(1<<i))==0){
+            double to=representative(a[i],from);work[n]=a[i];
+            orderSearch(a,n+1,mask|(1<<i),to,cost+Math.abs(to-from),work,best,score);
+        }
+    }
     boolean turn(double target,Planner plan) {
-        double e=wrap(target-pose[2]);if(Math.abs(e)<=Math.toRadians(3))return false;
+        double e=(variant>=2||variant>=1&&phase==Phase.RESTORE)?
+            representative(target,yawAccum)-yawAccum:wrap(target-pose[2]);
+        if(Math.abs(e)<=Math.toRadians(3))return false;
         if(!plan.safe(pose[0],pose[1])){cancel("转向空间不足");return true;}
         issue('A',(int)Math.round(Math.toDegrees(Math.max(-Math.PI/2,Math.min(Math.PI/2,e)))));return true;
+    }
+    // Preserve main's IMU pause/recovery policy: temporary lack of fresh
+    // IMU feedback is not itself a terminal event. Replan on recovery.
+    boolean imuReadyForMission(Frame f,long now){
+        if(!imuPaused&&f.imuFresh()&&!f.imuFeedbackFault())return true;
+        if(!imuPaused){
+            imuPaused=true;imuStableSince=lastImuStamp=-1;command="S";resetScan();
+        }else if(!Frame.continuesUptime(lastRecoveryBoardMs,f.boardMs,now-lastRecoveryAt)){
+            cancel("车端时钟已改变，请确认位置");return false;
+        }else if(now-lastRecoveryAt>500)imuStableSince=-1;
+        lastRecoveryBoardMs=f.boardMs;lastRecoveryAt=now;
+        if(!f.imuFresh()||!f.parked()||f.leftRpm10!=0||f.rightRpm10!=0){
+            imuStableSince=lastImuStamp=-1;status="局部补图暂停 · 等待 IMU 恢复和车轮停稳";return false;
+        }
+        if(lastImuStamp<0||(int)(f.imuMs-lastImuStamp)<=0||imuStableSince<0)imuStableSince=now;
+        lastImuStamp=f.imuMs;status="局部补图暂停 · 确认 IMU 持续更新";
+        if(now-imuStableSince<1000)return false;
+        imuPaused=false;resetScan();status="IMU 已恢复 · 重新规划";return true;
     }
     void tick(Frame f,long now) {
         if(!running)return;
         if(now-started>=BUDGET){cancel("任务预算耗尽，请人工接管");return;}
         // Existing board stop/fault feedback; state 3 (no echo) is explicitly not terminal.
-        if(f.state==2||f.state==4||f.state==5||f.state>=7){cancel("车端已停车 · "+Frame.STATES[f.state]);return;}
-        if(!f.imuReady||!f.full){cancel("位姿不可用，请人工接管");return;}
+        if(f.state==2||f.state==4||f.state==5||(f.state>=7&&!f.imuFeedbackFault())){cancel("车端已停车 · "+Frame.STATES[f.state]);return;}
+        if(!imuReadyForMission(f,now))return;
         // MainActivity negotiates the existing K stop-only mode before motor commands.
         if(!f.sonarStopOnly)return;
         if(!"S".equals(command)){
@@ -105,7 +156,7 @@ final class HybridSonar {
             return;
         }
         if(!f.parked())return;
-        Planner plan=new Planner(map.snapshot(),home);
+        Planner plan=new Planner(map.snapshot(),home,variant);
         if(dist(pose,home)>RADIUS+.03){cancel("超出任务范围，请人工接管");return;}
         if((phase==Phase.SCAN||phase==Phase.MOVE)&&now-started>=EXPLORE)beginReturn();
         if(phase==Phase.SCAN){
@@ -122,7 +173,7 @@ final class HybridSonar {
             if(dist(pose,goal)<=.025){
                 if(phase==Phase.RETURN){phase=Phase.RESTORE;return;}
                 visits.add(pose.clone());views++;phase=Phase.SCAN;headingIndex=0;
-                headings=new double[]{goal[2],goal[2]+Math.PI/4,goal[2]-Math.PI/4};
+                headings=ordered(new double[]{goal[2],goal[2]+Math.PI/4,goal[2]-Math.PI/4});
                 resetScan();status="局部补图 · 观测点 "+views;return;
             }
             double[] next=plan.waypoint(pose,goal);
@@ -158,10 +209,10 @@ final class HybridSonar {
      * a planning prior only and never written into the probability map. */
     static final class Planner {
         static final int M=21, CENTER=10, COUNT=M*M;
-        final Mapping.Result grid; final double[] home;
+        final Mapping.Result grid; final double[] home;final int variant;
         final boolean[] allowed=new boolean[COUNT];
-        Planner(Mapping.Result g,double[] home){
-            grid=g;this.home=home;
+        Planner(Mapping.Result g,double[] home,int variant){
+            grid=g;this.home=home;this.variant=variant;
             for(int i=0;i<COUNT;i++)allowed[i]=safe(x(i),y(i));
         }
         double x(int i){return home[0]+(i%M-CENTER)*STEP;}
@@ -230,6 +281,23 @@ final class HybridSonar {
         }
         double gain(double x,double y,double heading){
             BitSet seen=new BitSet(Mapping.SIZE*Mapping.SIZE);double gain=0;
+            if(variant>=5){
+                // Use the actual sensor origin for each body heading and the
+                // three finite sonar sectors, rather than one fictitious mount.
+                for(int shift:new int[]{-45,0,45}){
+                    double body=heading+Math.toRadians(shift);
+                    double cx=x+.06*Math.cos(body),cy=y+.06*Math.sin(body);
+                    for(int bearing:new int[]{-35,0,35})for(int offset=-10;offset<=10;offset+=10){
+                        double angle=body+Math.toRadians(bearing+offset);
+                        for(double d=.10;d<=2;d+=Mapping.CELL){
+                            int i=cell(cx+d*Math.cos(angle),cy+d*Math.sin(angle));if(i<0)break;
+                            double p=grid.probability[i];if(p>=Mapping.OCC)break;
+                            if(!seen.get(i)){seen.set(i);if(p>Mapping.FREE)gain+=(1-Math.abs(2*p-1))*Math.exp(-d/1.6);}
+                        }
+                    }
+                }
+                return gain;
+            }
             // All later headings (-45,0,+45) plus the three nominal servo bearings.
             for(int offset=-80;offset<=80;offset+=10){
                 double angle=heading+Math.toRadians(offset),cx=x+.06*Math.cos(heading),cy=y+.06*Math.sin(heading);
@@ -247,12 +315,13 @@ final class HybridSonar {
             double score=5;double[] result=null;
             for(int i=0;i<COUNT;i++){
                 if(!allowed[i]||!Double.isFinite(out.d[i])||!Double.isFinite(back.d[i])||
-                    (i%M)%2!=0||(i/M)%2!=0)continue;
-                double[] q={x(i),y(i),0};boolean old=false;
-                for(double[] v:visited)if(dist(q,v)<.085){old=true;break;}if(old)continue;
+                    (variant<4&&((i%M)%2!=0||(i/M)%2!=0)))continue;
+                double[] q={x(i),y(i),0};double novelty=Double.POSITIVE_INFINITY;
+                for(double[] v:visited)novelty=Math.min(novelty,dist(q,v));if(novelty<.085)continue;
                 for(int h=0;h<8;h++){
                     double angle=h*Math.PI/4;
-                    double value=gain(q[0],q[1],angle)-35*(out.d[i]+back.d[i])-3*Math.abs(wrap(angle-p[2]));
+                    double value=gain(q[0],q[1],angle)-(variant>=4?20:35)*(out.d[i]+back.d[i])-
+                        3*Math.abs(wrap(angle-p[2]))+(variant>=4?30*Math.min(.25,novelty):0);
                     if(value>score){score=value;result=new double[]{q[0],q[1],angle};}
                 }
             }

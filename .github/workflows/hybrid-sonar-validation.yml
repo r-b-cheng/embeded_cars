@@ -21,10 +21,12 @@ jobs:
       - name: Compile Java 8 and exercise actual hybrid controller
         run: |
           mkdir -p sonar_mapping/hybrid-build
-          javac --release 8 -encoding UTF-8 -d sonar_mapping/hybrid-build sonar_mapping/java/Mapping.java sonar_mapping/java/MappingTest.java patrol/android/src/org/embeddedcars/patrol/Frame.java patrol/android/src/org/embeddedcars/patrol/HybridSonar.java patrol/tests/HybridSonarTest.java
+          javac --release 8 -encoding UTF-8 -d sonar_mapping/hybrid-build sonar_mapping/java/Mapping.java sonar_mapping/java/MappingTest.java patrol/android/src/org/embeddedcars/patrol/Frame.java patrol/android/src/org/embeddedcars/patrol/HybridSonar.java patrol/tests/HybridSonarTest.java patrol/tests/HybridAblation.java
           java -ea -cp sonar_mapping/hybrid-build org.embeddedcars.sonarmapping.MappingTest
           java -ea -cp sonar_mapping/hybrid-build org.embeddedcars.patrol.HybridSonarTest sonar_mapping/hybrid-build/results
           cat sonar_mapping/hybrid-build/results/metrics.csv
+          java -ea -cp sonar_mapping/hybrid-build org.embeddedcars.patrol.HybridAblation sonar_mapping/hybrid-build/results/ablation.csv
+          python sonar_mapping/java/hybrid_ablation_summary.py sonar_mapping/hybrid-build/results/ablation.csv
       - name: Existing main navigation regression
         run: |
           make -C patrol build/java/org/embeddedcars/patrol/NavigationTest.class
