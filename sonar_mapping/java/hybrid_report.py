@@ -15,10 +15,13 @@ from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.colors import HexColor
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.cidfonts import UnicodeCIDFont
+from reportlab.pdfbase.ttfonts import TTFont
 
-pdfmetrics.registerFont(UnicodeCIDFont("STSong-Light"))
-FONT = "STSong-Light"
+FONT = "WenQuanYi"
+font_path = Path("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc")
+if not font_path.exists():
+    raise RuntimeError("Install fonts-wqy-zenhei to embed Chinese glyphs in the PDFs")
+pdfmetrics.registerFont(TTFont(FONT, str(font_path), subfontIndex=0))
 W,H = landscape(A4)
 INK="#203044"; MUTED="#53687A"; TEAL="#16877D"; BLUE="#4776A7"; GRAY="#A2AEB8"; RED="#BE6151"; BG="#F3F6F8"
 NAMES=["room","corner","corridor","staggered","oblique"]
