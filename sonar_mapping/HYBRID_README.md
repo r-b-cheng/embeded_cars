@@ -1,0 +1,59 @@
+# 手动 + 局部自主超声建图（P5–P7 实验版）
+
+基于主分支 f051c15 与 P0–P4 / P5.1 Java 移植的双父合并 43c00e2。
+保留原有语音、手动、导航、探索、旧建图入口及主分支 5 cm 近障保护；固件未改。
+新入口「混合图」为独立实验会话。手机计算，MCU 使用现有 K 协议。
+Mode C 直接使用 MCU 已融合的 x/y/航向，复用 Mapping.Grid 的概率扇形模型，
+不重复融合原始 gyro，不使用估计回位作为真实闭环约束。
+
+## 获取、编译与安装
+
+```sh
+git fetch origin
+git switch -c dev/manual-active-sonar-mapping --track origin/dev/manual-active-sonar-mapping
+# 已有本地分支时改用 git switch dev/manual-active-sonar-mapping && git pull --ff-only
+# JDK17+、Android SDK platform 35 / build-tools 35.0.0、可访问 ARCore 依赖
+bash patrol/android/build.sh
+```
+
+构建输出 patrol/dist/patrol-debug.apk。仓库原先跟踪的 APK 是 main 的旧产物，
+不能直接当作混合建图版本。优先选择 Hybrid Sonar Validation 成功运行的
+patrol-hybrid-debug artifact（独立包名，保留现有 App 及日志）。
+本地同包名 APK 只有使用原签名才能覆盖安装；不要为安装而卸载原 App。
+不需要为本功能重新烧录已有匹配 K 协议和融合里程计固件。
+
+## 使用
+
+1. 连接小车，确认 IMU 就绪、坐标起点、自动扫描及超声开启。使用平整地面，保持目视监护。
+2. 点「混合图」→「开始新的人工建图会话」。会话使用当前 MCU 坐标，8 m × 8 m / 5 cm 格，
+   原有 20 cm 地图仍用于原功能。新会话不会载入原 20 cm 地图。
+3. 正常使用原 App 按键人工驾驶，按需转向并停车约 4 秒，采集各方向有效回波。
+4. 在需要补扫的地方停稳，点「混合图」→「在当前位置自主补图并返回」。
+   确认初始 40 cm 净空，活动中心半径 50 cm、120 秒总预算、最多 5 个观测位置（含起点）。
+   默认使用原 App PWM（限制在 K 近障模式的 60% 内）。任务起点不重置会话地图。
+   超时/无效回波只跳过该观测；任务继续扫描或选点。返回不保证真实绝对位置。
+5. 自主模式完成后继续人工移动并重复步骤 4。可点「查看共享概率地图」查看当前快照。
+   旧「建图」「自主探索」功能保持独立，不会将其观测误写入混合图。
+6. 「停止自主任务（保留地图）」或原停车按钮可以退出。发生实际障碍、SW1、车端故障或
+   返程无法规划时，不强行继续运动。局部结果保留，必要时人工取回。
+7. 「结束会话并导出 CSV」保存 25,600 行格子中心坐标、概率、seen 和占据状态。
+   100 占据、0 空闲、-1 未知。原「导出日志」可保留原始遥测。
+   当前会话在内存中，断开、切后台、坐标归零会结束采集；退出进程前请导出。
+
+## 验证
+
+```sh
+mkdir -p sonar_mapping/hybrid-build
+javac --release 8 -encoding UTF-8 -d sonar_mapping/hybrid-build \
+ sonar_mapping/java/Mapping.java sonar_mapping/java/MappingTest.java \
+ patrol/android/src/org/embeddedcars/patrol/Frame.java \
+ patrol/android/src/org/embeddedcars/patrol/HybridSonar.java patrol/tests/HybridSonarTest.java
+java -ea -cp sonar_mapping/hybrid-build org.embeddedcars.sonarmapping.MappingTest
+java -ea -cp sonar_mapping/hybrid-build org.embeddedcars.patrol.HybridSonarTest sonar_mapping/hybrid-build/results
+python -m pip install numpy shapely
+python sonar_mapping/java/hybrid_protocol.py
+```
+
+51 个 Java 闭环试验：五场景 × 五种子 × 两噪声档 + 无回波专项；手动前缀相同，
+实际控制器接合成遥测，输出概率地图、轨迹和指标。另用实际 C 控制/协议与独立几何模型测试。
+这些测试不同于真实声学、Android 运行时或外部测量的真实回位。先在监督下测试。

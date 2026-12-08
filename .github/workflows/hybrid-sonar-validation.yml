@@ -1,0 +1,74 @@
+name: Hybrid Sonar Validation
+on:
+  push:
+    branches: ['dev/manual-active-sonar-mapping']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compile Java 8 and exercise actual hybrid controller
+        run: |
+          mkdir -p sonar_mapping/hybrid-build
+          javac --release 8 -encoding UTF-8 -d sonar_mapping/hybrid-build sonar_mapping/java/Mapping.java sonar_mapping/java/MappingTest.java patrol/android/src/org/embeddedcars/patrol/Frame.java patrol/android/src/org/embeddedcars/patrol/HybridSonar.java patrol/tests/HybridSonarTest.java
+          java -ea -cp sonar_mapping/hybrid-build org.embeddedcars.sonarmapping.MappingTest
+          java -ea -cp sonar_mapping/hybrid-build org.embeddedcars.patrol.HybridSonarTest sonar_mapping/hybrid-build/results
+          cat sonar_mapping/hybrid-build/results/metrics.csv
+      - name: Existing main navigation regression
+        run: |
+          make -C patrol build/java/org/embeddedcars/patrol/NavigationTest.class
+          java -ea -cp patrol/build/java org.embeddedcars.patrol.NavigationTest
+      - name: K protocol with production C control
+        run: |
+          python -m pip install numpy shapely
+          python sonar_mapping/java/hybrid_protocol.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hybrid-results
+          path: |
+            sonar_mapping/hybrid-build/results/
+            sonar_mapping/hybrid-build/protocol_scenes.json
+  android:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+          log-accepted-android-sdk-licenses: false
+      - name: Build isolated test APK
+        run: |
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('patrol/android/AndroidManifest.xml');s=p.read_text()
+          s=s.replace('package="org.embeddedcars.patrol"','package="org.embeddedcars.patrol.hybrid"')
+          for name in ('MainActivity','VisionActivity','PilotProvider'):
+              s=s.replace('android:name=".'+name+'"','android:name="org.embeddedcars.patrol.'+name+'"')
+          s=s.replace('org.embeddedcars.patrol.pilot"','org.embeddedcars.patrol.hybrid.pilot"')
+          s=s.replace('android:label="小车巡逻"','android:label="小车混合建图"')
+          p.write_text(s)
+          PY
+          bash patrol/android/build.sh
+          cp patrol/dist/patrol-debug.apk /tmp/patrol-hybrid-debug.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: patrol-hybrid-debug
+          path: /tmp/patrol-hybrid-debug.apk
