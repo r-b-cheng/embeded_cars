@@ -14,12 +14,21 @@ final class Pilot {
     Mode mode = Mode.IDLE;
     final ArrayList<Integer> goals = new ArrayList<>(), path = new ArrayList<>();
     String status = "待命";
+    private boolean waitingForImu;
+    private long imuStableSince, lastImuStamp, lastRecoveryFrameAt, lastRecoveryBoardMs;
+    private char scanDirection;
+    private long lastFrontAt = -1;
+    private int lastFrontMm, lastFrontHeading, lastFrontX, lastFrontY;
+    private final long[] recoveryScan = new long[3];
+    private boolean recoveringEcho;
     private long progressAt, noEchoSince, blockUntil;
     private double progressX, progressY, scanTurn, lastHeading;
     private boolean searching, detouring, waitingForStop;
 
     void stop(String why) {
         mode = Mode.IDLE;
+        waitingForImu = false;
+        recoveringEcho = false;
         path.clear();
         status = why;
     }
@@ -34,6 +43,10 @@ final class Pilot {
             return;
         }
         mode = m;
+        scanDirection = 'L';
+        waitingForImu = false;
+        lastFrontAt = -1;
+        recoveringEcho = false;
         searching = detouring = waitingForStop = false;
         blockUntil = noEchoSince = 0;
         g.temporaryBlock = -1;
@@ -49,8 +62,14 @@ final class Pilot {
             stop("5 cm 超声保护停车");
             return 'S';
         }
-        if (f.state == 5 || f.state == 4 || f.state >= 7) {
+        boolean nearStopExplore = mode == Mode.EXPLORE && f.sonarStopOnly;
+        if (f.state == 5 || f.state == 4 || (f.state >= 7 && !(nearStopExplore && f.imuFeedbackFault()))) {
             stop("车端已停止，请重新启动任务");
+            return 'S';
+        }
+        if (nearStopExplore) return exploreWithNearStop(g, f, now);
+        if (waitingForImu) {
+            stop("探索保护模式已改变，请重新启动任务");
             return 'S';
         }
         if (waitingForStop && !f.parked()) return 'S';
@@ -60,7 +79,7 @@ final class Pilot {
             progressX = g.x;
             progressY = g.y;
         }
-        if (now - progressAt > 24000) {
+        if (!recoveringEcho && now - progressAt > 24000) {
             stop("未能继续推进，任务已暂停");
             return 'S';
         }
@@ -110,6 +129,10 @@ final class Pilot {
                 stop(g.manual() ? "没有净空足够的路线" : "没有连通的已知路线");
                 return 'S';
             }
+            if (path.isEmpty() && mode == Mode.EXPLORE) {
+                int ahead = shortForwardFrontier(g, f);
+                if (ahead >= 0) path.add(ahead);
+            }
             if (path.isEmpty())
                 return search(g, f, now);
         }
@@ -133,10 +156,7 @@ final class Pilot {
         }
         double left = sideGap(f, 1), right = sideGap(f, 2);
         double side = Math.min(left, right);
-        if (!currentRay(f, 0) || (!Double.isFinite(side)) ||
-            ((cmd != 'F' || detouring) && !Double.isFinite(Math.max(left, right))))
-            return waitForEcho(now);
-        noEchoSince = 0;
+        if (!echoReady(f, now, cmd != 'F' || detouring, left, right)) return 'S';
         if (side < SIDE_STOP_MM) {
             status = "侧面净距小于 5 cm，已停车";
             return 'S';
@@ -185,13 +205,160 @@ final class Pilot {
         return cmd;
     }
 
-    private char waitForEcho(long now) {
-        if (noEchoSince == 0) noEchoSince = now;
-        status = "等待有效回波";
-        if (now - noEchoSince > 3500)
-            stop("回波持续缺失，任务已暂停");
-        return 'S';
+    boolean waitingForImu() { return waitingForImu; }
+
+    private boolean imuReadyForExplore(Frame f, long now) {
+        if (!waitingForImu && f.imuFresh() && !f.imuFeedbackFault()) return true;
+        if (!waitingForImu) {
+            waitingForImu = true;
+            imuStableSince = lastImuStamp = -1;
+            lastFrontAt = -1;
+            path.clear();
+        } else if (!Frame.continuesUptime(lastRecoveryBoardMs, f.boardMs, now - lastRecoveryFrameAt)) {
+            stop("车端时钟已改变，请确认位置并重新启动探索");
+            return false;
+        } else if (now - lastRecoveryFrameAt > 500) {
+            imuStableSince = -1;
+        }
+        lastRecoveryBoardMs = f.boardMs;
+        lastRecoveryFrameAt = now;
+        if (!f.imuFresh() || !f.parked() || f.leftRpm10 != 0 || f.rightRpm10 != 0) {
+            imuStableSince = -1;
+            lastImuStamp = -1;
+            status = "自主探索已暂停 · 等待 IMU 恢复和车轮停稳";
+            return false;
+        }
+        // Require advancing sensor timestamps on an uninterrupted second of parked telemetry.
+        if (lastImuStamp < 0 || (int)(f.imuMs - lastImuStamp) <= 0 || imuStableSince < 0)
+            imuStableSince = now;
+        lastImuStamp = f.imuMs;
+        status = "自主探索已暂停 · 正在确认 IMU 持续更新";
+        if (now - imuStableSince < 1000) return false;
+        waitingForImu = false;
+        return true;
     }
+
+    private char exploreWithNearStop(Grid g, Frame f, long now) {
+        if (!f.sonarEnabled || f.servoMode != 0 || (f.fault != 0 && !f.imuFeedbackFault())) {
+            stop("探索已停止 · 请检查扫描、IMU 和驱动反馈");
+            return 'S';
+        }
+        boolean front = currentRay(f, 0);
+        double left = sideGap(f, 1), right = sideGap(f, 2);
+        if ((front && frontGap(f) <= Frame.FRONT_STOP_MM) || Math.min(left, right) < SIDE_STOP_MM) {
+            stop("5 cm 超声保护停车");
+            return 'S';
+        }
+        if (!imuReadyForExplore(f, now)) return 'S';
+        if (front) {
+            lastFrontAt = now - (f.extended ? Math.max(0, (int)(f.boardMs - f.rays[0].stamp)) : 0);
+            lastFrontMm = (int)frontGap(f);
+            lastFrontHeading = f.angle;
+            lastFrontX = f.x;
+            lastFrontY = f.y;
+        }
+        // Bridge a missed ping only inside the recently observed forward corridor.
+        double travel = Math.hypot(f.x - lastFrontX, f.y - lastFrontY);
+        boolean recentFront = lastFrontAt >= 0 && now - lastFrontAt <= 800 && travel <= 100
+            && Math.abs(Grid.wrap(f.angle - lastFrontHeading)) <= 10;
+        double ahead = recentFront ? lastFrontMm - travel : 0;
+        int here = g.cellAt(g.x, g.y);
+        if (here < 0) {
+            status = "自主探索 · 已到地图边界，等待确认位置";
+            return 'S';
+        }
+        while (!path.isEmpty() && distanceTo(g, path.get(0)) < 85) path.remove(0);
+        for (int id : path) {
+            if (!g.clear(id) || g.evidence[id] >= 0) { path.clear(); break; }
+        }
+        if (path.isEmpty()) path.addAll(g.plan(here, -1, true, false));
+        if (!path.isEmpty() && front) {
+            int aim = steeringTarget(g);
+            double turn = Grid.wrap(Math.toDegrees(Math.atan2(g.worldY(aim) - g.y, g.worldX(aim) - g.x)) - g.heading);
+            if (Math.abs(turn) <= 17 && ahead > TURN_CLEAR_RADIUS_MM) {
+                status = "自主探索 · 沿已测路线前进";
+                return 'F';
+            }
+            if (Math.abs(turn) > 17 && canTurn(g, f, Math.min(sideGapIfKnown(f, 1), sideGapIfKnown(f, 2)))) {
+                status = "自主探索 · 转向已测路线";
+                return turn > 0 ? 'L' : 'R';
+            }
+        }
+        path.clear(); // F or L/R below are direct commands, never the preceding waypoint.
+        double h = Math.toRadians(g.heading);
+        int next = g.cellAt(g.x + g.cellMm * Math.cos(h), g.y + g.cellMm * Math.sin(h));
+        if (ahead > g.cellMm + BODY_HALF_WIDTH_MM && g.clear(next) && g.evidence[next] < 0 && g.clearApproach(next)) {
+            status = front ? "自主探索 · 沿前方有效测距前进" : "自主探索 · 复用最近前向测距";
+            return 'F';
+        }
+        // Keep sweeping in the same direction between pings. Missing echoes give no clearance evidence.
+        boolean leftKnown = Double.isFinite(left), rightKnown = Double.isFinite(right);
+        if (leftKnown && rightKnown) {
+            if (left != right) scanDirection = left > right ? 'L' : 'R';
+        } else if (leftKnown) {
+            scanDirection = left >= TURN_CLEAR_RADIUS_MM - BODY_HALF_WIDTH_MM ? 'L' : 'R';
+        } else if (rightKnown) {
+            scanDirection = right >= TURN_CLEAR_RADIUS_MM - BODY_HALF_WIDTH_MM ? 'R' : 'L';
+        }
+        status = scanDirection == 'L' ? "自主探索 · 向左转动扫描" : "自主探索 · 向右转动扫描";
+        return scanDirection;
+    }
+
+    private double sideGapIfKnown(Frame f, int sector) {
+        double gap = sideGap(f, sector);
+        return Double.isFinite(gap) ? gap : Double.NEGATIVE_INFINITY;
+    }
+
+    private boolean echoReady(Frame f, long now, boolean needBothSides, double leftGap, double rightGap) {
+        boolean front = currentRay(f, 0);
+        boolean left = Double.isFinite(leftGap), right = Double.isFinite(rightGap);
+        boolean available = front && (needBothSides ? left && right : left || right);
+        if (!available) {
+            if (noEchoSince == 0) noEchoSince = now;
+            String missing = (!front ? "前 " : "") + (!left ? "左 " : "") + (!right ? "右" : "");
+            status = "等待有效回波 · " + missing.trim();
+            if (now - noEchoSince > 3500) {
+                if (mode != Mode.EXPLORE) {
+                    stop("回波持续缺失，任务已暂停");
+                    return false;
+                }
+                recoveringEcho = true;
+                status += " · 已停车，测距恢复后继续";
+            }
+            Arrays.fill(recoveryScan, -1);
+            return false;
+        }
+        if (recoveringEcho) {
+            if (!f.parked()) {
+                Arrays.fill(recoveryScan, -1);
+                return false;
+            }
+            boolean frontUpdated = newRecoverySample(f, 0, front);
+            boolean leftUpdated = newRecoverySample(f, 1, left);
+            boolean rightUpdated = newRecoverySample(f, 2, right);
+            if (!frontUpdated || !(needBothSides ? leftUpdated && rightUpdated : leftUpdated || rightUpdated)) {
+                status = "自主探索已停车 · 正在确认第二轮有效回波";
+                return false;
+            }
+            // Stationary sensor recovery does not count as time spent trying to advance.
+            progressAt = Math.min(now, progressAt + now - noEchoSince);
+            recoveringEcho = false;
+        }
+        noEchoSince = 0;
+        return true;
+    }
+
+    private boolean newRecoverySample(Frame f, int sector, boolean valid) {
+        if (!valid) {
+            recoveryScan[sector] = -1;
+            return false;
+        }
+        long stamp = f.rays[sector].stamp;
+        if (recoveryScan[sector] == -1) recoveryScan[sector] = stamp;
+        return stamp != recoveryScan[sector];
+    }
+
+    boolean waitingForScan() { return recoveringEcho; }
 
     private int bearing(Frame f, int sector) {
         return f.full ? f.bearing[sector] : sector == 0 ? 0 : sector == 1 ? 35 : -35;
@@ -199,8 +366,10 @@ final class Pilot {
 
     private boolean currentRay(Frame f, int sector) {
         Frame.Ray r = f.rays[sector];
+        // boardMs is the last 10 ms control tick. A ping can finish later in the same tick.
+        int ageMs = (int)(f.boardMs - r.stamp);
         return r.mm >= 20 && r.mm <= 4000 && (!f.extended ||
-            ((f.boardMs - r.stamp) & 0xffffffffL) <= (sector == 0 ? 450 : 850) &&
+            (ageMs >= -9 && ageMs <= (sector == 0 ? 450 : 850)) &&
             Math.abs(Grid.wrap(f.angle + bearing(f, sector) - r.angle)) <= (sector == 0 ? 14 : 25) &&
             Math.abs(f.x - r.x) <= 100 && Math.abs(f.y - r.y) <= 100);
     }
@@ -326,11 +495,22 @@ final class Pilot {
         return Character.toString(motion);
     }
 
+    // A nearby observed cell can be reachable even when the usual 60 cm frontier is not.
+    private int shortForwardFrontier(Grid g, Frame f) {
+        if (!currentRay(f, 0) || currentRay(f, 1) == currentRay(f, 2)) return -1;
+        double heading = Math.toRadians(g.heading);
+        int next = g.cellAt(g.x + g.cellMm * Math.cos(heading), g.y + g.cellMm * Math.sin(heading));
+        if (!g.clear(next) || g.visited[next] || g.evidence[next] >= 0 || !g.clearApproach(next)) return -1;
+        double dx = g.worldX(next) - g.x, dy = g.worldY(next) - g.y;
+        double turn = Grid.wrap(Math.toDegrees(Math.atan2(dy, dx)) - g.heading);
+        if (Math.abs(turn) > 17 || frontGap(f) <= Math.hypot(dx, dy) + TURN_CLEAR_RADIUS_MM + BODY_HALF_WIDTH_MM)
+            return -1;
+        return next;
+    }
+
     private char search(Grid g, Frame f, long now) {
         double left = sideGap(f, 1), right = sideGap(f, 2);
-        if (!currentRay(f, 0) || !Double.isFinite(left) || !Double.isFinite(right))
-            return waitForEcho(now);
-        noEchoSince = 0;
+        if (!echoReady(f, now, true, left, right)) return 'S';
         if (!canTurn(g, f, Math.min(left, right))) {
             status = "原地扫描空间不足，已停车";
             return 'S';

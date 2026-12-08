@@ -104,6 +104,163 @@ public final class NavigationTest {
         assert narrow.step(g, wall, 520) == 'S';
     }
 
+    static void exploreEchoRecovery() {
+        Grid g = new Grid();
+        Pilot p = new Pilot();
+        Frame missing = frame(0, 0, 0, 1, -1, -1, 625);
+        Frame clear = frame(0, 0, 0, 12, 1500, 1000, 1000);
+        p.start(Pilot.Mode.EXPLORE, g, 1);
+        assert p.step(g, missing, 10) == 'S';
+        assert p.step(g, missing, 3600) == 'S' && p.waitingForScan();
+        assert p.step(g, missing, 80000) == 'S' && p.mode == Pilot.Mode.EXPLORE;
+        assert p.step(g, clear, 80100) == 'S';
+        clear.rays[0].stamp++;
+        assert p.step(g, clear, 80200) == 'S';
+        assert p.step(g, missing, 80300) == 'S'; // Interrupted confirmation starts over.
+        assert p.step(g, clear, 80400) == 'S';
+        clear.rays[0].stamp++;
+        clear.rays[1].stamp++;
+        assert p.step(g, clear, 80500) == 'S'; // Third beam is still the old observation.
+        clear.rays[2].stamp++;
+        assert p.step(g, clear, 80600) != 'S' && !p.waitingForScan();
+        assert p.step(g, missing, 80800) == 'S';
+        assert p.step(g, missing, 84400) == 'S' && p.waitingForScan();
+        assert p.step(g, missing, 200800) == 'S' && p.mode == Pilot.Mode.EXPLORE;
+
+        p.start(Pilot.Mode.EXPLORE, g, 210000);
+        assert p.step(g, missing, 210010) == 'S';
+        assert p.step(g, missing, 213600) == 'S' && p.waitingForScan();
+        p.stop("手动停车");
+        assert p.step(g, clear, 214000) == 'S' && p.mode == Pilot.Mode.IDLE;
+    }
+
+    static void exploreImuRecovery() {
+        Grid g = new Grid();
+        Pilot p = new Pilot();
+        Frame f = frame(0, 0, 0, 1, 1220, -1, 1250);
+        f.full = f.extended = f.peripherals = f.sonarStopOnly = f.sonarEnabled = true;
+        f.applied = "S";
+        f.bearing[1] = 35;
+        f.bearing[2] = -35;
+        p.start(Pilot.Mode.EXPLORE, g, 1);
+        g.accept(f, true, true);
+        f.state = 7;
+        f.fault = 1;
+        f.boardMs = 1000;
+        assert p.step(g, f, 1000) == 'S' && p.waitingForImu() && p.mode == Pilot.Mode.EXPLORE;
+        f.state = f.fault = 0;
+        f.imuReady = true;
+        for (int t = 1100; t <= 4400; t += 100) {
+            f.boardMs = t;
+            // A stuck timestamp, a rolling wheel and a fresh dropout each interrupt confirmation.
+            f.imuMs = t < 2400 ? 1100 : t;
+            f.leftRpm10 = t == 2800 ? 120 : 0;
+            f.imuReady = t != 3300;
+            for (Frame.Ray r : f.rays) r.stamp = t;
+            char action = p.step(g, f, t);
+            if (t < 4400) assert action == 'S' && p.waitingForImu();
+            else assert action == 'F' && !p.waitingForImu() && p.mode == Pilot.Mode.EXPLORE;
+        }
+        for (int state : new int[]{2,4,5,7,8}) {
+            p.start(Pilot.Mode.EXPLORE, g, 4500);
+            f.state = 7;
+            f.fault = 1;
+            assert p.step(g, f, 4510) == 'S' && p.waitingForImu();
+            f.state = state;
+            f.fault = state == 7 ? 2 : 0;
+            assert p.step(g, f, 4520) == 'S' && !p.waitingForImu() && p.mode == Pilot.Mode.IDLE;
+        }
+        p.start(Pilot.Mode.EXPLORE, g, 4600);
+        f.state = 7;
+        f.fault = 1;
+        assert p.step(g, f, 4610) == 'S' && p.waitingForImu();
+        p.stop("用户停车");
+        f.state = f.fault = 0;
+        assert p.step(g, f, 8000) == 'S' && !p.waitingForImu();
+    }
+
+    static void nearStopExploration() {
+        Pilot p = new Pilot();
+        Grid g = new Grid();
+        Frame f = frame(0, 0, 0, 1, 1220, -1, 1230);
+        f.sonarStopOnly = f.sonarEnabled = f.imuReady = true;
+        p.start(Pilot.Mode.EXPLORE, g, 10);
+        g.accept(f, true, true);
+        assert p.step(g, f, 100) == 'F'; // Missing left echo with a usable forward corridor.
+        f.rays[0].mm = -1;
+        assert p.step(g, f, 300) == 'F'; // Brief dropout inside recently observed free space.
+        f.rays[2].mm = -1;
+        f.rays[1].mm = 1400;
+        assert p.step(g, f, 1000) == 'L'; // Only the left echo is valid.
+        assert p.wireCommand(g, 'L').equals("L");
+        f.rays[1].mm = -1;
+        f.rays[2].mm = 1400;
+        assert p.step(g, f, 1200) == 'R';
+        f.rays[2].mm = -1;
+        assert p.step(g, f, 180000) == 'R' && p.mode == Pilot.Mode.EXPLORE;
+        f.rays[0].mm = 1220;
+        assert p.step(g, f, 181000) == 'F';
+        f.state = 2;
+        assert p.step(g, f, 181100) == 'S' && p.mode == Pilot.Mode.IDLE;
+        f.state = 0;
+        for (int sector = 0; sector < 3; sector++) {
+            p.start(Pilot.Mode.EXPLORE, g, 181200);
+            for (Frame.Ray ray : f.rays) ray.mm = -1;
+            f.rays[sector].mm = sector == 0 ? 50 : 210; // Side clearance ≈ 45 mm.
+            assert p.step(g, f, 181300) == 'S' && p.mode == Pilot.Mode.IDLE;
+        }
+        for (int fault : new int[]{4, 5, 7, 8}) {
+            p.start(Pilot.Mode.EXPLORE, g, 182000);
+            f.state = fault;
+            assert p.step(g, f, 182010) == 'S' && p.mode == Pilot.Mode.IDLE;
+        }
+    }
+
+    static void shortObservedFrontier() {
+        Grid g = new Grid();
+        Frame f = frame(0, 0, 0, 1, 665, -1, 658);
+        Pilot p = new Pilot();
+        p.start(Pilot.Mode.EXPLORE, g, 1);
+        assert p.step(g, f, 10) == 'S'; // Unknown ground.
+        g.accept(f);
+        assert g.plan(Grid.cell(0,0), -1, true, false).isEmpty();
+        assert p.step(g, f, 20) == 'F';
+        assert p.wireCommand(g, 'F').equals("G 200 0");
+        p.path.clear();
+        g.evidence[Grid.cell(200, 200)] = 5;
+        assert p.step(g, f, 30) == 'S'; // Obstacle adjacent to the proposed cell.
+    }
+
+    static void straightEchoRecovery() {
+        Grid grid = new Grid();
+        Pilot p = new Pilot();
+        p.start(Pilot.Mode.EXPLORE, grid, 1);
+        p.path.add(Grid.cell(400, 0));
+        Frame f = frame(0, 0, 0, 101, -1, -1, 900);
+        assert p.step(grid, f, 100) == 'S';
+        assert p.step(grid, f, 4000) == 'S' && p.waitingForScan();
+        f.rays[0].mm = 1500;
+        assert p.step(grid, f, 5000) == 'S';
+        f.rays[0].stamp++;
+        assert p.step(grid, f, 5100) == 'S'; // The same right-side ping is not a second scan.
+        f.rays[2].stamp++;
+        assert p.step(grid, f, 5200) == 'F' && !p.waitingForScan();
+        f.rays[2].mm = 100;
+        assert p.step(grid, f, 5300) == 'S'; // The remaining side is too close.
+
+        f.rays[2].mm = 900;
+        f.extended = true;
+        f.boardMs = 0xffffffffL - 2;
+        f.rays[0].stamp = f.rays[2].stamp = 5; // Ping finished 8 ms after the last tick, across wrap.
+        assert p.step(grid, f, 5400) == 'F';
+        f.rays[0].stamp = 30;
+        assert p.step(grid, f, 5500) == 'S';
+        f.boardMs = 1000;
+        f.rays[0].stamp = 549;
+        f.rays[2].stamp = 999;
+        assert p.step(grid, f, 5600) == 'S'; // Stale front ping.
+    }
+
     static void narrowCorridor() {
         Grid g = new Grid();
         for (int x = 0; x <= 800; x += Grid.CELL) {
@@ -462,6 +619,11 @@ public final class NavigationTest {
         paths();
         manualMapping();
         narrowCorridor();
+        exploreEchoRecovery();
+        straightEchoRecovery();
+        shortObservedFrontier();
+        nearStopExploration();
+        exploreImuRecovery();
         visualMapping();
         supplementVisualMap();
         validateDepthAgainstGround();
