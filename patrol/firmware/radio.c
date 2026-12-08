@@ -4,11 +4,25 @@
 #include <stdlib.h>
 #include <string.h>
 
-#ifdef PATROL_VOICE
+#if defined(PATROL_VOICE) && defined(PATROL_TEACHER_KWS)
+#error Select only one audio model
+#endif
+#if defined(PATROL_VOICE) || defined(PATROL_TEACHER_KWS)
+#define PATROL_AUDIO
+#ifdef PATROL_TEACHER_KWS
+#include "teacher.h"
+#define AUDIO_READY "T1 READY\n"
+#define AUDIO_REQUEST(s) (!strcmp((s), "!T1"))
+#else
 #include "voice.h"
+#define AUDIO_READY "K READY2\n"
+#define AUDIO_REQUEST(s) (!strcmp((s), "!K1") || !strcmp((s), "!K2"))
+#endif
 #include "stream.h"
 static uint32_t voice_at;
+#ifdef PATROL_VOICE
 static unsigned voice_id;
+#endif
 static bool recognize_only, voice_ready_pending;
 static int pending_label = -1;
 static void send_reply(int n, uint32_t now);
@@ -61,7 +75,7 @@ static void record_link_fault(uint32_t now, enum RadioFault reason, unsigned det
 }
 
 static void release(void) {
-#ifdef PATROL_VOICE
+#ifdef PATROL_AUDIO
     stream_cancel();
     voice_ready_pending = false;
     pending_label = -1;
@@ -112,12 +126,12 @@ static void configure(uint32_t now) {
 }
 
 void radio_tick(uint32_t now) {
-#ifdef PATROL_VOICE
+#ifdef PATROL_AUDIO
     if (phase == LISTEN && voice_ready_pending) {
         voice_ready_pending = false;
         stream_start();
         voice_at = now;
-        strcpy(reply, "K READY2\n");
+        strcpy(reply, AUDIO_READY);
         send_reply((int)strlen(reply), now);
     } else if (phase == LISTEN && pending_label >= 0) {
         voice_result(pending_label, now);
@@ -167,8 +181,13 @@ static void respond(const Request *r, uint32_t now) {
     send_reply(n, now);
 }
 
-#ifdef PATROL_VOICE
+#ifdef PATROL_AUDIO
 static void voice_result(int label, uint32_t now) {
+#ifdef PATROL_TEACHER_KWS
+    const char *name = label == TEACHER_MATCH ? "BEST_TEACHER" :
+                       label == TEACHING_ASSISTANT_MATCH ? "BEST_TEACHING_ASSISTANT" : "UNKNOWN";
+    send_reply(snprintf(reply, sizeof reply, "T1 %s\n", name), now);
+#else
     static const char *const names[] = {"UNKNOWN","STRAIGHT","LEFT90","RIGHT90","REVERSE","STOP"};
     if (recognize_only) {
         send_reply(snprintf(reply, sizeof reply, "K2 %s\n", names[label]), now);
@@ -191,13 +210,14 @@ static void voice_result(int label, uint32_t now) {
     if (vehicle->command != r.action) { label = UNKNOWN; strcpy(motion, "S"); }
     int n = snprintf(reply, sizeof reply, "K %s %s\n", names[label], motion);
     send_reply(n, now);
+#endif
 }
 #endif
 
 static void command_byte(char c, uint32_t now) {
     if (source != owner || owner < 0)
         return;
-#ifdef PATROL_VOICE
+#ifdef PATROL_AUDIO
     if (stream_active()) {
         voice_at = now;
         int result = stream_byte((uint8_t)c);
@@ -215,12 +235,16 @@ static void command_byte(char c, uint32_t now) {
         return;
     }
     request[size] = 0;
-#ifdef PATROL_VOICE
-    if (handshaken && !discard && (!strcmp(request, "!K1") || !strcmp(request, "!K2")) && !has_deferred &&
+#ifdef PATROL_AUDIO
+    if (handshaken && !discard && AUDIO_REQUEST(request) && !has_deferred &&
         (phase == LISTEN || phase == SENDING)) {
         size = 0;
         car_command(vehicle, 'S', now);
+#ifdef PATROL_TEACHER_KWS
+        recognize_only = true;
+#else
         recognize_only = request[2] == '2';
+#endif
         if (recognize_only) {
             voice_ready_pending = true;
             return;

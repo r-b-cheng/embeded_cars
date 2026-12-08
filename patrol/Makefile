@@ -25,8 +25,13 @@ $(ELF): $(SOURCES) $(wildcard firmware/*.h) firmware/vectors.ld $(BOARD)/startup
 	  -T firmware/vectors.ld -L$(TIVAWARE)/driverlib/gcc \
 	  -ldriver -lm -o $@
 	$(ARM)-size $@
-# A plain build always selects the ordinary image, even if VOICE is in the environment.
+# Model variants require an explicit make argument; an inherited environment flag is inert.
+ifeq ($(origin TEACHER_KWS):$(TEACHER_KWS),command line:1)
 ifeq ($(origin VOICE):$(VOICE),command line:1)
+$(error Choose either VOICE=1 or TEACHER_KWS=1)
+endif
+all: teacher-kws
+else ifeq ($(origin VOICE):$(VOICE),command line:1)
 all: voice
 else
 all: $(BIN)
@@ -89,6 +94,7 @@ build/java/org/embeddedcars/patrol/DriveLogTest.class: tests/DriveLogTest.java $
 	javac -encoding UTF-8 -d build/java $^
 
 include ../voice/patrol.mk
+include ../teacher_kws/patrol.mk
 
 .PHONY: active-sonar-test
 active-sonar-test: build/java/org/embeddedcars/patrol/ActiveSonarTest.class

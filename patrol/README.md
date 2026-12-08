@@ -19,6 +19,10 @@ Android 负责遥控、途经点和地图。TM4C123G 采集左右轮独立的 LM
 | 普通巡逻，手机热点 | `make -C patrol personal` | `patrol/build/personal/patrol.bin` |
 | 语音遥控，车载热点 | `make -C patrol VOICE=1` | `voice/dist/patrol-voice.bin` |
 | 语音遥控，手机热点 | `make -C patrol VOICE=1 personal` | `patrol/build/personal/patrol-voice.bin` |
+| 老师／助教问句，车载热点 | `make -C patrol TEACHER_KWS=1` | `teacher_kws/dist/patrol-teacher.bin` |
+| 老师／助教问句，手机热点 | `make -C patrol TEACHER_KWS=1 personal` | `patrol/build/personal/patrol-teacher.bin` |
+
+`VOICE=1` 和 `TEACHER_KWS=1` 是互斥的命令行选项。五口令版提供驾驶遥控，双问句版通过独立的 `!T1` 请求回传老师、助教或未知标签。只有明确要求烧录双问句版时才选择 `patrol-teacher.bin`。实板烧录前按仓库 [AGENTS.md](../AGENTS.md) 的断电确认流程操作。[双问句模型、发送工具与协议](../teacher_kws/README.md)
 
 手机热点版本需要先按下文配置本机热点参数。只有明确要求把语音功能烧录到开发板时，才在烧录工具中选择对应的 `patrol-voice.bin`。语音识别可单独用 `make -C patrol voice-renode` 在模拟器上验证。[语音模型、手机端和使用说明](../voice/README.md)
 

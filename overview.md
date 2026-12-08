@@ -56,3 +56,7 @@
 普通巡逻固件默认关闭语音功能。显式执行 `make -C patrol VOICE=1` 可生成独立的 `voice/dist/patrol-voice.bin`。只有明确要求语音烧录时才选用该镜像。
 
 [五条英语口令的模型、Android 客户端、TM4C123 固件和 Renode 验证](voice/README.md)。
+
+## 老师与助教双问句（可选）
+
+`make -C patrol TEACHER_KWS=1` 单独生成[双问句固件](teacher_kws/dist/patrol-teacher.bin)，识别结果只作为标签回传。默认巡逻构建关闭两种模型。只需模型库时运行 `make -C teacher_kws arm`。[模型说明与验证](teacher_kws/README.md)
