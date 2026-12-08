@@ -53,6 +53,8 @@ java -ea -cp sonar_mapping/hybrid-build org.embeddedcars.patrol.HybridSonarTest 
 java -ea -cp sonar_mapping/hybrid-build org.embeddedcars.patrol.HybridAblation sonar_mapping/hybrid-build/results/ablation.csv
 python sonar_mapping/java/hybrid_ablation_summary.py sonar_mapping/hybrid-build/results/ablation.csv
 python -m pip install numpy shapely matplotlib reportlab
+# Linux: install the embedded Chinese PDF font
+sudo apt-get install -y fonts-wqy-zenhei
 python sonar_mapping/java/hybrid_protocol.py
 python sonar_mapping/java/hybrid_report.py sonar_mapping/hybrid-build/results sonar_mapping/hybrid-build/protocol_scenes.json --variant 6 --commit "$(git rev-parse HEAD)"
 ```
@@ -62,3 +64,11 @@ python sonar_mapping/java/hybrid_report.py sonar_mapping/hybrid-build/results so
 这些测试不同于真实声学、Android 运行时或外部测量的真实回位。先在监督下测试。
 
 报告目录：[算法实验报告](reports/hybrid_algorithm_report.pdf) · [操作说明](reports/hybrid_operation_guide.pdf)。开发种子 200–202（7 策略 × 30 任务）；最终独立种子 300–304。报告中 3 cm/3° 使用模拟真值评价，非实车保证。
+
+## 实验数据与构建记录
+
+- [独立实验逐次指标](reports/hybrid_metrics.csv)
+- [V0–V6 开发对照汇总](reports/hybrid_ablation_summary.csv)
+- [最终验证 CI（host 与 Android 均通过）](https://github.com/r-b-cheng/embeded_cars/actions/runs/48085467127)，包含原始栅格、完整消融结果、协议联动数据和独立测试 APK。
+
+独立种子 50 次有回波任务均达到仿真真值 30 mm / 3° 阈值；全无回波专项 90 s 结束，新增有效关键帧 0。生产 C 协议联动 4/5 达到真值阈值，room 场景 31.3 mm，仍需实车验收。模型角度误差为系统性比例误差假设，不能据此保证真车零角度误差。
