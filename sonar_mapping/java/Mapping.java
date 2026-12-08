@@ -87,6 +87,21 @@ public final class Mapping {
             return snapshot();
         }
     }
+    /** Live Mode C, consuming MCU-fused absolute odometry in metres/radians.
+     * The same inverse sensor model as offline C; do not integrate gyro twice.
+     * Single-thread confined. No artificial endpoint constraint. */
+    public static final class Live {
+        private final Grid grid;
+        private final List<double[]> track = new ArrayList<>();
+        public Live(double[] origin) { grid = new Grid(vector(origin,2)); }
+        public void accept(double[] fusedPose, Beam... scan) {
+            double[] p = vector(fusedPose,3); p[2]=wrap(p[2]);
+            for(Beam b:scan) Objects.requireNonNull(b);
+            grid.update(p,scan,Mode.C,null); track.add(p);
+        }
+        public Result snapshot() { return new Result(grid,track,0,false); }
+        public int views() { return track.size(); }
+    }
     private static final class Grid {
         final double[] origin,log=new double[SIZE*SIZE],lastX=new double[SIZE*SIZE],lastY=new double[SIZE*SIZE];
         final boolean[] seen=new boolean[SIZE*SIZE]; final int[] nfree=new int[SIZE*SIZE];
