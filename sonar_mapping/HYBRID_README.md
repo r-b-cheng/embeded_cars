@@ -47,13 +47,18 @@ mkdir -p sonar_mapping/hybrid-build
 javac --release 8 -encoding UTF-8 -d sonar_mapping/hybrid-build \
  sonar_mapping/java/Mapping.java sonar_mapping/java/MappingTest.java \
  patrol/android/src/org/embeddedcars/patrol/Frame.java \
- patrol/android/src/org/embeddedcars/patrol/HybridSonar.java patrol/tests/HybridSonarTest.java
+ patrol/android/src/org/embeddedcars/patrol/HybridSonar.java patrol/tests/HybridSonarTest.java patrol/tests/HybridAblation.java
 java -ea -cp sonar_mapping/hybrid-build org.embeddedcars.sonarmapping.MappingTest
 java -ea -cp sonar_mapping/hybrid-build org.embeddedcars.patrol.HybridSonarTest sonar_mapping/hybrid-build/results
-python -m pip install numpy shapely
+java -ea -cp sonar_mapping/hybrid-build org.embeddedcars.patrol.HybridAblation sonar_mapping/hybrid-build/results/ablation.csv
+python sonar_mapping/java/hybrid_ablation_summary.py sonar_mapping/hybrid-build/results/ablation.csv
+python -m pip install numpy shapely matplotlib reportlab
 python sonar_mapping/java/hybrid_protocol.py
+python sonar_mapping/java/hybrid_report.py sonar_mapping/hybrid-build/results sonar_mapping/hybrid-build/protocol_scenes.json --variant 6 --commit "$(git rev-parse HEAD)"
 ```
 
-51 个 Java 闭环试验：五场景 × 五种子 × 两噪声档 + 无回波专项；手动前缀相同，
+默认 V6：V1 的未绕回航向返程 + 15 mm 位置目标，恢复朝向后复核位移。51 个 Java 闭环试验：五场景 × 独立种子 300–304 × 两噪声档 + 无回波专项；手动前缀相同，另有等有效关键帧数量的原地扫描对照。
 实际控制器接合成遥测，输出概率地图、轨迹和指标。另用实际 C 控制/协议与独立几何模型测试。
 这些测试不同于真实声学、Android 运行时或外部测量的真实回位。先在监督下测试。
+
+报告目录：[算法实验报告](reports/hybrid_algorithm_report.pdf) · [操作说明](reports/hybrid_operation_guide.pdf)。开发种子 200–202（7 策略 × 30 任务）；最终独立种子 300–304。报告中 3 cm/3° 使用模拟真值评价，非实车保证。

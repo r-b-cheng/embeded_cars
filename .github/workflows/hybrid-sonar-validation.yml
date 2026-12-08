@@ -2,6 +2,12 @@ name: Hybrid Sonar Validation
 on:
   push:
     branches: ['dev/manual-active-sonar-mapping']
+    paths:
+      - 'sonar_mapping/java/**'
+      - 'patrol/android/**'
+      - 'patrol/tests/**'
+      - 'patrol/firmware/**'
+      - '.github/workflows/hybrid-sonar-validation.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -35,6 +41,23 @@ jobs:
         run: |
           python -m pip install numpy shapely
           python sonar_mapping/java/hybrid_protocol.py
+      - name: Render visual algorithm and operation PDFs
+        run: |
+          python -m pip install matplotlib reportlab
+          python sonar_mapping/java/hybrid_report.py sonar_mapping/hybrid-build/results sonar_mapping/hybrid-build/protocol_scenes.json --variant 6 --commit "$GITHUB_SHA" --emit-base64
+          command -v pdftoppm >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y poppler-utils)
+          python - <<'PY'
+          import base64,subprocess
+          from pathlib import Path
+          root=Path('sonar_mapping/hybrid-build/results')
+          for f,pages in [('hybrid_algorithm_report.pdf',[1,2,7,8]),('hybrid_operation_guide.pdf',[1,2,3])]:
+              for p in pages:
+                  prefix=root/(f.removesuffix('.pdf')+'-p'+str(p))
+                  subprocess.run(['pdftoppm','-f',str(p),'-l',str(p),'-scale-to','900','-singlefile','-png',str(root/f),str(prefix)],check=True)
+                  data=base64.b64encode(prefix.with_suffix('.png').read_bytes()).decode()
+                  for i,start in enumerate(range(0,len(data),3000)):
+                      print('HYBRID_PREVIEW',prefix.name,i,data[start:start+3000])
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
