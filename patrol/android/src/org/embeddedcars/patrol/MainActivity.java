@@ -26,6 +26,9 @@ public final class MainActivity extends Activity {
     ActiveSonar localSonar;
     AtomicFile localSonarFile;
     boolean localActive() { return localSonar != null && localSonar.running; }
+    HybridSonar hybrid;
+    boolean hybridActive() { return hybrid != null && hybrid.running; }
+    boolean mappingBusy() { return localActive() || hybridActive(); }
     MapView map;
     TextView info, ranges;
     VoiceInput voiceInput;
@@ -109,7 +112,7 @@ public final class MainActivity extends Activity {
         map.pilot = pilot;
         page.addView(map, new LinearLayout.LayoutParams(-1, 0, 1));
         map.tap = id -> {
-            if (!localActive() && !boardRouteRunning() && boardRoute.isEmpty() && pilot.mode == Pilot.Mode.IDLE && pilot.goals.size() < 48) {
+            if (!mappingBusy() && !boardRouteRunning() && boardRoute.isEmpty() && pilot.mode == Pilot.Mode.IDLE && pilot.goals.size() < 48) {
                 if (grid.manual() && grid.evidence[id] >= 0) {
                     pilot.status = "请选择白色通行格";
                     render();
@@ -134,6 +137,7 @@ public final class MainActivity extends Activity {
         button(routes, "自主探索", () -> start(Pilot.Mode.EXPLORE));
         button(routes, "地图", this::mapDialog);
         button(routes, "建图", this::localSonarDialog);
+        button(routes, "混合图", () -> HybridPanel.dialog(this));
         LinearLayout drive = row(page);
         hold(drive, "左转", 'L');
         hold(drive, "前进", 'F');
@@ -143,7 +147,7 @@ public final class MainActivity extends Activity {
         pwmControl = button(drive, "PWM", this::pwmDialog);
         LinearLayout moves = row(page);
         button(moves, "持续前进", () -> {
-            if (localActive()) { halt("已取消局部建图 · 停稳后重新操作"); return; }
+            if (mappingBusy()) { halt("已取消局部建图 · 停稳后重新操作"); return; }
             if (last == null) { halt("请先连接小车"); return; }
             if (last.extended && !last.imuReady) { halt("保持车身静止，等待 IMU 就绪"); return; }
             halt("持续前进中 · 点停车结束");
@@ -195,7 +199,7 @@ public final class MainActivity extends Activity {
         Button b = button(row, name, () -> {});
         b.setOnTouchListener((v, e) -> {
             int action = e.getActionMasked();
-            if (action == MotionEvent.ACTION_DOWN && localActive()) {
+            if (action == MotionEvent.ACTION_DOWN && mappingBusy()) {
                 halt("已取消局部建图 · 停稳后重新操作"); return true;
             }
             if (action == MotionEvent.ACTION_DOWN && online && last != null) {
@@ -246,7 +250,7 @@ public final class MainActivity extends Activity {
     }
 
     void peripheralDialog() {
-        if (localActive()) { halt("已取消局部建图 · 停稳后重新操作"); return; }
+        if (mappingBusy()) { halt("已取消局部建图 · 停稳后重新操作"); return; }
         if (!online || last == null || !last.peripherals) return;
         halt("停车设置外设");
         LinearLayout form = new LinearLayout(this);
@@ -352,6 +356,7 @@ public final class MainActivity extends Activity {
     }
 
     void resetMap(boolean reuse) {
+        if (hybrid != null && hybrid.open) hybrid.end();
         if (!reuse) {
             pilot.goals.clear();
             getPreferences(0).edit().remove("manual_map_active").apply();
@@ -393,7 +398,7 @@ public final class MainActivity extends Activity {
         }
     }
     void pwmDialog() {
-        if (localActive()) { halt("已取消局部建图 · 停稳后重新操作"); return; }
+        if (mappingBusy()) { halt("已取消局部建图 · 停稳后重新操作"); return; }
         if (!motionProfiles()) return;
         halt("停车设置 PWM");
         EditText input = new EditText(this);
@@ -416,7 +421,7 @@ public final class MainActivity extends Activity {
             }).show();
     }
     void targetDialog(char motion) {
-        if (localActive()) { halt("已取消局部建图 · 停稳后重新操作"); return; }
+        if (mappingBusy()) { halt("已取消局部建图 · 停稳后重新操作"); return; }
         final boolean turn = motion == 'A';
         final boolean reverse = motion == 'B';
         halt("停车设置目标");
@@ -469,7 +474,7 @@ public final class MainActivity extends Activity {
         return input;
     }
     void smartDialog() {
-        if (localActive()) { halt("已取消局部建图 · 停稳后重新操作"); return; }
+        if (mappingBusy()) { halt("已取消局部建图 · 停稳后重新操作"); return; }
         if (stopOnly()) {
             halt("超声仅用于停车，请使用图上导航或手动控制");
             return;
@@ -507,6 +512,7 @@ public final class MainActivity extends Activity {
         startActivityForResult(intent, EXPORT_LOG);
     }
     void localSonarDialog() {
+        if (hybridActive()) { HybridPanel.dialog(this); return; }
         if (localActive()) {
             new AlertDialog.Builder(this).setTitle("局部建图正在运行")
                 .setMessage(localSonar.summary()).setNegativeButton("继续", null)
@@ -603,7 +609,7 @@ public final class MainActivity extends Activity {
     }
 
     void mapDialog() {
-        if (localActive() || boardRouteRunning()) return;
+        if (mappingBusy() || boardRouteRunning()) return;
         java.util.ArrayList<String> names = new java.util.ArrayList<>();
         java.util.ArrayList<Runnable> actions = new java.util.ArrayList<>();
         names.add("局部超声地图");
@@ -713,6 +719,9 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == HybridPanel.EXPORT && result == RESULT_OK && data != null && data.getData() != null) {
+            HybridPanel.write(this, data.getData()); return;
+        }
         if (request == MANUAL_MAP && result == RESULT_OK && data != null && data.getData() != null) {
             try (InputStream in = getContentResolver().openInputStream(data.getData())) {
                 byte[] mapData = ManualMap.read(in);
@@ -793,6 +802,7 @@ public final class MainActivity extends Activity {
 
     void halt(String why) {
         clearVoice();
+        if (hybridActive()) { hybrid.cancel(why); note("HYBRID", hybrid.summary().replace('\n', ' ')); }
         if (localActive()) {
             localSonar.abort(why); saveLocalSonar();
             note("LOCAL_SONAR", localSonar.summary().replace('\n', ' '));
@@ -809,7 +819,7 @@ public final class MainActivity extends Activity {
         render();
     }
     void start(Pilot.Mode m) {
-        if (localActive()) { halt("已取消局部建图，请停稳后再启动路线"); return; }
+        if (mappingBusy()) { halt("已取消局部建图，请停稳后再启动路线"); return; }
         if (stopOnly() && m == Pilot.Mode.SURVEY) {
             halt("超声仅用于停车，请使用图上导航");
             return;
@@ -1014,7 +1024,7 @@ public final class MainActivity extends Activity {
         boolean exploring = pilot.mode == Pilot.Mode.EXPLORE;
         boolean imuUnavailable = exploring && frame.sonarStopOnly &&
             (pilot.waitingForImu() || !frame.imuFresh() || frame.imuFeedbackFault());
-        grid.accept(frame, !localActive() && !imuUnavailable, exploring || manualNearStop());
+        grid.accept(frame, !mappingBusy() && !imuUnavailable, exploring || manualNearStop());
         anchorBoardMs = frame.extended ? frame.boardMs : -1;
         anchorHost = connectHost;
         anchorReceived = now;
@@ -1022,6 +1032,19 @@ public final class MainActivity extends Activity {
     String nextCommand() {
         if (boardRouteStop) return "S";
         if (boardRouteRunning()) return "Q";
+        if (hybridActive()) {
+            if (last == null) return "S";
+            if (!last.sonarStopOnly) {
+                if (!last.parked()) return "S";
+                // Use the existing manual/explore mode and restoration ownership.
+                if (restoreScanCommand == null) {
+                    restoreScanCommand = "C " + last.servoMode + " " + (last.sonarEnabled ? 1 : 0);
+                    getPreferences(0).edit().putString(scanPreferenceKey, restoreScanCommand).apply();
+                }
+                return "C 0 2";
+            }
+            return hybrid.command;
+        }
         // Once S is acknowledged, poll without clearing a later SW1 or fault latch.
         if (pilot.waitingForImu()) return last.parked() ? "Q" : "S";
         if (manualDrive() && !"K ".equals(wirePrefix)) {
@@ -1177,6 +1200,21 @@ public final class MainActivity extends Activity {
                     if (action.equals(pendingPeripheral))
                         confirmPeripheral(action, before, f);
                     acceptPose(f, now);
+                    if (hybrid != null && hybrid.open) {
+                        if (needsMapOrigin) hybrid.end();
+                        else if (accepted.startsWith("K ") && !localActive() &&
+                                 pilot.mode == Pilot.Mode.IDLE && smart.mode == SmartPilot.Mode.OFF &&
+                                 !boardRouteRunning() && boardRoute.isEmpty()) hybrid.observe(f, now);
+                    }
+                    if (hybridActive()) {
+                        hybrid.tick(f, now);
+                        taskId = hybrid.id;
+                        pilot.status = hybrid.status;
+                        if (!hybrid.running) note("HYBRID", hybrid.summary().replace('\n', ' '));
+                        render();
+                        ui.postDelayed(() -> exchange(generation, in, out, false), 100);
+                        return;
+                    }
                     if (localActive()) {
                         localSonar.tick(f, now);
                         taskId = localSonar.id;
@@ -1285,6 +1323,7 @@ public final class MainActivity extends Activity {
             socket = null;
         }
         online = connecting = false;
+        if (hybrid != null && hybrid.open) hybrid.end();
         if (listener != null) try { listener.close(); } catch (IOException ignored) {}
         listener = null;
         if (last != null)
@@ -1299,7 +1338,7 @@ public final class MainActivity extends Activity {
     void render() {
         if (info == null)
             return;
-        map.setKeepScreenOn(pilot.mode == Pilot.Mode.EXPLORE);
+        map.setKeepScreenOn(pilot.mode == Pilot.Mode.EXPLORE || hybridActive());
         link.setText(online ? "断开" : connecting ? "连接设置" : "连接");
         pwmControl.setEnabled(online && last != null && motionProfiles());
         pwmControl.setText("PWM " + activePwm() + "%");
