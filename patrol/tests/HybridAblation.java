@@ -26,7 +26,7 @@ public final class HybridAblation {
         Path out=Paths.get(args[0]);Files.createDirectories(out.getParent());
         try(PrintWriter csv=new PrintWriter(Files.newBufferedWriter(out))){
             csv.println("variant,scene,seed,profile,views,manual_f1,static_f1,hybrid_f1,static_frames,hybrid_frames,static_certain,hybrid_certain,hybrid_false_free,max_radius_mm,return_mm,return_deg,contacts,estimated_returned,seconds");
-            for(int v=0;v<=5;v++)for(int s=0;s<5;s++)for(int seed=200;seed<=202;seed++)for(boolean stress:new boolean[]{false,true}){
+            for(int v=0;v<=6;v++)for(int s=0;s<5;s++)for(int seed=200;seed<=202;seed++)for(boolean stress:new boolean[]{false,true}){
                 double[][] walls=HybridSonarTest.scene(s);
                 HybridSonarTest.Plant p=new HybridSonarTest.Plant(walls,seed,stress,false);
                 HybridSonar h=manual(p,v);

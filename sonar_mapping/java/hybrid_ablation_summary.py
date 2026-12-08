@@ -1,7 +1,7 @@
 import csv,sys,statistics as st
 with open(sys.argv[1]) as f: rows=list(csv.DictReader(f))
 print('variant,profile,n,manual_f1,stationary_f1,hybrid_f1,stationary_frames,hybrid_frames,stationary_certain,hybrid_certain,max_radius_mean_mm,return_mean_mm,return_max_mm,yaw_mean_deg,yaw_max_deg,true_return_success,est_return_success,contacts,mean_seconds')
-for v in range(6):
+for v in range(7):
  for profile in ('nominal','stress'):
   r=[x for x in rows if int(x['variant'])==v and x['profile']==profile]
   m=lambda k:st.mean(float(x[k]) for x in r)

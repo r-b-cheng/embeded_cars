@@ -142,25 +142,40 @@ public final class HybridSonarTest {
         check(!noEcho||after.track.length==0,"no echo painted map");
         check(!noEcho||h.missingScans>=4,"no echo caused premature termination");
         double[] m0=metrics(before,walls),m1=metrics(after,walls);
+        Mapping.Result stationary=HybridAblation.stationary(new Plant(walls,seed,stress,noEcho),after.track.length-before.track.length);
+        double[] ms=metrics(stationary,walls);
         double err=Math.hypot(p.x,p.y)*1000,yaw=Math.abs(Math.toDegrees(Mapping.wrap(p.a)));
-        csv.printf(Locale.ROOT,"%s,%d,%s,%d,%.6f,%.6f,%d,%d,%d,%d,%.3f,%.3f,%.3f,%d,%d,%d,%b,%.1f%n",
+        csv.printf(Locale.ROOT,"%s,%d,%s,%d,%.6f,%.6f,%d,%d,%d,%d,%.3f,%.3f,%.3f,%d,%d,%d,%b,%.1f,%.6f,%d,%d%n",
             NAMES[scene],seed,noEcho?"noecho":stress?"stress":"nominal",h.views,m0[0],m1[0],(int)m0[1],(int)m1[1],
-            (int)m0[2],(int)m1[2],p.maxRadius*1000,err,yaw,p.contacts,before.track.length,after.track.length,h.returned,(p.now-start)/1000.);
-        if(seed==100&&!stress&&!noEcho){
+            (int)m0[2],(int)m1[2],p.maxRadius*1000,err,yaw,p.contacts,before.track.length,after.track.length,h.returned,(p.now-start)/1000.,ms[0],(int)ms[1],stationary.track.length);
+        if(seed==300&&!stress&&!noEcho){
             grid(dir,NAMES[scene]+"-manual.csv",before);grid(dir,NAMES[scene]+"-hybrid.csv",after);
             try(PrintWriter w=new PrintWriter(Files.newBufferedWriter(dir.resolve(NAMES[scene]+"-trace.csv")))){
                 w.println("true_x,true_y,est_x,est_y");for(double[] t:p.trace)w.printf(Locale.ROOT,"%.6f,%.6f,%.6f,%.6f%n",t[0],t[1],t[2],t[3]);
             }
         }
     }
+    static void feedbackRegression(){
+        Plant p=new Plant(scene(0),900,false,false);
+        Frame f=p.frame("S");HybridSonar h=new HybridSonar(f);h.start(f,p.now,0,55);
+        for(int i=0;i<25;i++){f=p.frame("S");f.state=3;h.observe(f,p.now);h.tick(f,p.now);}
+        check(h.running,"no range must not terminate");
+        for(int i=0;i<20;i++){f=p.frame("S");f.imuReady=false;h.observe(f,p.now);h.tick(f,p.now);}
+        check(h.running&&h.imuPaused,"IMU pause must preserve task");
+        for(int i=0;i<12;i++){f=p.frame("S");h.observe(f,p.now);h.tick(f,p.now);}
+        check(h.running&&!h.imuPaused,"IMU recovery must resume");
+        h.cancel("test user stop");check(!h.running&&"S".equals(h.command),"user stop");
+        System.out.println("Feedback regression: no-range continuation, IMU pause/resume, user stop PASS");
+    }
     public static void main(String[] args)throws Exception{
+        feedbackRegression();
         Path dir=Paths.get(args.length==0?"hybrid-results":args[0]);Files.createDirectories(dir);
         try(PrintWriter csv=new PrintWriter(Files.newBufferedWriter(dir.resolve("metrics.csv")))){
-            csv.println("scene,seed,profile,views,manual_f1,hybrid_f1,manual_certain,hybrid_certain,manual_false_free,hybrid_false_free,max_radius_mm,return_mm,return_deg,contacts,manual_frames,hybrid_frames,estimated_returned,seconds");
-            for(int scene=0;scene<5;scene++)for(int seed=100;seed<105;seed++){
+            csv.println("scene,seed,profile,views,manual_f1,hybrid_f1,manual_certain,hybrid_certain,manual_false_free,hybrid_false_free,max_radius_mm,return_mm,return_deg,contacts,manual_frames,hybrid_frames,estimated_returned,seconds,stationary_f1,stationary_certain,stationary_frames");
+            for(int scene=0;scene<5;scene++)for(int seed=300;seed<305;seed++){
                 trial(dir,csv,scene,seed,false,false);trial(dir,csv,scene,seed,true,false);
             }
-            trial(dir,csv,0,100,false,true);
+            trial(dir,csv,0,300,false,true);
         }
         System.out.println("51 bounded Java missions terminated; metrics in "+dir.resolve("metrics.csv"));
     }

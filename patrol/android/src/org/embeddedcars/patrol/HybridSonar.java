@@ -10,9 +10,10 @@ import org.embeddedcars.sonarmapping.Mapping;
 final class HybridSonar {
     static final double RADIUS=.50, SEED=.40, BODY=.225, STEP=.05;
     static final long BUDGET=120000, EXPLORE=90000, SCAN_MS=4000;
-    static final int MAX_VIEWS=5, STRATEGY=0; // chosen after ablation; 0..5 are replayable variants
+    static final int MAX_VIEWS=5, STRATEGY=6; // provisional V1 + finer return, pending independent validation
     final Mapping.Live map;
-    final int variant;
+    final int variant, explorationVariant;
+    int startFrames;
     double yawAccum,lastYaw;
     boolean imuPaused;
     long imuStableSince=-1,lastImuStamp=-1,lastRecoveryBoardMs,lastRecoveryAt;
@@ -32,7 +33,7 @@ final class HybridSonar {
 
     HybridSonar(Frame f) {this(f,STRATEGY);}
     HybridSonar(Frame f,int variant) {
-        if(variant<0||variant>5)throw new IllegalArgumentException("strategy");this.variant=variant;
+        if(variant<0||variant>6)throw new IllegalArgumentException("strategy");this.variant=variant;this.explorationVariant=variant==6?1:variant;
         pose=pose(f);
         map=new Mapping.Live(new double[]{pose[0]-4,pose[1]-4});
         for(int i=0;i<3;i++)samples.add(new double[0]);
@@ -44,9 +45,10 @@ final class HybridSonar {
     void resetScan(){still=-1;frozen=null;scanReady=false;for(int i=0;i<3;i++)samples.set(i,new double[0]);}
     void observe(Frame f,long now) {
         if(!open||!f.full||f.rawSonar)return;
+        if(!f.imuFresh()){resetScan();return;}
         pose=pose(f);
         if(running){yawAccum+=wrap(pose[2]-lastYaw);lastYaw=pose[2];}
-        if(!f.parked()||!f.imuFresh()||!f.sonarEnabled||f.servoMode!=0) {resetScan();return;}
+        if(!f.parked()||!f.sonarEnabled||f.servoMode!=0) {resetScan();return;}
         if(frozen==null||dist(pose,frozen)>.012||Math.abs(wrap(pose[2]-frozen[2]))>Math.toRadians(2)){
             resetScan();frozen=pose.clone();still=now;stillBoard=f.boardMs;
         }
@@ -83,7 +85,7 @@ final class HybridSonar {
     void start(Frame f,long now,int previousId,int requestedPwm) {
         if(!open||running)throw new IllegalStateException("mapping session");
         pose=pose(f);home=pose.clone();goal=null;visits.clear();visits.add(home.clone());
-        started=now;id=Math.max(previousId,f.taskId);pwm=Math.max(1,Math.min(60,requestedPwm));
+        startFrames=map.views();started=now;id=Math.max(previousId,f.taskId);pwm=Math.max(1,Math.min(60,requestedPwm));
         running=true;returned=false;views=1;phase=Phase.SCAN;command="S";
         yawAccum=0;lastYaw=pose[2];imuPaused=false;imuStableSince=lastImuStamp=-1;
         headings=ordered(new double[]{home[2],home[2]+Math.PI/2,home[2]+Math.PI,home[2]-Math.PI/2});
@@ -106,7 +108,7 @@ final class HybridSonar {
         return a;
     }
     double[] ordered(double[] targets){
-        if(variant<3)return targets;
+        if(explorationVariant<3)return targets;
         double[] work=new double[targets.length],best=new double[targets.length];
         double[] score={Double.POSITIVE_INFINITY};
         orderSearch(targets,0,0,yawAccum,0,work,best,score);return best;
@@ -119,7 +121,7 @@ final class HybridSonar {
         }
     }
     boolean turn(double target,Planner plan) {
-        double e=(variant>=2||variant>=1&&phase==Phase.RESTORE)?
+        double e=(explorationVariant>=2||explorationVariant>=1&&phase==Phase.RESTORE)?
             representative(target,yawAccum)-yawAccum:wrap(target-pose[2]);
         if(Math.abs(e)<=Math.toRadians(3))return false;
         if(!plan.safe(pose[0],pose[1])){cancel("转向空间不足");return true;}
@@ -156,7 +158,7 @@ final class HybridSonar {
             return;
         }
         if(!f.parked())return;
-        Planner plan=new Planner(map.snapshot(),home,variant);
+        Planner plan=new Planner(map.snapshot(),home,explorationVariant);
         if(dist(pose,home)>RADIUS+.03){cancel("超出任务范围，请人工接管");return;}
         if((phase==Phase.SCAN||phase==Phase.MOVE)&&now-started>=EXPLORE)beginReturn();
         if(phase==Phase.SCAN){
@@ -170,7 +172,7 @@ final class HybridSonar {
             goal=next;phase=Phase.MOVE;status="局部补图 · 前往新观测点";return;
         }
         if(phase==Phase.MOVE||phase==Phase.RETURN){
-            if(dist(pose,goal)<=.025){
+            if(dist(pose,goal)<=(variant==6&&phase==Phase.RETURN?.015:.025)){
                 if(phase==Phase.RETURN){phase=Phase.RESTORE;return;}
                 visits.add(pose.clone());views++;phase=Phase.SCAN;headingIndex=0;
                 headings=ordered(new double[]{goal[2],goal[2]+Math.PI/4,goal[2]-Math.PI/4});
@@ -194,9 +196,10 @@ final class HybridSonar {
         }
         if(phase==Phase.RESTORE){
             if(turn(home[2],plan))return;
+            if(variant==6&&dist(pose,home)>.025){beginReturn();return;}
             returned=dist(pose,home)<=.03&&Math.abs(wrap(pose[2]-home[2]))<=Math.toRadians(3);
             running=false;phase=Phase.DONE;command="S";
-            status=returned?"局部补图结束 · 估计已回位":"局部补图结束 · 回位误差超标";
+            status=returned?(map.views()==startFrames?"未获得新观测 · 估计已回位":"局部补图结束 · 估计已回位"):"局部补图结束 · 回位误差超标";
         }
     }
     String summary(){
