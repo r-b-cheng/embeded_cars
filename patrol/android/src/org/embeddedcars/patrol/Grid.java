@@ -97,7 +97,9 @@ final class Grid {
 
     void accept(Frame f) { accept(f, true); }
     // The 5 cm local mapper owns sonar evidence during a bounded task.
-    void accept(Frame f, boolean mapping) {
+    void accept(Frame f, boolean mapping) { accept(f, mapping, false); }
+
+    void accept(Frame f, boolean mapping, boolean mapNearStop) {
         if (!anchored) {
             rotation = Math.toRadians(-f.angle);
             dx = -tx(f.x, f.y);
@@ -111,7 +113,7 @@ final class Grid {
             for (int i=0;i<3;i++) { seen[i]=f.rays[i].stamp; matched[i]=f.rays[i].stamp; }
             return;
         }
-        if (fixed() || f.sonarStopOnly) {
+        if (fixed() || (f.sonarStopOnly && !mapNearStop)) {
             if (visionReference) fix = "视觉地图 · 里程定位";
             else if (!manual()) fix = "轮速推算";
             return;

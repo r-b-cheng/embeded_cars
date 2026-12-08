@@ -31,6 +31,15 @@ final class Frame {
     int speed, taskId;
     long pulses, travel;
 
+    boolean imuFresh() {
+        int ageMs = (int)(boardMs - imuMs);
+        return imuReady && (!full || (ageMs >= -9 && ageMs <= 100));
+    }
+
+    boolean imuFeedbackFault() {
+        return full && state == 7 && fault == 1;
+    }
+
     boolean parked() {
         return state == 0 && (!full || ("S".equals(applied) && pwmL == 0 && pwmR == 0 && fault == 0));
     }

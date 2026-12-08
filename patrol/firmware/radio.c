@@ -9,6 +9,10 @@
 #include "stream.h"
 static uint32_t voice_at;
 static unsigned voice_id;
+static bool recognize_only, voice_ready_pending;
+static int pending_label = -1;
+static void send_reply(int n, uint32_t now);
+static void voice_result(int label, uint32_t now);
 #endif
 
 #ifdef PATROL_PERSONAL
@@ -59,6 +63,8 @@ static void record_link_fault(uint32_t now, enum RadioFault reason, unsigned det
 static void release(void) {
 #ifdef PATROL_VOICE
     stream_cancel();
+    voice_ready_pending = false;
+    pending_label = -1;
 #endif
     if (handshaken) ++vehicle->disconnects;
     cursor = trace_cursor = 0;
@@ -107,6 +113,16 @@ static void configure(uint32_t now) {
 
 void radio_tick(uint32_t now) {
 #ifdef PATROL_VOICE
+    if (phase == LISTEN && voice_ready_pending) {
+        voice_ready_pending = false;
+        stream_start();
+        voice_at = now;
+        strcpy(reply, "K READY2\n");
+        send_reply((int)strlen(reply), now);
+    } else if (phase == LISTEN && pending_label >= 0) {
+        voice_result(pending_label, now);
+        pending_label = -1;
+    }
     if (stream_active() && now - voice_at > 550)
         radio_reset(now, RADIO_BAD_INPUT, 4);
 #endif
@@ -154,6 +170,10 @@ static void respond(const Request *r, uint32_t now) {
 #ifdef PATROL_VOICE
 static void voice_result(int label, uint32_t now) {
     static const char *const names[] = {"UNKNOWN","STRAIGHT","LEFT90","RIGHT90","REVERSE","STOP"};
+    if (recognize_only) {
+        send_reply(snprintf(reply, sizeof reply, "K2 %s\n", names[label]), now);
+        return;
+    }
     char motion[32];
     if (label == LEFT90 || label == RIGHT90) {
         voice_id = voice_id % 65535 + 1;
@@ -181,7 +201,8 @@ static void command_byte(char c, uint32_t now) {
     if (stream_active()) {
         voice_at = now;
         int result = stream_byte((uint8_t)c);
-        if (result == -2 || (result >= 0 && phase != LISTEN)) radio_reset(now, RADIO_BAD_INPUT, 6);
+        if (result >= 0 && recognize_only && phase == SENDING) pending_label = result;
+        else if (result == -2 || (result >= 0 && phase != LISTEN)) radio_reset(now, RADIO_BAD_INPUT, 6);
         else if (result >= 0) voice_result(result, now);
         return;
     }
@@ -195,10 +216,15 @@ static void command_byte(char c, uint32_t now) {
     }
     request[size] = 0;
 #ifdef PATROL_VOICE
-    if (handshaken && !discard && !strcmp(request, "!K1") && !has_deferred &&
+    if (handshaken && !discard && (!strcmp(request, "!K1") || !strcmp(request, "!K2")) && !has_deferred &&
         (phase == LISTEN || phase == SENDING)) {
         size = 0;
         car_command(vehicle, 'S', now);
+        recognize_only = request[2] == '2';
+        if (recognize_only) {
+            voice_ready_pending = true;
+            return;
+        }
         stream_start();
         voice_at = now;
         return;
