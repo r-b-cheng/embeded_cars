@@ -20,7 +20,7 @@ enum {
     I2C_CLEAR_PULSES = 9, I2C_CLEAR_HALF_PERIOD_US = 5, I2C_CLEAR_SCL_TIMEOUT_US = 100,
     IMU_POLL_MS = 10, IMU_SETTLE_MS = 100, IMU_MAX_AGE_MS = 100,
     IMU_RECONFIGURE_AGE_MS = 300, IMU_RETRY_MS = 500,
-    IMU_RATE_FILTER_MS = 25, IMU_IDLE_CONFIRM_MS = 300,
+    IMU_RATE_FILTER_MS = 25, IMU_IDLE_CONFIRM_MS = 300, IMU_IDLE_MEAN_MS = 80,
     IMU_CALIBRATION_SAMPLES = 100, IMU_GYRO_LSB_PER_DEG_S = 131,
     IMU_IDLE_MAX_RESIDUAL = IMU_GYRO_LSB_PER_DEG_S
 };
@@ -316,7 +316,8 @@ void sensors_sample(Car *car, uint32_t now) {
     static uint32_t next, calibration_edges, configured_at, idle_ms;
     static unsigned samples;
     static int32_t sum;
-    static double bias;
+    static double bias, parked_mean_z;
+    static bool parked_mean_valid;
     uint8_t bytes[14];
     double yaw = 0;
     const uint32_t age = now - car->imu_stamp;
@@ -324,6 +325,7 @@ void sensors_sample(Car *car, uint32_t now) {
         car->imu_ready = false;
         car->imu_yaw_rate = 0;
         idle_ms = 0;
+        parked_mean_valid = false;
         sum = samples = 0;
     }
     if ((int32_t)(now - next) >= 0) {
@@ -361,12 +363,22 @@ void sensors_sample(Car *car, uint32_t now) {
                 car->imu[i] = (int16_t)((bytes[j] << 8) | bytes[j + 1]);
             }
             const uint32_t counts = edges[0] + edges[1];
-            const bool still = !car->left && !car->right && counts == calibration_edges &&
-                abs(car->imu[3]) < 655 && abs(car->imu[4]) < 655 && abs(car->imu[5]) < 655;
-            // Refresh an existing bias only in stop mode. A turn or a pause
-            // within a motion task must keep its existing heading reference.
-            const bool update_bias = still && (!calibrated || (car->command == 'S' &&
-                fabs(car->imu[5] - bias) <= IMU_IDLE_MAX_RESIDUAL));
+            const bool wheels_still = !car->left && !car->right && counts == calibration_edges;
+            const bool quiet_boot = wheels_still && abs(car->imu[3]) < 655 &&
+                abs(car->imu[4]) < 655 && abs(car->imu[5]) < 655;
+            // Servo vibration produces alternating gyro peaks. Gate the parked bias
+            // update on the signed mean, but include both peaks in the bias estimate.
+            // The driving/turn integration continues to consume the original samples.
+            const bool parked_sample = calibrated && wheels_still && car->command == 'S' &&
+                age <= IMU_MAX_AGE_MS && abs(car->imu[3]) < 1310 && abs(car->imu[4]) < 1310 &&
+                fabs(car->imu[5] - bias) < 5 * IMU_GYRO_LSB_PER_DEG_S;
+            if (parked_sample) {
+                if (!parked_mean_valid) parked_mean_z = car->imu[5];
+                else parked_mean_z += (car->imu[5] - parked_mean_z) * age / (age + IMU_IDLE_MEAN_MS);
+            }
+            parked_mean_valid = parked_sample;
+            const bool update_bias = calibrated ?
+                (parked_sample && fabs(parked_mean_z-bias) <= IMU_IDLE_MAX_RESIDUAL) : quiet_boot;
             // Keep coasting and commanded turns measurable. Suppress slow residual yaw
             // only after a continuous stationary interval with fresh samples.
             if (calibrated && update_bias && car->command == 'S' && age <= IMU_MAX_AGE_MS) {

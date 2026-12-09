@@ -498,10 +498,20 @@ int main(void) {
         sample(&car, now, true);
     const double after_rebias = car.yaw_deg;
     assert(fabs(after_rebias - parked_yaw) < .2);
-    for (uint32_t now = 6560; now <= 8550; now += 10)
+    for (uint32_t now = 6560; now <= 7550; now += 10)
         sample(&car, now, true);
     assert(car.imu_ready && car.yaw_deg == after_rebias && car.imu_yaw_rate < .01);
 
+    // Bench sweep peaks exceed the old per-sample 1 degree/s gate.
+    // Balanced vibration alone must not rotate a parked map between samples.
+    for (uint32_t now = 7560; now <= 8550; now += 10) {
+        const int16_t z = (now / 10) % 2 ? 76 + 160 : 76 - 160;
+        registers[FRAME + 12] = (uint16_t)z >> 8;
+        registers[FRAME + 13] = (uint8_t)z;
+        sample(&car, now, true);
+        assert(car.yaw_deg == after_rebias);
+    }
+    registers[FRAME + 12] = 0;
     registers[FRAME + 13] = 250;
     for (uint32_t now = 8560; now <= 10550; now += 10)
         sample(&car, now, true);
