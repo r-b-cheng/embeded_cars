@@ -1,0 +1,39 @@
+name: Fixed Route Hybrid Mapping
+on:
+  push:
+    branches: ['dev/manual-active-sonar-mapping']
+    paths:
+      - 'patrol/tests/FixedRouteBench.java'
+      - 'sonar_mapping/java/fixed_route_*.py'
+      - '.github/workflows/fixed-route-hybrid.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  paired:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Dependencies
+        run: |
+          python -m pip install -r sonar_mapping/requirements.txt
+          python -m pip install reportlab matplotlib
+      - name: Whole route paired experiments (original six scenes)
+        run: python sonar_mapping/java/fixed_route_bench.py --out sonar_mapping/hybrid-build/fixed-route --seeds 5 --first-seed 100 --reference
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fixed-route-evidence
+          path: |
+            sonar_mapping/hybrid-build/fixed-route/*.csv
+            sonar_mapping/hybrid-build/fixed-route/*.json
+            sonar_mapping/hybrid-build/fixed-route/*.npz
+            sonar_mapping/hybrid-build/fixed-route/*.route
