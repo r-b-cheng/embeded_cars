@@ -186,6 +186,13 @@ public final class HybridSonarTest {
             h.start(f,f.boardMs,0,60);
             check(Math.hypot(h.home[0]-h.pose[0],h.home[1]-h.pose[1])<1e-6,"return and map share coordinates");
             check(Math.abs(h.home[1]+sign*.04)<1e-6,"return uses wall anchor");
+            h.cancel("test");
+            Mapping.Result old=h.map.snapshot();
+            h.refreshAlignment(f,new double[]{.75,.12,Math.PI/2});
+            check(h.map.views()==3 && h.map.snapshot().track[0][0]==old.track[0][0],"existing wall map retained");
+            h.start(f,f.boardMs,0,60);
+            check(Math.abs(h.home[2]-Math.PI/2)<1e-6 && Math.abs(h.home[1]-.12)<1e-6,
+                "manual alignment is also the new mission frame");
         }
         WallCalibration w=new WallCalibration(1);
         double[] p={0,0,0}, q={.3,0,0};
@@ -213,6 +220,17 @@ public final class HybridSonarTest {
         System.out.println("Feedback regression: no-range continuation, IMU pause/resume, user stop PASS");
     }
     public static void main(String[] args)throws Exception{
+        // The UI supplies the live main-map pose; raw sonar timestamps/bearings
+        // still use the MCU frame, including after a rotation/translation.
+        Plant plant=new Plant(scene(0),351,false,false);
+        Frame stopped=plant.frame("S");
+        HybridSonar shared=new HybridSonar(stopped,HybridSonar.STRATEGY,
+            f->new double[]{.5-f.y/1000.,.7+f.x/1000.,Math.toRadians(f.headingDegrees()+90)});
+        for(int i=0;i<65;i++){stopped=plant.frame("S"); shared.observe(stopped,plant.now);}
+        check(shared.map.views()==1,"stationary echoes accepted after changing frames");
+        double[] projected=shared.map.snapshot().track[0];
+        check(Math.abs(projected[0]-.5)<.01 && Math.abs(projected[2]-Math.PI/2)<.01,
+            "hybrid keyframe uses corrected main-map frame");
         wallReferenceRegression();
         feedbackRegression();
         Path dir=Paths.get(args.length==0?"hybrid-results":args[0]);Files.createDirectories(dir);

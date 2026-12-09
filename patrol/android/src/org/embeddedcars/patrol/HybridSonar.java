@@ -12,12 +12,15 @@ final class HybridSonar {
     static final long BUDGET=120000, EXPLORE=90000, SCAN_MS=4000;
     static final int MAX_VIEWS=5, STRATEGY=6; // provisional V1 + finer return, pending independent validation
     final Mapping.Live map;
+    final double originX,originY;
+    private final java.util.function.Function<Frame,double[]> mapPose;
+    private double[] frozenMapPose;
     final double[] bearingOffsets = new double[3];
     WallCalibration wall;
     Runnable onWallSample;
     boolean calibrating() { return wall != null && !wall.complete(); }
     void requestReference(Frame f,double metres) {
-        wall.request(pose(f),metres);
+        wall.request(mapPose.apply(f),metres);
         resetScan();
         status="靠墙校准 · 停稳采样第 "+(wall.count+1)+" 点";
     }
@@ -51,10 +54,13 @@ final class HybridSonar {
     Phase phase=Phase.DONE;
 
     HybridSonar(Frame f) {this(f,STRATEGY);}
-    HybridSonar(Frame f,int variant) {
+    HybridSonar(Frame f,int variant) {this(f,variant,HybridSonar::pose);}
+    HybridSonar(Frame f,int variant,java.util.function.Function<Frame,double[]> mapPose) {
+        this.mapPose=mapPose;
         if(variant<0||variant>6)throw new IllegalArgumentException("strategy");this.variant=variant;this.explorationVariant=variant==6?1:variant;
-        pose=pose(f);
-        map=new Mapping.Live(new double[]{pose[0]-4,pose[1]-4});
+        pose=mapPose.apply(f);
+        originX=pose[0]-4;originY=pose[1]-4;
+        map=new Mapping.Live(new double[]{originX,originY});
         for(int i=0;i<3;i++)samples.add(new double[0]);
     }
     static double[] pose(Frame f){return new double[]{f.x/1000.0,f.y/1000.0,Math.toRadians(f.headingDegrees())};}
@@ -66,12 +72,12 @@ final class HybridSonar {
         if(!open||!f.full||f.rawSonar)return;
         if(!f.imuFresh()){resetScan();return;}
         double[] rawPose=pose(f);
-        pose=aligned(rawPose);
+        pose=aligned(mapPose.apply(f));
         if(calibrating() && !wall.waiting())return;
         if(running){yawAccum+=wrap(pose[2]-lastYaw);lastYaw=pose[2];}
         if(!f.parked()||!f.sonarEnabled||f.servoMode!=0) {resetScan();return;}
         if(frozen==null||dist(rawPose,frozen)>.012||Math.abs(wrap(rawPose[2]-frozen[2]))>Math.toRadians(2)){
-            resetScan();frozen=rawPose;still=now;stillBoard=f.boardMs;
+            resetScan();frozen=rawPose;frozenMapPose=mapPose.apply(f);still=now;stillBoard=f.boardMs;
         }
         if(scanReady)return;
         if(now-still<500)return;
@@ -95,14 +101,14 @@ final class HybridSonar {
         Mapping.Beam[] scan=beams.toArray(new Mapping.Beam[0]);
         if(calibrating()){
             if (now-still<SCAN_MS && samples.get(wall.side).length<3) return;
-            status=wall.record(frozen,scan);
+            status=wall.record(frozenMapPose,scan);
             if(wall.complete()){
                 bearingOffsets[wall.side]=wall.offset;
                 for(int i=0;i<wall.count;i++){
                     map.accept(wall.anchors[i],corrected(wall.scans[i]));
                     used.add(viewKey(wall.anchors[i]));
                 }
-                pose=aligned(rawPose);
+                pose=aligned(mapPose.apply(f));
             }
             if(onWallSample!=null)onWallSample.run();
             scanReady=true;
@@ -114,7 +120,7 @@ final class HybridSonar {
             else resetScan(); // manual recording remains enabled
             return;
         }
-        double[] mapped=aligned(frozen);
+        double[] mapped=aligned(frozenMapPose);
         if(used.add(viewKey(mapped)))map.accept(mapped,corrected(scan));
         scanReady=true;
     }
@@ -122,9 +128,21 @@ final class HybridSonar {
         return Math.round(p[0]/.08)+":"+Math.round(p[1]/.08)+":"+
             Math.floorMod((int)Math.round(p[2]/Math.toRadians(15)),24);
     }
+    boolean containsPosition(double x,double y) {
+        double size=Mapping.SIZE*Mapping.CELL;
+        return x>=originX && x<originX+size && y>=originY && y<originY+size;
+    }
+    void refreshAlignment(Frame f,double[] target) {
+        double[] shared=mapPose.apply(f);
+        if(wall!=null && wall.complete())wall.reanchor(shared,target);
+        pose=aligned(shared);
+        resetScan();
+        for(int i=0;i<stamps.length;i++)if(f.rays[i]!=null)stamps[i]=f.rays[i].stamp;
+        status="已人工校正 · 停稳采样";
+    }
     void start(Frame f,long now,int previousId,int requestedPwm) {
         if(!open||running||calibrating())throw new IllegalStateException("mapping session");
-        pose=aligned(pose(f));home=pose.clone();goal=null;visits.clear();visits.add(home.clone());
+        pose=aligned(mapPose.apply(f));home=pose.clone();goal=null;visits.clear();visits.add(home.clone());
         startFrames=map.views();started=now;id=Math.max(previousId,f.taskId);pwm=Math.max(1,Math.min(60,requestedPwm));
         running=true;returned=false;views=1;phase=Phase.SCAN;command="S";
         yawAccum=0;lastYaw=pose[2];imuPaused=false;imuStableSince=lastImuStamp=-1;

@@ -173,6 +173,12 @@ final class SonarWalls {
         return Treatment.HIT;
     }
 
+    void discardPending() {
+        recent.clear();
+        farCandidates.clear();
+        for(Tile t:tiles.values()) t.firstThrough=t.secondThrough=null;
+    }
+
     Segment landmark(Hit h) {
         if(h.range<180 || h.range>2000)return null;
         Segment best=null;

@@ -16,6 +16,10 @@ final class Grid {
     String fix = "轮速推算";
     private double keyX, keyY;
     private boolean anchored;
+    private final HeadingCorrection yawFilter = new HeadingCorrection();
+    int wheelYawUpdates, wallYawUpdates, manualAlignments;
+    private long discardRaysThrough = -1;
+    private long previousFrameMs = -1;
     private final SonarWalls walls = new SonarWalls();
     boolean visionReference;
     final int cellMm, centerX, centerY;
@@ -96,18 +100,77 @@ final class Grid {
             + Math.round(-a * Math.sin(rotation) + b * Math.cos(rotation));
     }
 
+    double[] mapPose(Frame f) {
+        return new double[]{tx(f.x,f.y)/1000,ty(f.x,f.y)/1000,
+            Math.toRadians(wrap(f.headingDegrees()+Math.toDegrees(rotation)))};
+    }
+    private void rotateAt(Frame f,double degrees) {
+        double currentX=tx(f.x,f.y),currentY=ty(f.x,f.y);
+        rotation=Math.IEEEremainder(rotation+Math.toRadians(degrees),2*Math.PI);
+        dx+=currentX-tx(f.x,f.y);
+        dy+=currentY-ty(f.x,f.y);
+        heading=wrap(f.headingDegrees()+Math.toDegrees(rotation));
+    }
+    boolean containsWorld(double px,double py) {
+        if(!Double.isFinite(px)||!Double.isFinite(py) ||
+            Math.abs(px-centerX)>=(MID+.5)*cellMm || Math.abs(py-centerY)>=(MID+.5)*cellMm)return false;
+        if(!manual())return true;
+        int id=cellAt(px,py), row=rowOf(id), col=columnOf(id);
+        return row>=1 && row<=manualRows && col>=1 && col<=manualColumns;
+    }
+    void align(Frame f,double degrees,double mapX,double mapY) {
+        if (!anchored || !f.parked() || !f.imuFresh() || !Double.isFinite(degrees) ||
+            !containsWorld(mapX,mapY))
+            throw new IllegalArgumentException("需要有效地图坐标、停车和新鲜的 IMU 数据");
+        rotateAt(f,wrap(degrees-heading));
+        dx+=mapX-tx(f.x,f.y); dy+=mapY-ty(f.x,f.y);
+        x=mapX;y=mapY;keyX=x;keyY=y;
+        discardRaysThrough=f.boardMs;
+        yawFilter.reset(); walls.discardPending();
+        fix="已人工校正";manualAlignments++;
+    }
+    boolean usableEcho(Frame f,Frame.Ray r) {
+        return discardRaysThrough<0 || (int)(r.stamp-discardRaysThrough)>0;
+    }
+
     void accept(Frame f) { accept(f, true); }
     // The 5 cm local mapper owns sonar evidence during a bounded task.
     void accept(Frame f, boolean mapping) { accept(f, mapping, false); }
 
     void accept(Frame f, boolean mapping, boolean mapNearStop) {
+        accept(f,mapping,mapNearStop,true);
+    }
+
+    void accept(Frame f, boolean mapping, boolean mapNearStop, boolean correctHeading) {
         if (!anchored) {
-            rotation = Math.toRadians(-f.angle);
+            rotation = Math.toRadians(-f.headingDegrees());
             dx = -tx(f.x, f.y);
             dy = -ty(f.x, f.y);
             anchored = true;
         }
-        heading = wrap(f.angle + Math.toDegrees(rotation));
+        if (previousFrameMs>=0 && ((f.boardMs-previousFrameMs)&0xffffffffL)>1500) yawFilter.reset();
+        previousFrameMs=f.boardMs;
+        if(discardRaysThrough>=0 && ((f.boardMs-discardRaysThrough)&0xffffffffL)>2000)discardRaysThrough=-1;
+        if(correctHeading && f.full && f.imuFresh()){
+            double change=yawFilter.wheels(f);
+            if(change!=0){rotateAt(f,change);wheelYawUpdates++;}
+            // Reject fast turns, stale samples and oblique returns. Learn references
+            // below from admitted echoes only, after querying the old map.
+            if(!fixed() && f.sonarEnabled && f.servoMode==0 && Math.abs(f.imu[5])<15*131){
+                for(int i=0;i<3;i++){
+                    Frame.Ray r=f.rays[i];
+                    if(r==null || !usableEcho(f,r) || (int)(f.boardMs-r.stamp)<-10 || (int)(f.boardMs-r.stamp)>1000 ||
+                        r.mm<180 || r.mm>2000 || Math.abs(wrap(r.angle-f.bearing[i]-f.headingDegrees()))>6){
+                        if(r!=null)yawFilter.wall(i,r.stamp,null,null);
+                        continue;
+                    }
+                    SonarWalls.Hit hit=new SonarWalls.Hit(tx(r.x,r.y),ty(r.x,r.y),Math.toRadians(r.angle)+rotation,r.mm);
+                    double angle=yawFilter.wall(i,r.stamp,hit,walls.landmark(hit));
+                    if(angle!=0){rotateAt(f,angle);wallYawUpdates++;yawFilter.reset();break;}
+                }
+            } else yawFilter.resetWalls();
+        }else yawFilter.reset();
+        heading = wrap(f.headingDegrees() + Math.toDegrees(rotation));
         x = tx(f.x, f.y);
         y = ty(f.x, f.y);
         if (!mapping) {
@@ -128,7 +191,7 @@ final class Grid {
             Frame.Ray r=f.rays[i];
             if(r.stamp==seen[i])continue;
             seen[i]=r.stamp;
-            if(r.mm<20 || r.mm>4000)continue;
+            if(!usableEcho(f,r) || r.mm<20 || r.mm>4000)continue;
             if(f.full && Integer.compareUnsigned((int)(f.boardMs-r.stamp+10),1510)>0)continue;
             SonarWalls.Hit h=new SonarWalls.Hit(tx(r.x,r.y),ty(r.x,r.y),Math.toRadians(r.angle)+rotation,r.mm);
             SonarWalls.Treatment treatment=walls.classify(h);

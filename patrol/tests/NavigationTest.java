@@ -101,6 +101,81 @@ public final class NavigationTest {
         distant.accept(frame(120,0,0,3,2280,-1,-1));
         assert distant.evidence[Grid.cell(2400,0)]>0;
     }
+    static Frame drivingFrame(int i,int leftPwm,int rightPwm,int lp,int rp,double degrees) {
+        Frame f=frame(i*21,0,(int)Math.round(degrees),i*150+100,-1,-1,-1);
+        f.full=f.imuReady=true;f.boardMs=f.imuMs=i*150+100;
+        f.state=1;f.pwmL=leftPwm;f.pwmR=rightPwm;
+        f.pulses=lp;f.rightPulses=rp;f.travel=Math.round(lp*10.42);f.rightTravel=Math.round(rp*10.42);
+        f.hasPreciseHeading=true;f.preciseHeading=degrees;
+        return f;
+    }
+    static void headingCorrections() {
+        HeadingCorrection filter=new HeadingCorrection();
+        double total=0;
+        for(int i=0;i<=36;i++) total+=filter.wheels(drivingFrame(i,60,60,i*2,i*2,i));
+        assert total<0 && Math.abs(36+total)<36 : "consistent wheel/IMU disagreement";
+        filter.reset();total=0;
+        for(int i=0;i<40;i++) total+=filter.wheels(drivingFrame(i,60,60,i*4,i,i*2));
+        assert total==0 : "large slip disagreement";
+        filter.reset();total=0;
+        for(int i=0;i<32;i++){
+            double turn=Math.toDegrees((2*i*10.42)/135.0);
+            total+=filter.wheels(drivingFrame(i,-55,55,i,i,turn));
+        }
+        assert total==0 : "in-place turns need signed wheel increments";
+
+        SonarWalls.Hit start=new SonarWalls.Hit(0,-500,Math.PI/2,500);
+        SonarWalls.Hit end=new SonarWalls.Hit(460,-500,Math.PI/2,500);
+        SonarWalls.Segment ref=new SonarWalls.Segment(start,end);
+        filter.reset();total=0;
+        for(int i=0;i<5;i++){
+            SonarWalls.Hit hit=new SonarWalls.Hit(i*100,-500,Math.PI/2,500+i*12);
+            total+=filter.wall(1,150*i+1,hit,ref);
+        }
+        assert total< -1 && total>=-2 : "observable wall tangent";
+        filter.reset();total=0;
+        for(int i=0;i<5;i++)
+            total+=filter.wall(1,150*i+1,new SonarWalls.Hit(0,-500,Math.PI/2,500+i*10),ref);
+        assert total==0 : "same viewpoint cannot estimate wall yaw";
+        // Exercise real landmark creation/classification as well as the angle fit.
+        Grid revisit=new Grid();
+        revisit.accept(frame(0,0,0,1,-1,-1,-1));
+        long tick=100;
+        for(int pass=0;pass<2;pass++){
+            double drift=Math.toRadians(pass*7);
+            for(int i=0;i<=12;i++){
+                double xx=i*80, yy=-500;
+                int ox=(int)Math.round(xx*Math.cos(drift)-yy*Math.sin(drift));
+                int oy=(int)Math.round(xx*Math.sin(drift)+yy*Math.cos(drift));
+                Frame co=frame(ox,oy,90+7*pass,tick,500,-1,-1);
+                co.full=co.sonarEnabled=co.imuReady=true;
+                co.boardMs=co.imuMs=tick;co.applied="S";
+                co.bearing[1]=35;co.bearing[2]=-35;
+                revisit.accept(co);
+                tick+=300;
+            }
+        }
+        assert revisit.wallYawUpdates>0 && revisit.rotation<0 : "a revisited finite wall corrects heading";
+
+        Grid g=new Grid();
+        Frame initial=frame(100,50,40,1,-1,-1,-1);
+        g.accept(initial);
+        Frame f=frame(450,120,13,5000,900,-1,-1);
+        f.full=f.imuReady=true;f.applied="S";f.imuMs=f.boardMs=5000;
+        g.accept(f);
+        assert Math.abs(g.heading+27)<.01;
+        double oldX=g.x,oldY=g.y;byte[] evidence=g.evidence.clone();
+        g.align(f,0,oldX,oldY);
+        assert Math.hypot(oldX-g.x,oldY-g.y)<.001 && g.heading==0;
+        assert Arrays.equals(evidence,g.evidence) && !g.usableEcho(f,f.rays[0]);
+        g.accept(f);assert Math.abs(g.heading)<.001;
+        g.align(f,90,300,400);g.accept(f);
+        assert Math.abs(g.x-300)<.001 && Math.abs(g.y-400)<.001 && Math.abs(g.heading-90)<.001;
+        String[] pt=g.waypoint(Grid.cell(600,400)).split(" ");
+        Frame at=frame(Integer.parseInt(pt[1]),Integer.parseInt(pt[2]),13,6000,-1,-1,-1);
+        double[] mapped=g.mapPose(at);
+        assert Math.hypot(mapped[0]-.6,mapped[1]-.4)<.002 : "inverse transform for board waypoints";
+    }
     static void paths() {
         Grid g = new Grid();
         int origin = Grid.cell(0, 0), goal = Grid.cell(2000, 0);
@@ -654,6 +729,7 @@ public final class NavigationTest {
             serve(args[0]);
             return;
         }
+        headingCorrections();
         mapping();
         assert Frame.continuesUptime(13500, 15560, 2000);
         assert Frame.continuesUptime(0xffffff00L, 244, 500);

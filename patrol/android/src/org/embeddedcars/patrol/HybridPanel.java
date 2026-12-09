@@ -35,7 +35,7 @@ final class HybridPanel {
     }
     static void message(MainActivity a,String text){Toast.makeText(a,text,Toast.LENGTH_LONG).show();}
     private static HybridSonar newSession(MainActivity a) {
-        HybridSonar h=new HybridSonar(a.last);
+        HybridSonar h=new HybridSonar(a.last,HybridSonar.STRATEGY,a.grid::mapPose);
         SharedPreferences prefs=a.getPreferences(0);
         for(int side=1;side<=2;side++) h.bearingOffsets[side]=prefs.getFloat("hybrid_wall_angle_"+side,0);
         h.onWallSample=()->{
@@ -86,7 +86,7 @@ final class HybridPanel {
     static void dialog(MainActivity a){
         HybridSonar h=a.hybrid;
         String title=h==null?"混合建图 · 新建会话":h.summary();
-        String[] items={"开始新的人工建图会话","在当前位置自主补图并返回","查看共享概率地图","停止自主任务（保留地图）","结束会话并导出 CSV",h!=null&&h.open&&h.calibrating()?"记录靠墙参考点（"+h.wall.count+"/3）":"起点靠墙校准"};
+        String[] items={"开始新的人工建图会话","在当前位置自主补图并返回","查看共享概率地图","停止自主任务（保留地图）","结束会话并导出 CSV",h!=null&&h.open&&h.calibrating()?"记录靠墙参考点（"+h.wall.count+"/3）":"起点靠墙校准","校正车头方向 / 车位"};
         new AlertDialog.Builder(a).setTitle(title).setItems(items,(d,n)->{
             if(n==0){
                 if(a.mappingBusy()||!ready(a)){message(a,"请连接、停稳并开启自动扫描，确认 IMU 和地图起点");return;}
@@ -98,6 +98,8 @@ final class HybridPanel {
                         a.note("HYBRID","start manual mapping session");
                         message(a,"人工建图已开启；手动移动后停车约 4 秒");
                     }).show();
+            } else if(n==6){
+                a.alignMapDialog();
             } else if(n==5){
                 wallDialog(a,h==null||!h.open||!h.calibrating());
             } else if(n==1){

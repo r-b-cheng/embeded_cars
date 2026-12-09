@@ -617,6 +617,8 @@ public final class MainActivity extends Activity {
         if (mappingBusy() || boardRouteRunning()) return;
         java.util.ArrayList<String> names = new java.util.ArrayList<>();
         java.util.ArrayList<Runnable> actions = new java.util.ArrayList<>();
+        names.add("校正车头方向 / 车位");
+        actions.add(this::alignMapDialog);
         names.add("局部超声地图");
         actions.add(this::showLocalSonar);
         if (online) {
@@ -918,6 +920,54 @@ public final class MainActivity extends Activity {
                 disconnect("已停止等待");
             } : null).show();
     }
+    private boolean canAlignMap() {
+        return online && !needsMapOrigin && grid.hasAnchor() && last!=null && last.parked() &&
+            last.imuFresh() && last.leftRpm10==0 && last.rightRpm10==0 &&
+            SystemClock.elapsedRealtime()-received<=750 && manual=='S' && task==null &&
+            !mappingBusy() && !boardRouteRunning() && boardRoute.isEmpty() && !boardRouteStop &&
+            pilot.mode==Pilot.Mode.IDLE && smart.mode==SmartPilot.Mode.OFF && voiceInput==null &&
+            pendingPeripheral==null && diagnosticAngle==null && !(hybrid!=null && hybrid.open && hybrid.calibrating());
+    }
+
+    void alignMapDialog() {
+        LinearLayout form=new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(20),0,dp(20),0);
+        EditText angle=field(form,"实际朝向（度，左正右负）","0");
+        EditText forward=field(form,"可选：X 沿起点车头（厘米）","");
+        EditText left=field(form,"可选：Y 朝起点左侧（厘米）","");
+        for(EditText input:new EditText[]{angle,forward,left})
+            input.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL|InputType.TYPE_NUMBER_FLAG_SIGNED);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("校正车头方向 / 车位")
+            .setMessage("把车头摆到已知方向后停稳。与起点同向填 0°。原地摆正时留空 X、Y；如果把车搬到了已知位置，请同时填入两项。已有地图保留。")
+            .setView(form).setNegativeButton("取消",null).setPositiveButton("应用校正",null).create();
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!canAlignMap()){
+                Toast.makeText(this,"请先连接、确认地图起点，停止任务并等两轮停稳",Toast.LENGTH_LONG).show();return;
+            }
+            String xs=forward.getText().toString().trim(),ys=left.getText().toString().trim();
+            if(xs.isEmpty()!=ys.isEmpty()){forward.setError("X、Y 需一起填写或同时留空");return;}
+            try{
+                double degrees=Double.parseDouble(angle.getText().toString().trim());
+                if(!Double.isFinite(degrees)||Math.abs(degrees)>180){angle.setError("请输入 −180 至 180 度");return;}
+                double x=xs.isEmpty()?grid.x:Double.parseDouble(xs)*10;
+                double y=ys.isEmpty()?grid.y:Double.parseDouble(ys)*10;
+                HybridSonar h=hybrid!=null && hybrid.open?hybrid:null;
+                double[] old=h==null?null:h.aligned(grid.mapPose(last));
+                if(!grid.containsWorld(x,y) || (h!=null && !xs.isEmpty() && !h.containsPosition(x/1000,y/1000))){
+                    forward.setError("坐标超出地图范围");return;
+                }
+                double before=grid.heading;
+                grid.align(last,degrees,x,y);
+                if(h!=null)h.refreshAlignment(last,new double[]{xs.isEmpty()?old[0]:x/1000,
+                        ys.isEmpty()?old[1]:y/1000,Math.toRadians(degrees)});
+                note("MAP_ALIGN",String.format(Locale.ROOT,"%.1f -> %.1f deg at %.0f %.0f mm",before,degrees,x,y));
+                pilot.status="已人工校正朝向 · 地图保留";save();render();dialog.dismiss();
+            }catch(NumberFormatException ex){angle.setError("请输入有效数字");}
+        });
+    }
+
     void confirmOriginDialog() {
         new AlertDialog.Builder(this).setTitle("确认地图起点")
             .setMessage("将两驱动轮的轴中点放回地图起点，并按起点箭头摆正车头。停稳后确认。")
@@ -1029,7 +1079,10 @@ public final class MainActivity extends Activity {
         boolean exploring = pilot.mode == Pilot.Mode.EXPLORE;
         boolean imuUnavailable = exploring && frame.sonarStopOnly &&
             (pilot.waitingForImu() || !frame.imuFresh() || frame.imuFeedbackFault());
-        grid.accept(frame, !mappingBusy() && !imuUnavailable, exploring || manualNearStop());
+        boolean manualMapping = !mappingBusy() && !boardRouteRunning() && boardRoute.isEmpty() &&
+            smart.mode==SmartPilot.Mode.OFF && pilot.mode==Pilot.Mode.IDLE &&
+            !(hybrid!=null && hybrid.open && hybrid.calibrating());
+        grid.accept(frame, !mappingBusy() && !imuUnavailable, exploring || manualNearStop(), manualMapping);
         anchorBoardMs = frame.extended ? frame.boardMs : -1;
         anchorHost = connectHost;
         anchorReceived = now;

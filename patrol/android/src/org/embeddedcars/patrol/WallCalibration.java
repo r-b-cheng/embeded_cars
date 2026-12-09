@@ -13,6 +13,7 @@ final class WallCalibration {
     int count;
     double offset, worstError;
     private double requestedDistance;
+    private double[] from, to;
     private double[] requestedPose;
 
     WallCalibration(int side) {
@@ -73,6 +74,7 @@ final class WallCalibration {
             anchors[i]=new double[]{raw[0][0]+along*c-lateral*s,raw[0][1]+along*s+lateral*c,h};
             worstError=Math.max(worstError,Math.abs(tape[i]-ranges[i]*sine));
         }
+        reanchor(raw[count-1],anchors[count-1]);
         return String.format(Locale.ROOT,"%s墙校准完成 · 有效波束角 %.1f° · 三点最大拟合误差 %.1f cm",
                 sideName(),Math.toDegrees(sign*nominal+offset),worstError*100);
     }
@@ -83,9 +85,12 @@ final class WallCalibration {
         return rd/rr;
     }
 
+    void reanchor(double[] source,double[] target) {
+        from=source.clone();to=target.clone();
+    }
+
     double[] aligned(double[] p) {
         if (!complete()) return p;
-        double[] from=raw[count-1], to=anchors[count-1];
         double turn=Mapping.wrap(to[2]-from[2]), c=Math.cos(turn), s=Math.sin(turn);
         double dx=p[0]-from[0], dy=p[1]-from[1];
         return new double[]{to[0]+c*dx-s*dy,to[1]+s*dx+c*dy,Mapping.wrap(p[2]+turn)};
