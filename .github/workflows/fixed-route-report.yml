@@ -1,0 +1,45 @@
+name: Fixed Route Mapping Report
+on:
+  push:
+    branches: ['dev/manual-active-sonar-mapping']
+    paths: ['.github/workflows/fixed-route-report.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  report:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: fixed-route-evidence
+          path: sonar_mapping/hybrid-build/fixed-route
+          run-id: 48192953644
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Render report from pinned experiment outputs
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y fonts-wqy-zenhei poppler-utils
+          python -m pip install -r sonar_mapping/requirements.txt
+          python -m pip install reportlab
+          python sonar_mapping/fixed_route_report.py sonar_mapping/hybrid-build/fixed-route --commit f6a55cdb4e2288326fb2c2ca9fff84a285c63fba --run 48192953644 --emit-base64
+          python - <<'PY'
+          import base64, subprocess
+          from pathlib import Path
+          root=Path('sonar_mapping/hybrid-build/fixed-route')
+          f=root/'fixed_route_algorithm_report.pdf'
+          for p in [1,2,3,6,8,9,10,11]:
+              prefix=root/('preview-p'+str(p))
+              subprocess.run(['pdftoppm','-f',str(p),'-l',str(p),'-scale-to','1000','-singlefile','-png',str(f),str(prefix)],check=True)
+              s=base64.b64encode(prefix.with_suffix('.png').read_bytes()).decode()
+              for i,start in enumerate(range(0,len(s),3000)):print('FIXED_PREVIEW',p,i,s[start:start+3000])
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fixed-route-report
+          path: sonar_mapping/hybrid-build/fixed-route/fixed_route_algorithm_report.pdf
