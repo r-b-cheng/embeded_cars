@@ -5,7 +5,6 @@ on:
     paths:
       - '.github/workflows/robust-active-evaluation.yml'
       - 'patrol/android/src/org/embeddedcars/patrol/HybridSonar.java'
-      - 'patrol/android/src/org/embeddedcars/patrol/SonarRegistration.java'
       - 'patrol/tests/Robust*'
       - 'sonar_mapping/java/robust_*'
   workflow_dispatch:
@@ -35,13 +34,18 @@ jobs:
             /tmp/robust-source.tar.gz
             /tmp/robust-source-sha.txt
       - name: Run existing Java regression
-        run: make -C patrol hybrid-sonar-test
-      - name: Reproduce robustness evaluation when driver is present
         run: |
-          if test -f sonar_mapping/java/robust_evaluate.py; then
-            python -m pip install -r sonar_mapping/requirements.txt
-            python sonar_mapping/java/robust_evaluate.py --out /tmp/robust-results
-          fi
+          mkdir -p /tmp/robust-classes
+          javac --release 8 -encoding UTF-8 -d /tmp/robust-classes sonar_mapping/java/Mapping.java sonar_mapping/java/MappingTest.java patrol/android/src/org/embeddedcars/patrol/Frame.java patrol/android/src/org/embeddedcars/patrol/HybridSonar.java patrol/tests/HybridSonarTest.java patrol/tests/RobustSonarTest.java patrol/tests/RobustLogReplay.java
+          java -ea -cp /tmp/robust-classes org.embeddedcars.sonarmapping.MappingTest
+          java -ea -cp /tmp/robust-classes org.embeddedcars.patrol.RobustSonarTest
+          java -ea -cp /tmp/robust-classes org.embeddedcars.patrol.HybridSonarTest /tmp/robust-results/regression
+      - name: Reproduce frozen holdout and same-estimator control
+        run: |
+          python -m pip install -r sonar_mapping/requirements.txt
+          python sonar_mapping/java/robust_evaluate.py --out /tmp/robust-results/holdout --first-seed 1000 --seeds 10
+          python sonar_mapping/java/robust_evaluate.py --out /tmp/robust-results/same-estimator --first-seed 1000 --seeds 10 --stationary-variant 7
+          python sonar_mapping/java/robust_evaluate.py --out /tmp/robust-results/baseline --first-seed 1000 --seeds 10 --variant 6
       - uses: actions/upload-artifact@v4
         if: always()
         with:
