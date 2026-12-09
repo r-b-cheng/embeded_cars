@@ -40,30 +40,66 @@ public final class NavigationTest {
         assert g.evidence[Grid.cell(800, 0)] == before + 3;
         g = new Grid();
         g.accept(frame(0, 0, 0, 2, -1, -1, -1));
-        // Synthetic stable vertical wall: correct normal error only.
-        for (int y = -5; y <= 5; y++) g.evidence[Grid.cell(1000, y * 200)] = 8;
-        g.accept(frame(200, 200, 0, 3, 950, -1, -1));
-        assert g.x < 180 && g.x > 99 && Math.abs(g.y - 200) < 1;
-        assert g.fix.equals("超声墙面校正");
-        // Two distinct, perpendicular landmarks in the same scan.
-        Grid corner = new Grid();
-        corner.accept(frame(0, 0, 0, 0, -1, -1, -1));
-        for (int i = -14; i <= 14; i++) {
-            corner.evidence[Grid.cell(3000, i * 200)] = 8;
-            corner.evidence[Grid.cell(i * 200, 1000)] = 8;
-        }
-        corner.accept(frame(300, 200, 0, 1, 2850, 1550, -1));
-        assert corner.fix.equals("超声双向校正") && corner.x < 300 && corner.y < 200;
+        // A black raster alone is insufficient to establish a sub-cell landmark.
+        for(int i=-4;i<=4;i++)g.evidence[Grid.cell(1000,i*200)]=8;
+        g.accept(frame(200,0,0,3,850,-1,-1));
+        assert g.x==200;
 
-        Grid crossing = new Grid();
-        crossing.accept(frame(0, 0, 0, 1, -1, -1, -1));
-        for (int y = -5; y <= 5; y++) crossing.evidence[Grid.cell(1000, y * 200)] = 8;
-        int predicted = Grid.cell(400, 0);
-        crossing.evidence[predicted] = 8;
-        crossing.accept(frame(315, 0, 0, 2, 790, -1, -1));
-        assert Grid.cell(crossing.x, crossing.y) == Grid.cell(200, 0);
-        assert crossing.visited[Grid.cell(200, 0)] && !crossing.visited[predicted];
-        assert crossing.evidence[predicted] >= 2;
+        Grid wall=new Grid();
+        wall.accept(frame(0,0,0,1,-1,-1,-1));
+        for(int i=-3;i<=3;i++)wall.accept(frame(0,120*i,0,10+i,1000,-1,-1));
+        wall.accept(frame(200,0,0,20,850,-1,-1));
+        assert wall.x<200 && wall.x>=180 && Math.abs(wall.y)<1;
+        assert wall.fix.equals("超声墙面校正");
+
+        Grid crossing=new Grid();
+        crossing.accept(frame(0,0,0,1,-1,-1,-1));
+        for(int i=-3;i<=3;i++)crossing.accept(frame(0,120*i,0,10+i,1000,-1,-1));
+        int predicted=Grid.cell(400,0);
+        crossing.evidence[predicted]=8;
+        crossing.accept(frame(305,0,0,20,750,-1,-1));
+        assert Grid.cell(crossing.x,crossing.y)==Grid.cell(200,0);
+        assert crossing.visited[Grid.cell(200,0)] && !crossing.visited[predicted];
+        assert crossing.evidence[predicted]>=2;
+
+        // A second independent landmark can constrain the orthogonal direction.
+        Grid corner=new Grid();
+        corner.accept(frame(0,0,0,1,-1,-1,-1));
+        for(int i=-3;i<=4;i++)corner.accept(frame(0,120*i,0,10+i,1000,-1,-1));
+        for(int i=7;i<=15;i++)corner.accept(frame(120*i,0,90,30+i,1000,-1,-1));
+        corner.accept(frame(200,200,0,60,850,1482,-1));
+        assert corner.fix.equals("超声双向校正") && corner.x<200 && corner.y<200;
+
+        // A through-wall echo at the same pose cannot clear the wall or paint its endpoint.
+        Grid blocked=new Grid();
+        blocked.accept(frame(0,0,0,1,-1,-1,-1));
+        for(int i=-3;i<=3;i++)blocked.accept(frame(0,120*i,0,10+i,600,-1,-1));
+        int obstacle=Grid.cell(600,0), far=Grid.cell(1400,0);
+        int wallEvidence=blocked.evidence[obstacle];
+        for(int i=0;i<16;i++)blocked.accept(frame(0,0,0,20+i,1400,-1,-1));
+        assert blocked.evidence[obstacle]==wallEvidence && blocked.evidence[far]==0;
+        assert blocked.evidence[Grid.cell(800,0)]==0;
+        // Corroborated through-rays reopen only the crossing location.
+        blocked.accept(frame(90,0,0,40,1310,-1,-1));
+        blocked.accept(frame(180,0,0,41,1220,-1,-1));
+        assert blocked.evidence[far]>0 && blocked.evidence[Grid.cell(800,0)]<0;
+
+        // A gap between two finite wall sections remains traversable by a sonar ray.
+        Grid door=new Grid();door.accept(frame(0,0,0,1,-1,-1,-1));
+        for(int i=-8;i<=8;i++)if(Math.abs(i)>=3)door.accept(frame(0,120*i,0,20+i,600,-1,-1));
+        door.accept(frame(0,0,0,40,1400,-1,-1));
+        assert door.evidence[far]>0 && door.evidence[obstacle]<0;
+        // A far return needs a new viewpoint, even when dwell produces many samples.
+        Grid distant=new Grid();distant.accept(frame(0,0,0,1,2400,-1,-1));
+        distant.accept(frame(0,0,0,2,2400,-1,-1));
+        assert distant.evidence[Grid.cell(2400,0)]==0;
+        assert distant.evidence[Grid.cell(400,0)]<0 && distant.evidence[Grid.cell(1400,0)]==0;
+        Grid uncertain=new Grid();
+        uncertain.evidence[Grid.cell(400,0)]=3;
+        uncertain.accept(frame(0,0,0,1,2400,-1,-1));
+        assert uncertain.evidence[Grid.cell(400,0)]==3 && uncertain.evidence[Grid.cell(600,0)]==0;
+        distant.accept(frame(120,0,0,3,2280,-1,-1));
+        assert distant.evidence[Grid.cell(2400,0)]>0;
     }
     static void paths() {
         Grid g = new Grid();

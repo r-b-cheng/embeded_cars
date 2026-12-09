@@ -14,8 +14,9 @@ final class Grid {
     private final long[] matched = {-1, -1, -1};
     double x, y, heading, dx, dy, rotation;
     String fix = "轮速推算";
-    private double keyX, keyY, keyAngle;
+    private double keyX, keyY;
     private boolean anchored;
+    private final SonarWalls walls = new SonarWalls();
     boolean visionReference;
     final int cellMm, centerX, centerY;
     final int manualRows, manualColumns, startRow, startColumn;
@@ -122,30 +123,40 @@ final class Grid {
         for (int i = 0; i < 3; i++)
             if (f.rays[i].stamp == matched[i])
                 complete = false;
-        // Match the scan against the previous map, before marking the current position.
-        if (complete && (Math.hypot(x - keyX, y - keyY) >= 180 || Math.abs(wrap(heading - keyAngle)) >= 18)) {
-            correct(f);
-            x = tx(f.x, f.y);
-            y = ty(f.x, f.y);
-            keyX = x;
-            keyY = y;
-            keyAngle = heading;
+        SonarWalls.Hit[] hits = new SonarWalls.Hit[3];
+        for(int i=0;i<hits.length;i++){
+            Frame.Ray r=f.rays[i];
+            if(r.stamp==seen[i])continue;
+            seen[i]=r.stamp;
+            if(r.mm<20 || r.mm>4000)continue;
+            if(f.full && Integer.compareUnsigned((int)(f.boardMs-r.stamp+10),1510)>0)continue;
+            SonarWalls.Hit h=new SonarWalls.Hit(tx(r.x,r.y),ty(r.x,r.y),Math.toRadians(r.angle)+rotation,r.mm);
+            SonarWalls.Treatment treatment=walls.classify(h);
+            if(treatment==SonarWalls.Treatment.HIT)hits[i]=h;
+            else if(treatment==SonarWalls.Treatment.FREE_PREFIX)
+                clearRay(h.ox,h.oy,h.c,h.s,Math.min(r.mm-CELL,5*CELL),-1,true);
         }
-        if (complete)
-            for (int i = 0; i < 3; i++) matched[i] = f.rays[i].stamp;
+        double beforeX=dx, beforeY=dy;
+        if(complete && Math.hypot(x-keyX,y-keyY)>=180){
+            correct(hits);
+            x=tx(f.x,f.y);y=ty(f.x,f.y);
+            keyX=x;keyY=y;
+        }
+        if(complete)for(int i=0;i<3;i++)matched[i]=f.rays[i].stamp;
         int here = cell(x, y);
         if (here >= 0) {
             visited[here] = true;
             if (evidence[here] <= 0) evidence[here] = -8;
         }
-        for (int i = 0; i < 3; ++i) {
-            Frame.Ray r = f.rays[i];
-            if (r.stamp == seen[i]) continue;
-            seen[i] = r.stamp;
-            if (r.mm < 20 || r.mm > 4000)
-                continue;
-            double a = Math.toRadians(r.angle) + rotation;
-            ray(tx(r.x, r.y), ty(r.x, r.y), a, r.mm);
+        for(int i=0;i<hits.length;i++){
+            if(hits[i]==null)continue;
+            Frame.Ray r=f.rays[i];
+            double a=Math.toRadians(r.angle)+rotation;
+            SonarWalls.Hit h=hits[i];
+            if(dx!=beforeX || dy!=beforeY)
+                h=new SonarWalls.Hit(tx(r.x,r.y),ty(r.x,r.y),a,r.mm);
+            ray(h.ox,h.oy,a,r.mm);
+            walls.observe(h);
         }
     }
 
@@ -189,76 +200,46 @@ final class Grid {
 
     void ray(double ox, double oy, double a, int mm) {
         double c = Math.cos(a), s = Math.sin(a);
-        int hit = cell(ox + c * mm, oy + s * mm), last = -1;
-        for (int d = 0; d < mm; d += CELL / 3) {
-            int id = cell(ox + c * d, oy + s * d);
-            if (id >= 0 && id != hit && id != last)
-                evidence[id] = (byte) Math.max(-8, evidence[id] - 1);
-            last = id;
-        }
+        int hit = cell(ox + c * mm, oy + s * mm);
+        clearRay(ox,oy,c,s,mm,hit,false);
         if (hit >= 0)
             evidence[hit] = (byte) Math.min(9, evidence[hit] + 3);
     }
 
+    private void clearRay(double ox,double oy,double c,double s,int mm,int hit,boolean provisional) {
+        int last=-1;
+        for(int d=0;d<mm;d+=CELL/3){
+            int id=cell(ox+c*d,oy+s*d);
+            if(id<0 || id==last || id==hit)continue;
+            if(provisional && evidence[id]>0)break;
+            evidence[id]=(byte)Math.max(-8,evidence[id]-1);
+            last=id;
+        }
+    }
+
     /* Match endpoints to established local wall segments. A straight wall
        constrains only its normal. Two independent normals constrain x and y. */
-    private void correct(Frame f) {
-        double xx = 0, xy = 0, yy = 0, bx = 0, by = 0;
-        fix = "轮速推算";
-        for (int i = 0; i < 3; ++i) {
-            Frame.Ray r = f.rays[i];
-            if (r.mm < 180 || r.mm > 3500)
-                continue;
-            double a = Math.toRadians(r.angle) + rotation;
-            double ex = tx(r.x, r.y) + r.mm * Math.cos(a), ey = ty(r.x, r.y) + r.mm * Math.sin(a);
-            int center = cell(ex, ey);
-            if (center < 0)
-                continue;
-            double sx = 0, sy = 0, sxx = 0, sxy = 0, syy = 0;
-            int n = 0;
-            for (int u = -2; u <= 2; u++)
-                for (int v = -2; v <= 2; v++) {
-                    int id = cell(xOf(center) + u * CELL, yOf(center) + v * CELL);
-                    if (id < 0 || evidence[id] < 5)
-                        continue;
-                    double px = xOf(id) - ex, py = yOf(id) - ey;
-                    sx += px;
-                    sy += py;
-                    sxx += px * px;
-                    sxy += px * py;
-                    syy += py * py;
-                    n++;
-                }
-            if (n < 3)
-                continue;
-            sx /= n;
-            sy /= n;
-            double vx = sxx / n - sx * sx, vy = syy / n - sy * sy, cov = sxy / n - sx * sy;
-            double spread = Math.hypot(vx - vy, 2 * cov);
-            if (spread < CELL * CELL / 2.0 || spread < .80 * (vx + vy))
-                continue;
-            double tangent = .5 * Math.atan2(2 * cov, vx - vy);
-            double nx = -Math.sin(tangent), ny = Math.cos(tangent);
-            double residual = nx * sx + ny * sy;
-            if (Math.abs(residual) > 240 || Math.abs(nx * Math.cos(a) + ny * Math.sin(a)) < .45)
-                continue;
-            xx += nx * nx;
-            xy += nx * ny;
-            yy += ny * ny;
-            bx += nx * residual;
-            by += ny * residual;
+    private void correct(SonarWalls.Hit[] hits) {
+        double xx=0, xy=0, yy=0, bx=0, by=0;
+        fix="轮速推算";
+        for(SonarWalls.Hit hit:hits){
+            if(hit==null)continue;
+            SonarWalls.Segment wall=walls.landmark(hit);
+            if(wall==null)continue;
+            double error=-wall.residual(hit);
+            if(Math.abs(error)<25)continue;
+            double nx=-wall.ty, ny=wall.tx;
+            xx+=nx*nx;xy+=nx*ny;yy+=ny*ny;
+            bx+=nx*error;by+=ny*error;
         }
-        if (xx + yy < .5)
-            return;
-        boolean corner = xx * yy - xy * xy > .25;
-        xx += .25;
-        yy += .25;
-        double det = xx * yy - xy * xy;
-        double cx = (yy * bx - xy * by) / det, cy = (xx * by - xy * bx) / det;
-        double scale = Math.min(.65, 100 / Math.max(1, Math.hypot(cx, cy)));
-        dx += scale * cx;
-        dy += scale * cy;
-        fix = corner ? "超声双向校正" : "超声墙面校正";
+        if(xx+yy<.5)return;
+        boolean corner=xx*yy-xy*xy>.25;
+        xx+=.25;yy+=.25;
+        double det=xx*yy-xy*xy;
+        double cx=(yy*bx-xy*by)/det, cy=(xx*by-xy*bx)/det;
+        double scale=Math.min(.20,20/Math.max(1,Math.hypot(cx,cy)));
+        dx+=scale*cx;dy+=scale*cy;
+        fix=corner?"超声双向校正":"超声墙面校正";
     }
 
     /** Four-connected shortest path. Inflate obstacles by one cell around the chassis. */

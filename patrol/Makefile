@@ -75,7 +75,7 @@ build/sensors_test: tests/sensors_test.c firmware/sensors.c firmware/control.c $
 	$(CC) $(CFLAGS) -DPART_TM4C123GH6PM -Ifirmware -I$(LIB)/include -I$(TIVAWARE) \
 	  $(filter %.c,$^) -Wl,--gc-sections -lm -o $@
 
-build/java/org/embeddedcars/patrol/NavigationTest.class: tests/NavigationTest.java $(addprefix $(JAVA_SRC)/,Pilot.java Grid.java Frame.java VisionGrid.java DepthAlignment.java)
+build/java/org/embeddedcars/patrol/NavigationTest.class: tests/NavigationTest.java $(addprefix $(JAVA_SRC)/,Pilot.java Grid.java SonarWalls.java Frame.java VisionGrid.java DepthAlignment.java)
 	mkdir -p build/java
 	javac -encoding UTF-8 -d build/java $^
 
