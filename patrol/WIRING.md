@@ -37,6 +37,25 @@
 | ESP-01S RXD | **PC5 / J4.05（U1TX）** | TM4C → ESP，115200 8N1 |
 | ESP-01S EN/CH_PD、RST、GPIO0、GPIO2 | 正常启动时保持高电平 | 核对实际模块的上拉，缺少时分别用约 10 kΩ 拉至 ESP 自己的 3.3 V。正常运行时 GPIO0 不接地 |
 
+<a id="easter-screen"></a>
+
+### 彩蛋屏（ST7735，1.8 英寸，128 × 160，四线 SPI）
+
+从车上拆接线前，先关闭外部电源，再拔调试 USB。以下按模块丝印接线，针脚顺序以实物为准。使用原课程同款 3.3 V SPI 模块；上电后黑底待机，识别成功时白字显示答案。
+
+| 屏幕丝印 | LaunchPad 信号 | 排针 |
+|---|---|---|
+| GND | GND，共地 | J2.01 或 J3.02 |
+| VCC | 3.3 V | J1.01 |
+| SCL / SCK | PD2，软件 SPI 时钟 | **J3.05** |
+| SDA / DIN / MOSI | PD3，软件 SPI 数据 | J3.06 |
+| CS | PB1 | J1.04 |
+| DC / A0 | PC6 | J4.06 |
+| RES / RST | PE5 | J1.06 |
+| BL / LED | 同款带背光限流的模块接 3.3 V；其他模块按背光额定值限流 | J1.01 |
+
+车上请把屏幕时钟接 **PD2**。原实验的 PD0（J3.03）经板载 R9 接到 PB6，PB6 在小车上控制左电机。屏幕电源和背光可从 J1.01 分线；保留其他外设原来的供电，避免把独立稳压器的输出与 J1.01 并联。[课程屏幕接线](https://github.com/LumiaBlack51/tm4c123-st7735-clock/blob/ae86a755656d927aca760798c51f0d47a98e8df3/README.md) · [TI 排针与 R9，表 2-4、2-5](https://www.ti.com/lit/ug/spmu296/spmu296.pdf)
+
 ### 双轮码盘和 IMU
 
 | 模块针脚 | 接到 | 安装与核对 |

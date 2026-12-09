@@ -4,11 +4,36 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if defined(PATROL_VOICE) || defined(PATROL_TEACHER_KWS)
+#define PATROL_AUDIO
+#include "stream.h"
+#ifdef PATROL_TEACHER_KWS
+#include "teacher.h"
+static int finish_question(void) { return (int)teacher_finish(); }
+static const AudioDecoder question = {teacher_begin, teacher_sample, finish_question,
+                                      TEACHER_MIN_SAMPLES + 1, TEACHER_MAX_SAMPLES};
+#endif
 #ifdef PATROL_VOICE
 #include "voice.h"
-#include "stream.h"
+static const AudioDecoder driving = {voice_begin, voice_sample, voice_finish, 960, VOICE_MAX_SAMPLES};
+#endif
+#ifdef PATROL_EGG_DISPLAY
+#include "egg_display.h"
+#endif
+static const AudioDecoder *active_decoder;
+static const AudioDecoder *requested_decoder(const char *command) {
+#ifdef PATROL_TEACHER_KWS
+    if (!strcmp(command, "!T1")) return &question;
+#endif
+#ifdef PATROL_VOICE
+    if (!strcmp(command, "!K1") || !strcmp(command, "!K2")) return &driving;
+#endif
+    return NULL;
+}
 static uint32_t voice_at;
+#ifdef PATROL_VOICE
 static unsigned voice_id;
+#endif
 static bool recognize_only, voice_ready_pending;
 static int pending_label = -1;
 static void send_reply(int n, uint32_t now);
@@ -61,7 +86,7 @@ static void record_link_fault(uint32_t now, enum RadioFault reason, unsigned det
 }
 
 static void release(void) {
-#ifdef PATROL_VOICE
+#ifdef PATROL_AUDIO
     stream_cancel();
     voice_ready_pending = false;
     pending_label = -1;
@@ -112,12 +137,16 @@ static void configure(uint32_t now) {
 }
 
 void radio_tick(uint32_t now) {
-#ifdef PATROL_VOICE
+#ifdef PATROL_AUDIO
     if (phase == LISTEN && voice_ready_pending) {
         voice_ready_pending = false;
-        stream_start();
+        stream_start(active_decoder);
         voice_at = now;
-        strcpy(reply, "K READY2\n");
+#ifdef PATROL_TEACHER_KWS
+        if (active_decoder == &question) strcpy(reply, "T1 READY\n");
+        else
+#endif
+            strcpy(reply, "K READY2\n");
         send_reply((int)strlen(reply), now);
     } else if (phase == LISTEN && pending_label >= 0) {
         voice_result(pending_label, now);
@@ -167,8 +196,20 @@ static void respond(const Request *r, uint32_t now) {
     send_reply(n, now);
 }
 
-#ifdef PATROL_VOICE
+#ifdef PATROL_AUDIO
 static void voice_result(int label, uint32_t now) {
+#ifdef PATROL_TEACHER_KWS
+    if (active_decoder == &question) {
+        const char *name = label == TEACHER_MATCH ? "BEST_TEACHER" :
+                           label == TEACHING_ASSISTANT_MATCH ? "BEST_TEACHING_ASSISTANT" : "UNKNOWN";
+#ifdef PATROL_EGG_DISPLAY
+        egg_display_result(label);
+#endif
+        send_reply(snprintf(reply, sizeof reply, "T1 %s\n", name), now);
+        return;
+    }
+#endif
+#ifdef PATROL_VOICE
     static const char *const names[] = {"UNKNOWN","STRAIGHT","LEFT90","RIGHT90","REVERSE","STOP"};
     if (recognize_only) {
         send_reply(snprintf(reply, sizeof reply, "K2 %s\n", names[label]), now);
@@ -191,13 +232,14 @@ static void voice_result(int label, uint32_t now) {
     if (vehicle->command != r.action) { label = UNKNOWN; strcpy(motion, "S"); }
     int n = snprintf(reply, sizeof reply, "K %s %s\n", names[label], motion);
     send_reply(n, now);
+#endif
 }
 #endif
 
 static void command_byte(char c, uint32_t now) {
     if (source != owner || owner < 0)
         return;
-#ifdef PATROL_VOICE
+#ifdef PATROL_AUDIO
     if (stream_active()) {
         voice_at = now;
         int result = stream_byte((uint8_t)c);
@@ -215,17 +257,19 @@ static void command_byte(char c, uint32_t now) {
         return;
     }
     request[size] = 0;
-#ifdef PATROL_VOICE
-    if (handshaken && !discard && (!strcmp(request, "!K1") || !strcmp(request, "!K2")) && !has_deferred &&
+#ifdef PATROL_AUDIO
+    const AudioDecoder *selected = discard ? NULL : requested_decoder(request);
+    if (handshaken && selected && !voice_ready_pending && pending_label < 0 && !has_deferred &&
         (phase == LISTEN || phase == SENDING)) {
         size = 0;
         car_command(vehicle, 'S', now);
-        recognize_only = request[2] == '2';
+        active_decoder = selected;
+        recognize_only = strcmp(request, "!K1") != 0;
         if (recognize_only) {
             voice_ready_pending = true;
             return;
         }
-        stream_start();
+        stream_start(active_decoder);
         voice_at = now;
         return;
     }

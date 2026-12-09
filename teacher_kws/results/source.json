@@ -1,0 +1,19 @@
+{
+  "sources": [
+    {
+      "filename": "who is the best teacher in the world.mp3",
+      "sha256": "1e534b0d39f484534bc7d10828bd47eae42586fd472e37c474f40767552f564e",
+      "decoded_seconds": 263.592,
+      "label": 1,
+      "key": "teacher"
+    },
+    {
+      "filename": "who is the best teaching assistant in the world.mp3",
+      "sha256": "8e6fb40febcc02294d46b01b96c73d474292a84825b9d165953abf500f478650",
+      "decoded_seconds": 264.384,
+      "label": 2,
+      "key": "assistant"
+    }
+  ],
+  "audit": "All 94 individual clips checked against independent local base.en transcripts. Word offsets are approximate."
+}

@@ -1,0 +1,11 @@
+{
+  "parameter_bytes": 20848,
+  "parameter_sha256": "61ead30daac927f736f33a108f645e49243723e51af5ae63f60fd60f2beda25d",
+  "standalone_test_flash_bytes": 27292,
+  "test_static_sram_bytes": 4852,
+  "test_stack_high_water_bytes": 1636,
+  "test_static_plus_observed_stack_bytes": 6488,
+  "peak_finish_us": 5739.75,
+  "renode_cases": 205,
+  "host_arm_matches": 205
+}

@@ -1,0 +1,95 @@
+clip,source,label,split,start_sample,end_sample,offline_transcript,role_start_ms,role_end_ms,world_start_ms
+clips/train/teacher_01.wav,teacher,1,train,0,26160,Who is the best teacher in the world?,1200,1910,2410
+clips/train/teacher_02.wav,teacher,1,train,51120,78720,Who is the best teacher in the world?,1350,2140,2700
+clips/train/teacher_03.wav,teacher,1,train,102560,129280,who is the best teacher in the world.,1200,1910,2410
+clips/train/teacher_04.wav,teacher,1,train,153760,181200,Who is the best teacher in the world?,1350,2140,2700
+clips/train/teacher_05.wav,teacher,1,train,202480,233840,Who is the best teacher in the world?,1440,2280,2880
+clips/train/teacher_06.wav,teacher,1,train,249840,280640,Who is the best teacher in the world?,1370,2160,2740
+clips/train/teacher_07.wav,teacher,1,train,302800,330080,Who is the best teacher in the world?,1350,2130,2700
+clips/train/teacher_08.wav,teacher,1,train,359440,385680,who is the best teacher in the world.,1320,2120,2640
+clips/train/teacher_09.wav,teacher,1,train,413920,439920,Who is the best teacher in the world?,1250,1980,2500
+clips/train/teacher_10.wav,teacher,1,train,469120,494320,Who is the best teacher in the world?,1250,2080,2500
+clips/train/teacher_11.wav,teacher,1,train,518560,543360,Who is the best teacher in the world?,1090,1740,2190
+clips/train/teacher_12.wav,teacher,1,train,574000,598400,Who is the best teacher in the world?,1300,1990,2460
+clips/train/teacher_13.wav,teacher,1,train,627120,653600,Who is the best teacher in the world?,1520,2150,2700
+clips/train/teacher_14.wav,teacher,1,train,685200,710320,Who is the best teacher in the world?,1250,1990,2490
+clips/train/teacher_15.wav,teacher,1,train,746560,772240,Who is the best teacher in the world?,1340,2030,2560
+clips/train/teacher_16.wav,teacher,1,train,801120,827760,Who is the best teacher in the world?,1160,1850,2330
+clips/train/teacher_17.wav,teacher,1,train,860240,885360,Who is the best teacher in the world?,1320,1980,2500
+clips/train/teacher_18.wav,teacher,1,train,913600,938720,Who is the best teacher in the world?,1310,1980,2500
+clips/train/teacher_19.wav,teacher,1,train,961520,988000,Who is the best teacher in the world?,1350,2130,2700
+clips/train/teacher_20.wav,teacher,1,train,1016720,1041040,Who is the best teacher in the world?,1250,1950,2460
+clips/train/teacher_21.wav,teacher,1,train,1067600,1093120,who is the best teacher in the world.,1250,1970,2500
+clips/train/teacher_22.wav,teacher,1,train,1128160,1152800,Who is the best teacher in the world?,1230,1950,2460
+clips/train/teacher_23.wav,teacher,1,train,1188720,1212960,Who is the best teacher in the world?,1230,1950,2460
+clips/train/teacher_24.wav,teacher,1,train,1243360,1266000,Who is the best teacher in the world?,1010,1600,2020
+clips/train/teacher_25.wav,teacher,1,train,1301280,1325280,Who is the best teacher in the world?,1230,1940,2460
+clips/train/teacher_26.wav,teacher,1,train,1354640,1378320,Who is the best teacher in the world?,1090,1720,2180
+clips/val/teacher_27.wav,teacher,1,val,1406400,1430400,Who is the best teacher in the world?,1230,1940,2460
+clips/val/teacher_28.wav,teacher,1,val,1466560,1490080,Who is the best teacher in the world?,1040,1660,2090
+clips/val/teacher_29.wav,teacher,1,val,1525520,1548880,Who is the best teacher in the world?,1130,1800,2270
+clips/val/teacher_30.wav,teacher,1,val,1583760,1607760,Who is the best teacher in the world?,1160,1850,2330
+clips/val/teacher_31.wav,teacher,1,val,1644160,1669440,Who is the best teacher in the world?,1110,1760,2220
+clips/val/teacher_32.wav,teacher,1,val,1694320,1718560,who is the best teacher in the world.,1080,1700,2150
+clips/test/teacher_33.wav,teacher,1,test,1737040,1760800,Who is the best teacher in the world?,1080,1710,2160
+clips/test/teacher_34.wav,teacher,1,test,1781200,1804080,Who is the best teacher in the world?,1130,1800,2270
+clips/test/teacher_35.wav,teacher,1,test,1824800,1849360,Who is the best teacher in the world?,1230,1950,2450
+clips/test/teacher_36.wav,teacher,1,test,1869600,1899680,Who is the best teacher in the world?,1440,2280,3020
+clips/test/teacher_37.wav,teacher,1,test,1917520,1942400,Who is the best teacher in the world?,1090,1730,2180
+clips/test/teacher_38.wav,teacher,1,test,1966560,1989840,who is the best teacher in the world.,1170,1800,2270
+clips/test/teacher_39.wav,teacher,1,test,2014080,2038240,Who is the best teacher in the world?,1170,1850,2330
+clips/test/teacher_40.wav,teacher,1,test,2054640,2088400,Who is the best teacher in the world?,1280,2030,2560
+clips/train/assistant_01.wav,assistant,2,train,640,35600,Who is the best teaching assistant in the world?,1230,2990,3500
+clips/train/assistant_02.wav,assistant,2,train,42800,77760,who is the best teaching assistant in the world.,1240,2980,3500
+clips/train/assistant_03.wav,assistant,2,train,86160,120880,Who is the best teaching assistant in the world?,1230,2970,3480
+clips/train/assistant_04.wav,assistant,2,train,129920,164000,Who is the best teaching assistant in the world?,1230,2910,3420
+clips/train/assistant_05.wav,assistant,2,train,173600,207360,Who is the best teaching assistant in the world?,1200,2890,3400
+clips/train/assistant_06.wav,assistant,2,train,218160,250880,who is the best teaching assistant in the world.,1150,2790,3270
+clips/train/assistant_07.wav,assistant,2,train,260160,288720,who is the best teaching assistant in the world.,1010,2470,2850
+clips/train/assistant_08.wav,assistant,2,train,297840,328240,who is the best teaching assistant in the world.,1210,2600,3060
+clips/train/assistant_09.wav,assistant,2,train,333200,358880,who is the best teaching assistant in the world.,930,2180,2550
+clips/train/assistant_10.wav,assistant,2,train,365920,392480,who is the best teaching assistant in the world.,910,2260,2640
+clips/train/assistant_11.wav,assistant,2,train,404560,428800,Who is the best teaching assistant in the world?,840,2060,2400
+clips/train/assistant_12.wav,assistant,2,train,438240,467040,who is the best teaching assistant in the world.,1010,2450,2880
+clips/train/assistant_13.wav,assistant,2,train,478640,506400,who is the best teaching assistant in the world.,970,2370,2770
+clips/train/assistant_14.wav,assistant,2,train,514480,543120,Who is the best teaching assistant in the world?,1010,2450,2870
+clips/train/assistant_15.wav,assistant,2,train,555520,583760,Who is the best teaching assistant in the world?,990,2400,2820
+clips/train/assistant_16.wav,assistant,2,train,592560,620320,who is the best teaching assistant in the world.,970,2360,2770
+clips/train/assistant_17.wav,assistant,2,train,630720,658560,who is the best teaching assistant in the world.,970,2370,2770
+clips/train/assistant_18.wav,assistant,2,train,668080,695680,who is the best teaching assistant in the world.,960,2330,2740
+clips/train/assistant_19.wav,assistant,2,train,705680,732560,who is the best teaching assistant in the world.,960,2300,2700
+clips/train/assistant_20.wav,assistant,2,train,742640,769360,Who is the best teaching assistant in the world?,920,2260,2640
+clips/train/assistant_21.wav,assistant,2,train,780320,807680,Who is the best teaching assistant in the world?,960,2340,2740
+clips/train/assistant_22.wav,assistant,2,train,820000,848240,Who is the best teaching assistant in the world?,990,2410,2820
+clips/train/assistant_23.wav,assistant,2,train,859760,887440,Who is the best teaching assistant in the world?,960,2350,2750
+clips/train/assistant_24.wav,assistant,2,train,901840,929760,Who is the best teaching assistant in the world?,970,2370,2770
+clips/train/assistant_25.wav,assistant,2,train,945360,973280,who is the best teaching assistant in the world.,970,2370,2780
+clips/train/assistant_26.wav,assistant,2,train,987440,1016160,Who is the best teaching assistant in the world?,1070,2450,2870
+clips/train/assistant_27.wav,assistant,2,train,1029120,1055760,Who is the best teaching assistant in the world?,920,2260,2640
+clips/train/assistant_28.wav,assistant,2,train,1073280,1101760,Who is the best teaching assistant in the world?,1000,2430,2850
+clips/train/assistant_29.wav,assistant,2,train,1115760,1143760,Who is the best teaching assistant in the world?,990,2380,2800
+clips/train/assistant_30.wav,assistant,2,train,1159760,1187040,Who is the best teaching assistant in the world?,960,2320,2720
+clips/train/assistant_31.wav,assistant,2,train,1205120,1232800,Who is the best teaching assistant in the world?,960,2340,2750
+clips/train/assistant_32.wav,assistant,2,train,1248880,1275440,Who is the best teaching assistant in the world?,920,2260,2640
+clips/train/assistant_33.wav,assistant,2,train,1288000,1316880,Who is the best teaching assistant in the world?,1010,2460,2880
+clips/train/assistant_34.wav,assistant,2,train,1329040,1357280,Who is the best teaching assistant in the world?,990,2410,2820
+clips/train/assistant_35.wav,assistant,2,train,1370240,1397280,who is the best teaching assistant in the world.,960,2320,2720
+clips/train/assistant_36.wav,assistant,2,train,1412240,1441520,Who is the best teaching assistant in the world?,1020,2500,2930
+clips/val/assistant_37.wav,assistant,2,val,1455360,1483440,who is the best teaching assistant in the world.,990,2400,2810
+clips/val/assistant_38.wav,assistant,2,val,1495280,1524080,Who is the best teaching assistant in the world?,1010,2460,2880
+clips/val/assistant_39.wav,assistant,2,val,1536800,1565360,who is the best teaching assistant in the world.,1010,2440,2860
+clips/val/assistant_40.wav,assistant,2,val,1578400,1606160,Who is the best teaching assistant in the world?,970,2360,2770
+clips/val/assistant_41.wav,assistant,2,val,1621120,1648160,who is the best teaching assistant in the world.,960,2320,2720
+clips/val/assistant_42.wav,assistant,2,val,1665920,1694400,Who is the best teaching assistant in the world?,1000,2430,2850
+clips/val/assistant_43.wav,assistant,2,val,1706960,1736000,who is the best teaching assistant in the world.,1010,2470,3070
+clips/val/assistant_44.wav,assistant,2,val,1740000,1766480,who is the best teaching assistant in the world.,910,2270,2620
+clips/test/assistant_45.wav,assistant,2,test,1775600,1800880,who is the best teaching assistant in the world.,980,2160,2530
+clips/test/assistant_46.wav,assistant,2,test,1812160,1835760,who is the best teaching assistant in the world.,840,2020,2380
+clips/test/assistant_47.wav,assistant,2,test,1845440,1868800,who is the best teaching assistant in the world.,800,1970,2300
+clips/test/assistant_48.wav,assistant,2,test,1879600,1904000,who is the best teaching assistant in the world.,850,2070,2430
+clips/test/assistant_49.wav,assistant,2,test,1916320,1940800,who is the best teaching assistant in the world.,850,2070,2430
+clips/test/assistant_50.wav,assistant,2,test,1951280,1975200,who is the best teaching assistant in the world.,840,2030,2390
+clips/test/assistant_51.wav,assistant,2,test,1987040,2010640,Who is the best teaching assistant in the world?,840,2030,2380
+clips/test/assistant_52.wav,assistant,2,test,2021280,2044880,who is the best teaching assistant in the world.,840,2030,2380
+clips/test/assistant_53.wav,assistant,2,test,2054000,2078320,who is the best teaching assistant in the world.,920,2060,2410
+clips/test/assistant_54.wav,assistant,2,test,2086320,2110480,Who is the best teaching assistant in the world?,840,2050,2400

@@ -100,8 +100,9 @@ public final class MainActivity extends Activity {
             } else connectDialog();
         });
         button(head, "遥测", this::detailsDialog);
-        button(head, "智能", this::smartDialog);
-        button(head, "语音", this::beginVoice);
+        button(head, "语音", () -> beginVoice(false));
+        Button easter = button(head, "彩蛋", () -> beginVoice(true));
+        easter.setTextColor(0xff00645a);
         info = new TextView(this);
         page.addView(info);
         map = new MapView(this);
@@ -164,6 +165,7 @@ public final class MainActivity extends Activity {
             map.panY += (map.getHeight() / 2f - map.sy(grid.x));
             map.invalidate();
         });
+        button(actions, "智能", this::smartDialog);
         peripheralControl = button(actions, "外设", this::peripheralDialog);
         Button stop = button(actions, "停车", () -> {
             if (!online) {
@@ -735,7 +737,7 @@ public final class MainActivity extends Activity {
             },"patrol-export").start();
         }
     }
-    void beginVoice() {
+    void beginVoice(boolean easter) {
         if (!online || last == null) { Toast.makeText(this, "请先连接小车", Toast.LENGTH_SHORT).show(); return; }
         if (boardRouteRunning() || !boardRoute.isEmpty() || diagnosticAngle != null) {
             Toast.makeText(this, "请先停止路线或退出固定测距", Toast.LENGTH_SHORT).show(); return;
@@ -746,8 +748,8 @@ public final class MainActivity extends Activity {
             return;
         }
         halt("等待停车后录音");
-        voiceInput = new VoiceInput();
-        voiceDialog = new AlertDialog.Builder(this).setTitle("语音遥控")
+        voiceInput = new VoiceInput(easter);
+        voiceDialog = new AlertDialog.Builder(this).setTitle(easter ? "彩蛋" : "语音遥控")
             .setMessage("等待车端确认停车…")
             .setPositiveButton("结束并发送", null)
             .setNegativeButton("取消并停车", (d,w) -> halt("语音已取消"))
@@ -762,7 +764,7 @@ public final class MainActivity extends Activity {
     }
 
     void clearVoice() {
-        if (voiceInput != null) voiceInput.finished = true;
+        if (voiceInput != null) voiceInput.cancelled = true;
         voiceInput = null;
         if (voiceDialog != null) voiceDialog.dismiss();
         voiceDialog = null;
@@ -1072,14 +1074,24 @@ public final class MainActivity extends Activity {
             return;
         if (!first && voiceInput != null && last.parked() && !boardRouteStop) {
             VoiceInput recording = voiceInput;
-            voiceDialog.setMessage("请说 go straight、turn left、turn right、reversing 或 stop。最多 2 秒，可提前发送。");
+            voiceDialog.setMessage(recording.easter
+                ? "请说完整问句：Who is the best teacher in the world? 或 Who is the best teaching assistant in the world? 录音超过 2 秒，满 5 秒自动发送。"
+                : "请说 go straight、turn left、turn right、reversing 或 stop。最多 2 秒，可提前发送。");
             voiceDialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
             worker.execute(() -> {
                 try {
                     String label = recording.recognize(in, out);
                     ui.post(() -> {
                         if (session != generation) return;
-                        if (voiceInput == recording) applyVoice(label);
+                        if (voiceInput == recording) {
+                            if (recording.easter) {
+                                String answer = label.equals("BEST_TEACHER") ? "那还用问？当然是任小蕾老师"
+                                        : label.equals("BEST_TEACHING_ASSISTANT") ? "那还用问，当然是好猫猫"
+                                        : "未识别彩蛋问句";
+                                note("EASTER", label);
+                                halt(answer);
+                            } else applyVoice(label);
+                        }
                         exchange(generation, in, out, false);
                     });
                 } catch (Exception e) {

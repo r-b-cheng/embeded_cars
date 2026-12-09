@@ -1,5 +1,8 @@
 #include <stdbool.h>
 #include <stdint.h>
+#ifdef PATROL_EGG_DISPLAY
+#include "egg_display.h"
+#endif
 #include "inc/hw_memmap.h"
 #include "driverlib/sysctl.h"
 #include "driverlib/gpio.h"
@@ -177,6 +180,12 @@ int main(void) {
     journal_open(&journal, (const volatile Event *)_event_log_start);
     journal_append(&journal, clib_millis(), EV_BOOT);
     radio_init(&car, &journal);
+#ifdef PATROL_EGG_DISPLAY
+    egg_display_init();
+    static const char boot_message[] = "#PATROL_EASTER 1\r\n";
+    for (unsigned i = 0; i < sizeof boot_message - 1; ++i)
+        UARTCharPut(UART0_BASE, boot_message[i]);
+#endif
     uint32_t disconnects = 0, last_block = 0;
     int last_state = IDLE;
     int left = 0, right = 0;
@@ -186,6 +195,9 @@ int main(void) {
         uint32_t now = clib_millis();
         scan(now);
         radio_uart_service(&car, now);
+#ifdef PATROL_EGG_DISPLAY
+        egg_display_tick(now);
+#endif
         if (now - car.last_tick >= 10) {
             bool was_ready = car.imu_ready;
             sensors_sample(&car, now);

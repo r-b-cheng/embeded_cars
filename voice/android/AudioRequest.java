@@ -10,11 +10,17 @@ public final class AudioRequest {
     private final CRC32 crc = new CRC32();
     private final byte[] block = new byte[161];
     private int samples;
+    private final int maxSamples;
 
     public static final int MAX_SAMPLES = 16000;
 
     public AudioRequest(OutputStream out, boolean headerSent) throws IOException {
+        this(out, headerSent, MAX_SAMPLES);
+    }
+
+    public AudioRequest(OutputStream out, boolean headerSent, int maxSamples) throws IOException {
         this.out = out;
+        this.maxSamples = maxSamples;
         if (headerSent) return;
         out.write(new byte[] {'!', 'K', '1', 10});
     }
@@ -23,8 +29,8 @@ public final class AudioRequest {
     public void write(short[] pcm, int count) throws IOException {
         if (count < 1 || count > 160 || count > pcm.length)
             throw new IOException("录音块长度无效");
-        if (samples + count > MAX_SAMPLES)
-            throw new IOException("超过两秒，请重新连接并缩短口令");
+        if (samples + count > maxSamples)
+            throw new IOException("录音超过本次采样上限");
         samples += count;
         block[0] = (byte)count;
         for (int i = 0; i < count; ++i) {
@@ -36,7 +42,10 @@ public final class AudioRequest {
         out.write(block, 0, count + 1);
     }
     public void finish() throws IOException {
-        long v = crc.getValue();
+        finish(false);
+    }
+    public void finish(boolean cancelled) throws IOException {
+        long v = crc.getValue() ^ (cancelled ? 1 : 0);
         out.write(new byte[] {0, (byte)v, (byte)(v >> 8), (byte)(v >> 16), (byte)(v >> 24)});
     }
 }
