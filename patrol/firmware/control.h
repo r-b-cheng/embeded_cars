@@ -52,7 +52,7 @@ typedef struct {
     int state, left, right, goal_x, goal_y;
     Ray last_valid_rays[SECTORS];
     int motion_pwm;
-    bool sonar_bypass;
+    bool sonar_bypass, manual_warn_only;
     double motion_heading;
     uint32_t scan_epoch;
     int servo_mode;
@@ -81,6 +81,7 @@ bool car_task(Car *car, char action, int id, int target, uint32_t now);
 void car_zero_pose(Car *car);
 void car_configure_scan(Car *car, int mode, int sonar_mode);
 void car_point_sonar(Car *car, int degrees);
+unsigned car_proximity_warnings(const Car *car);
 bool car_command(Car *car, char command, uint32_t now);
 void car_route_begin(Car *car, int id, int count, int pwm);
 void car_route_waypoint(Car *car, int id, int index, int x, int y);

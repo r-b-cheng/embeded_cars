@@ -10,6 +10,11 @@ final class Frame {
     final Ray[] rays = new Ray[3];
     int state, x, y, angle;
     double preciseHeading;
+    int proximityMask = -1;
+    static boolean warningReply(String command) {
+        return command.equals("K Q 3") || (command.startsWith("K ") && command.endsWith(" 2") &&
+            command.length()>4 && "FLRBDA".indexOf(command.charAt(2))>=0);
+    }
     boolean hasPreciseHeading;
     double headingDegrees() { return hasPreciseHeading ? preciseHeading : angle; }
 
@@ -62,7 +67,7 @@ final class Frame {
         String[] t = line.split(" ", -1);
         boolean rawSonar = "P O".equals(command);
         boolean routeProtocol = command.startsWith("K ");
-        boolean validLength = rawSonar || routeProtocol ? t.length == 74 :
+        boolean validLength = warningReply(command) ? t.length == 75 : rawSonar || routeProtocol ? t.length == 74 :
             t.length == 21 || t.length == 37 || t.length == 64 || t.length == 67 || t.length == 70;
         if (!validLength || !t[0].equals("T") || Integer.parseInt(t[1]) != seq)
             throw new IllegalArgumentException("响应序号或格式错误");
@@ -108,6 +113,10 @@ final class Frame {
             f.imuDiag = Integer.parseInt(t[67]);
             f.imuReconfigs = Long.parseLong(t[68]);
             f.imuBusResets = Long.parseLong(t[69]);
+        }
+        if (warningReply(command)) {
+            f.proximityMask = Integer.parseInt(t[74]);
+            if (f.proximityMask < 0 || f.proximityMask > 7) throw new IllegalArgumentException("近障提示位无效");
         }
         if (routeProtocol) {
             f.routeId = Integer.parseInt(t[70]);

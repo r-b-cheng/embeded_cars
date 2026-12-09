@@ -366,6 +366,7 @@ bool car_command(Car *car, char command, uint32_t now) {
     car->last_command = now;
     car->motion_pwm = 0;
     car->sonar_bypass = false;
+    car->manual_warn_only = false;
     return true;
 }
 
@@ -418,6 +419,19 @@ static void hold_heading(Car *car, int direction, int duty, double integral, uin
 static double current_gap(const Car *car, const Ray *ray, int sector, uint32_t now) {
     return fresh(car, ray, sector, now, sector == FRONT ? FRONT_MAX_AGE : SIDE_MAX_AGE)
         ? gap_at_pose(car, ray, sector) : INFINITY;
+}
+
+/* Live body clearance in mm. A missing echo must not resurrect a stale warning. */
+unsigned car_proximity_warnings(const Car *car) {
+    unsigned mask = 0;
+    if (car->sonar_disabled || car->servo_mode != SERVO_AUTO) return 0;
+    for (int i = 0; i < SECTORS; ++i) {
+        const Ray *ray = &car->sonar[i].raw;
+        // A new echo can arrive between a control tick and a telemetry request.
+        uint32_t now = (int32_t)(ray->stamp - car->last_tick) > 0 ? ray->stamp : car->last_tick;
+        if (current_gap(car, ray, i, now) <= 30.0) mask |= 1u << i;
+    }
+    return mask;
 }
 
 static double wall_heading_offset(Car *car, uint32_t now, double left, double right, double remaining) {
@@ -532,6 +546,7 @@ static void control_tick(Car *car, uint32_t now, bool button) {
         car->command = 'S';
         car->motion_pwm = 0;
         car->sonar_bypass = false;
+        car->manual_warn_only = false;
         return;
     }
     if (car->state == BUTTON || car->state == LINK_LOST || car->state == FEEDBACK_FAULT)
@@ -640,7 +655,7 @@ static void control_tick(Car *car, uint32_t now, bool button) {
             }
             // Front-facing rays cannot see the retreat path. For a commanded turn,
             // keep the latch on the side the nose is turning toward.
-            if (reading->close_stop && !retreat && (!manual_turn || i == turn_side)) {
+            if (!car->manual_warn_only && reading->close_stop && !retreat && (!manual_turn || i == turn_side)) {
                 car->state = BLOCKED;
                 return;
             }

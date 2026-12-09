@@ -8,7 +8,7 @@ typedef struct {
     char action;
     int x, y, route_id, route_index;
     int pwm;
-    bool sonar_bypass;
+    bool sonar_bypass, manual_warning;
     bool extended, full, peripherals, diagnostics, precise_heading, sonar_profile;
 } Request;
 bool parse_request(const char *line, Request *request);

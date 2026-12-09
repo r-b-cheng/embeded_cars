@@ -956,6 +956,45 @@ static void stop_only_and_board_route(void) {
     assert(c.state == LINK_LOST && !c.left && !c.right);
 }
 
+static void manual_proximity_mode(void) {
+    Car c = {.command='S', .feedback=true, .imu_ready=true, .sonar_stop_only=true};
+    Request r;
+    assert(parse_request("1 K Q 3", &r) && r.manual_warning && r.action=='Q');
+    assert(!parse_request("1 I Q 3", &r));
+    assert(!parse_request("1 K G 100 20 60 2", &r));
+    assert(!parse_request("1 K B 61 2", &r));
+    assert(!parse_request("1 P R 60 2", &r));
+    assert(parse_request("2 K R 60 2", &r));
+    ranges(&c, 100, 1400, -1, 160); // right projected gap ~17 mm
+    c.last_tick=100;
+    assert(car_proximity_warnings(&c)==(1u<<RIGHT));
+    apply_request(&c,&r,100);car_tick(&c,100,false);
+    assert(c.state==DRIVING && c.left>0 && c.right<0 && c.manual_warn_only);
+    char reply[REPLY_SIZE];uint32_t cursor=0;
+    int n=telemetry(reply,&c,&r,(Event){0},false,&cursor);
+    assert(n>2 && strcmp(reply+n-3," 4\n")==0);
+    ranges(&c, 120, 1500,-1,-1);
+    assert(c.sonar[RIGHT].close_stop && car_proximity_warnings(&c)==0);
+    assert(parse_request("3 K F 60 2",&r));
+    apply_request(&c,&r,130); car_tick(&c,130,false);
+    assert(c.state==DRIVING && c.left>0 && c.right>0);
+    ranges(&c,140,30,-1,-1);c.last_tick=140;
+    assert(car_proximity_warnings(&c)==1);
+    car_tick(&c,140,false); assert(c.state==DRIVING);
+    // The very next protected request (same motion) must honor the obstacle latch.
+    assert(parse_request("4 K F 60 0",&r));apply_request(&c,&r,150);car_tick(&c,150,false);
+    assert(c.state==BLOCKED && !c.manual_warn_only && !c.left && !c.right);
+    assert(parse_request("5 K S",&r));apply_request(&c,&r,160);
+    assert(parse_request("6 K D 1 -100 60 2",&r));apply_request(&c,&r,170);car_tick(&c,170,false);
+    assert(c.state==DRIVING && c.left<0 && c.right<0);
+    car_tick(&c,900,false);assert(c.state==LINK_LOST && !c.left && !c.right && !c.manual_warn_only);
+    assert(car_command(&c,'S',901));
+    assert(parse_request("7 K L 60 2",&r));apply_request(&c,&r,910);car_tick(&c,920,true);
+    assert(c.state==BUTTON && !c.left && !c.right);
+    assert(car_command(&c,'S',930));car_tick(&c,940,false);assert(car_command(&c,'S',950));
+    c.imu_ready=false;apply_request(&c,&r,960);car_tick(&c,960,false);
+    assert(c.state==FEEDBACK_FAULT && !c.left && !c.right);
+}
 static void sonar_escape(void) {
     Car c = {.command = 'S', .feedback = true, .imu_ready = true, .sonar_stop_only = true};
     Request r;
@@ -1020,6 +1059,7 @@ int main(void) {
     sonar_confirmation();
     stop_only_and_board_route();
     sonar_escape();
+    manual_proximity_mode();
     diagnostic_sonar_angle();
     distance_stop_lead();
     encoder_diagnostics();

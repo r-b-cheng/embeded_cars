@@ -367,6 +367,13 @@ public final class NavigationTest {
         assert angle.angle == -12 && angle.fixedSonarAt(-25) && !angle.rawSonar;
         assert !angle.fixedSonarAt(25);
 
+        String k=String.join(" ",legacy)+" 0 2 10 0 0 0 0 0 0 0";
+        assert Frame.parse(k,42,"K R 60 0").proximityMask==-1;
+        assert Frame.parse(k+" 4",42,"K R 60 2").proximityMask==4;
+        assert Frame.parse(k+" 0",42,"K Q 3").proximityMask==0;
+        assert !Frame.warningReply("K C 0 2");
+        try { Frame.parse(k+" 8",42,"K R 60 2");throw new AssertionError("invalid direction mask"); }
+        catch(IllegalArgumentException expected) {}
         legacy[7] = "1627";
         reply = String.join(" ", legacy) + " 1 1 23 0 0 0 9487 0 0 65";
         Frame raw = Frame.parse(reply, 42, "P O");

@@ -25,8 +25,12 @@ static bool motion_options(const char *line, Request *r, bool profiles) {
         return !reverse;
     int bypass;
     if (!profiles || *line++ != ' ' || !integer(&line, 1, 100, &r->pwm) ||
-        *line++ != ' ' || !integer(&line, 0, 1, &bypass) || *line)
+        *line++ != ' ' || !integer(&line, 0, 2, &bypass) || *line)
         return false;
+    if (bypass == 2) {
+        r->manual_warning = true;
+        return r->sonar_profile && strchr("FLRBDA", r->action) && r->pwm <= REVERSE_MAX_PWM;
+    }
     r->sonar_bypass = bypass != 0;
     if (reverse)
         return r->sonar_bypass && r->pwm <= REVERSE_MAX_PWM;
@@ -60,6 +64,10 @@ bool parse_request(const char *line, Request *r) {
         return *line++ == ' ' && integer(&line, 0, ROUTE_WAYPOINTS - 1, &r->route_index) &&
             *line++ == ' ' && integer(&line, -1000000, 1000000, &r->x) &&
             *line++ == ' ' && integer(&line, -1000000, 1000000, &r->y) && !*line;
+    }
+    if (r->sonar_profile && r->action == 'Q' && strcmp(line, " 3") == 0) {
+        r->manual_warning = true;
+        return true;
     }
     if (r->precise_heading && r->action == 'M')
         return *line++ == ' ' && integer(&line, -SERVO_DIAGNOSTIC_LIMIT, SERVO_DIAGNOSTIC_LIMIT, &r->x)
@@ -108,6 +116,10 @@ void apply_request(Car *car, const Request *r, uint32_t now) {
         return;
     }
     const bool reverse = r->action == 'B' || (r->action == 'D' && r->y < 0);
+    if (r->manual_warning && (!car->sonar_stop_only || !car->feedback)) {
+        car_command(car, 'S', now);
+        return;
+    }
     const bool new_action = car->command != r->action || (r->action == 'D' && car->task_id != r->x);
     if (reverse && new_action && (car->left || car->right)) {
         car_command(car, 'S', now);
@@ -126,6 +138,7 @@ void apply_request(Car *car, const Request *r, uint32_t now) {
     }
     car->motion_pwm = car->sonar_stop_only && r->pwm > REVERSE_MAX_PWM ? REVERSE_MAX_PWM : r->pwm;
     car->sonar_bypass = !car->sonar_stop_only && r->sonar_bypass;
+    car->manual_warn_only = r->manual_warning;
 }
 
 int telemetry(char reply[REPLY_SIZE], const Car *v, const Request *request, Event e, bool log_failed, uint32_t *trace_cursor) {
@@ -186,6 +199,8 @@ int telemetry(char reply[REPLY_SIZE], const Car *v, const Request *request, Even
     if (request->sonar_profile)
         n += snprintf(reply + n, REPLY_SIZE - (size_t)n, " %d %d %d %d", v->route_id,
             v->route_status, v->route_index, v->route_count);
+    if (request->manual_warning)
+        n += snprintf(reply + n, REPLY_SIZE - (size_t)n, " %u", car_proximity_warnings(v));
     if (request->diagnostics && request->action == 'E')
         n += snprintf(reply + n, REPLY_SIZE - (size_t)n, " %lu %lu %lu %lu",
             (unsigned long)v->encoder_rises[WHEEL_LEFT], (unsigned long)v->encoder_rises[WHEEL_RIGHT],

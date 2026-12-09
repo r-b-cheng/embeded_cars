@@ -35,6 +35,9 @@ public final class MainActivity extends Activity {
     AlertDialog voiceDialog;
     private static final int MAX_REVERSE_PWM = 60;
     int voicePwm;
+    boolean warningProbeDone, manualWarningSupported;
+    long proximityUntil;
+    int proximityMask;
 
     Button link, pwmControl, reverseHold, reverseDistance, peripheralControl;
     final Handler ui = new Handler(Looper.getMainLooper());
@@ -270,7 +273,7 @@ public final class MainActivity extends Activity {
         sonar.setChecked(last.sonarEnabled);
         form.addView(sonar);
         CheckBox stopOnly = new CheckBox(this);
-        stopOnly.setText("仅保留 5 cm 停车保护");
+        stopOnly.setText(manualWarningSupported ? "近障扫描（手动 3 cm 仅警告，自动 5 cm 停车）" : "仅保留 5 cm 停车保护");
         stopOnly.setChecked(stopOnly());
         if ("K ".equals(wirePrefix)) form.addView(stopOnly);
         Button custom = new Button(this);
@@ -291,7 +294,7 @@ public final class MainActivity extends Activity {
         });
         updateControls.run();
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle("舵机和超声测距")
-            .setMessage("5 cm 停车保护会扫描车前和两侧。普通超声模式可用来测距、建图和绕行。")
+            .setMessage(manualWarningSupported ? "扫描车前和两侧。按键遥控在 3 cm 内提示，自动任务保留近障停车。" : "5 cm 停车保护会扫描车前和两侧。普通超声模式可用来测距、建图和绕行。")
             .setView(form).setNegativeButton("取消", null)
             .setNeutralButton("坐标归零", (d,w) -> new AlertDialog.Builder(this)
                 .setTitle("从当前位置开始新测区？")
@@ -454,10 +457,10 @@ public final class MainActivity extends Activity {
                     }
                     taskId = taskId % 65535 + 1;
                     task = (turn ? "A " : "D ") + taskId + " " + (turn ? value : value * (reverse ? -10 : 10));
-                    // The protocol requires the reverse flag; near-stop firmware keeps its directional guard.
-                    task += " " + Math.min(motionPwm, 60) + (reverse ? " 1" : " 0");
+                    // Only user-entered distance/angle tasks opt into warning-only sonar.
+                    task += " " + Math.min(motionPwm, 60) + (manualWarningSupported ? " 2" : reverse ? " 1" : " 0");
                     pilot.status = (turn ? "转动 " + value + "°" : (reverse ? "倒车 " : "前进 ") + value + " cm")
-                        + " · 5 cm 近障保护";
+                        + (manualWarningSupported ? " · 3 cm 仅警告" : " · 5 cm 近障保护");
                     render();
                 } catch (NumberFormatException e) { halt("数值超出范围"); }
             }).show();
@@ -1086,6 +1089,8 @@ public final class MainActivity extends Activity {
             return "O";
         }
         if (task != null) return task;
+        if (manual != 'S' && manualWarningSupported && voicePwm == 0)
+            return manual + " " + Math.min(activePwm(), MAX_REVERSE_PWM) + " 2";
         if (manual == 'B' && reverseMotion()) return "B " + Math.min(activePwm(), MAX_REVERSE_PWM) + " 1";
         if (manual != 'S' && motionProfiles()) return manual + " " + activePwm() + " 0";
         String navigation = pilot.wireCommand(grid, desired);
@@ -1128,6 +1133,7 @@ public final class MainActivity extends Activity {
         final boolean negotiate = first && initialStopSince == 0;
         final Frame before = last;
         final String action = negotiate ? "Q" : first ? "S" : nextCommand();
+        final boolean canProbe = !warningProbeDone;
         final boolean settingAngle = action.startsWith("M ");
         final String prefix = negotiate ? "K " : localActive() ? "P " : settingAngle || "O".equals(action) ? "P " : wirePrefix;
         final int id = seq = (seq + 1) & 65535;
@@ -1158,10 +1164,33 @@ public final class MainActivity extends Activity {
                 final String accepted = command;
                 Frame f = Frame.parse(line, id, accepted);
                 log.append(id, command, line);
+                // Older boards stop and ignore unknown requests. Probe only after a
+                // parked acknowledgement, never while the board owns a route.
+                final boolean probed = canProbe && f.parked() && f.routeStatus != Frame.ROUTE_ACTIVE && f.routeStatus != Frame.ROUTE_LOADING &&
+                    (command.equals("K Q") || command.equals("K S"));
+                boolean supported = false;
+                if (probed) {
+                    int probeId = (id + 32768) & 65535;
+                    try {
+                        String caps = request(in, out, probeId, "K Q 3");
+                        supported = Frame.parse(caps, probeId, "K Q 3").proximityMask >= 0;
+                    } catch (SocketTimeoutException | IllegalArgumentException legacy) {
+                        // Continue with the original protected commands on legacy firmware.
+                    }
+                }
+                final boolean warningAvailable = supported;
                 ui.post(() -> {
                     if (generation != session)
                         return;
                     final long now = SystemClock.elapsedRealtime();
+                    if (probed) {
+                        warningProbeDone = true;
+                        manualWarningSupported = warningAvailable;
+                    }
+                    if (f.proximityMask > 0) {
+                        proximityMask = f.proximityMask;
+                        proximityUntil = now + 1000;
+                    }
                     if (first) {
                         wirePrefix = accepted.substring(0, accepted.length() - 1);
                         if (f.routeStatus != Frame.ROUTE_ACTIVE && !f.parked()) {
@@ -1335,6 +1364,8 @@ public final class MainActivity extends Activity {
             socket = null;
         }
         online = connecting = false;
+        warningProbeDone = manualWarningSupported = false;
+        proximityUntil = 0;
         if (hybrid != null && hybrid.open) hybrid.end();
         if (listener != null) try { listener.close(); } catch (IOException ignored) {}
         listener = null;
@@ -1385,12 +1416,18 @@ public final class MainActivity extends Activity {
                 else if ((last.sonarFlags & 1) != 0) text += " · 待确认";
                 text += "\n小车停车 · 固定角度测距";
             } else if (last.sonarStopOnly) {
-                text += "\n超声仅 5 cm 停车";
+                text += manualWarningSupported && (manual != 'S' && voicePwm==0 || task!=null && task.endsWith(" 2"))
+                    ? "\n手动 3 cm 仅警告" : manualWarningSupported ? "\n手动 3 cm 仅警告 · 自动 5 cm 停车" : "\n超声仅 5 cm 停车";
             } else if (last.peripherals && (last.servoMode != 0 || !last.sonarEnabled)) {
                 text += "\n" + Frame.SERVO_MODES[last.servoMode] + (last.sonarEnabled ? " · 测距开启" : " · 测距关闭");
             }
         }
         if (log.diskError || log.dropped.get() > 0) text += "　日志缺口 "+log.dropped.get();
+        if (online && SystemClock.elapsedRealtime() < proximityUntil) {
+            String sides = ((proximityMask & 1) != 0 ? "前 " : "") +
+                ((proximityMask & 2) != 0 ? "左 " : "") + ((proximityMask & 4) != 0 ? "右 " : "");
+            text += "\n⚠ " + sides.trim() + " 净距 ≤ 3 cm · 可点停车";
+        }
         ranges.setText(text);
         if (details != null) {
             if (last == null || !last.full) details.setText("连接双轮固件后显示全部字段");
