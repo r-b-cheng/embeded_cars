@@ -3,6 +3,12 @@
 Android 负责遥控、途经点和地图。TM4C123G 采集左右轮独立的 LM393 脉冲、GY-521 六轴原始值和三向声呐，在车上执行定距、定角、避障和断联停车。手机显示双轮 RPM、车速、累计路程和相对航向，在「遥测」内可查看完整传感器与诊断字段。
 
 
+## 彩蛋按钮
+
+0.39-easter 的「彩蛋」位于主界面右上角，紧挨「语音」。连接小车、停稳后点击，用英语说完整的 “Who is the best teacher in the world?” 或 “Who is the best teaching assistant in the world?”。每次录音需超过 2 秒，满 5 秒自动提交。车端用 `teacher_kws` 权重分类，手机显示识别结果，有屏时同步显示在 ST7735 上。彩蛋结果只更新文字。原「语音」按钮继续识别驾驶口令。
+
+从仓库根目录执行 `make -C patrol PERSONAL=1 easter` 生成手机热点版 `patrol/build/personal/easter/patrol-easter.bin`，使用已配置的本机热点参数。执行 `make -C patrol easter` 可构建车载热点版。两种组合固件均包含驾驶和问句两个模型。[ST7735 接线表](WIRING.md#easter-screen)
+
 ## 在「小车巡逻」里使用语音遥控
 
 0.37-voice 使用主界面顶部的「语音」按钮。按原方式连接小车，点击「语音」并允许使用麦克风，等停车提示变为口令提示后说话。每次最多录 2 秒，点击「结束并发送」可以提前识别。「取消并停车」会丢弃本次结果。口令为 `go straight`、`turn left`、`turn right`、`reversing` 和 `stop`。转向为 90°。语音倒车沿用界面的 PWM 设置，上限为 60%；单次最多倒车 30 厘米，请先确认车后净空。

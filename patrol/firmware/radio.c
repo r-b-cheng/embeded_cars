@@ -4,21 +4,32 @@
 #include <stdlib.h>
 #include <string.h>
 
-#if defined(PATROL_VOICE) && defined(PATROL_TEACHER_KWS)
-#error Select only one audio model
-#endif
 #if defined(PATROL_VOICE) || defined(PATROL_TEACHER_KWS)
 #define PATROL_AUDIO
+#include "stream.h"
 #ifdef PATROL_TEACHER_KWS
 #include "teacher.h"
-#define AUDIO_READY "T1 READY\n"
-#define AUDIO_REQUEST(s) (!strcmp((s), "!T1"))
-#else
-#include "voice.h"
-#define AUDIO_READY "K READY2\n"
-#define AUDIO_REQUEST(s) (!strcmp((s), "!K1") || !strcmp((s), "!K2"))
+static int finish_question(void) { return (int)teacher_finish(); }
+static const AudioDecoder question = {teacher_begin, teacher_sample, finish_question,
+                                      TEACHER_MIN_SAMPLES + 1, TEACHER_MAX_SAMPLES};
 #endif
-#include "stream.h"
+#ifdef PATROL_VOICE
+#include "voice.h"
+static const AudioDecoder driving = {voice_begin, voice_sample, voice_finish, 960, VOICE_MAX_SAMPLES};
+#endif
+#ifdef PATROL_EGG_DISPLAY
+#include "egg_display.h"
+#endif
+static const AudioDecoder *active_decoder;
+static const AudioDecoder *requested_decoder(const char *command) {
+#ifdef PATROL_TEACHER_KWS
+    if (!strcmp(command, "!T1")) return &question;
+#endif
+#ifdef PATROL_VOICE
+    if (!strcmp(command, "!K1") || !strcmp(command, "!K2")) return &driving;
+#endif
+    return NULL;
+}
 static uint32_t voice_at;
 #ifdef PATROL_VOICE
 static unsigned voice_id;
@@ -129,9 +140,13 @@ void radio_tick(uint32_t now) {
 #ifdef PATROL_AUDIO
     if (phase == LISTEN && voice_ready_pending) {
         voice_ready_pending = false;
-        stream_start();
+        stream_start(active_decoder);
         voice_at = now;
-        strcpy(reply, AUDIO_READY);
+#ifdef PATROL_TEACHER_KWS
+        if (active_decoder == &question) strcpy(reply, "T1 READY\n");
+        else
+#endif
+            strcpy(reply, "K READY2\n");
         send_reply((int)strlen(reply), now);
     } else if (phase == LISTEN && pending_label >= 0) {
         voice_result(pending_label, now);
@@ -184,10 +199,17 @@ static void respond(const Request *r, uint32_t now) {
 #ifdef PATROL_AUDIO
 static void voice_result(int label, uint32_t now) {
 #ifdef PATROL_TEACHER_KWS
-    const char *name = label == TEACHER_MATCH ? "BEST_TEACHER" :
-                       label == TEACHING_ASSISTANT_MATCH ? "BEST_TEACHING_ASSISTANT" : "UNKNOWN";
-    send_reply(snprintf(reply, sizeof reply, "T1 %s\n", name), now);
-#else
+    if (active_decoder == &question) {
+        const char *name = label == TEACHER_MATCH ? "BEST_TEACHER" :
+                           label == TEACHING_ASSISTANT_MATCH ? "BEST_TEACHING_ASSISTANT" : "UNKNOWN";
+#ifdef PATROL_EGG_DISPLAY
+        egg_display_result(label);
+#endif
+        send_reply(snprintf(reply, sizeof reply, "T1 %s\n", name), now);
+        return;
+    }
+#endif
+#ifdef PATROL_VOICE
     static const char *const names[] = {"UNKNOWN","STRAIGHT","LEFT90","RIGHT90","REVERSE","STOP"};
     if (recognize_only) {
         send_reply(snprintf(reply, sizeof reply, "K2 %s\n", names[label]), now);
@@ -236,20 +258,18 @@ static void command_byte(char c, uint32_t now) {
     }
     request[size] = 0;
 #ifdef PATROL_AUDIO
-    if (handshaken && !discard && AUDIO_REQUEST(request) && !has_deferred &&
+    const AudioDecoder *selected = discard ? NULL : requested_decoder(request);
+    if (handshaken && selected && !voice_ready_pending && pending_label < 0 && !has_deferred &&
         (phase == LISTEN || phase == SENDING)) {
         size = 0;
         car_command(vehicle, 'S', now);
-#ifdef PATROL_TEACHER_KWS
-        recognize_only = true;
-#else
-        recognize_only = request[2] == '2';
-#endif
+        active_decoder = selected;
+        recognize_only = strcmp(request, "!K1") != 0;
         if (recognize_only) {
             voice_ready_pending = true;
             return;
         }
-        stream_start();
+        stream_start(active_decoder);
         voice_at = now;
         return;
     }

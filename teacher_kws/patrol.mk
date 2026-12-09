@@ -37,3 +37,19 @@ ASSISTANT_WAV ?= $(TROOT)/build/clips/test/assistant_45.wav
 .PHONY: teacher-kws-renode
 teacher-kws-renode: $(TROOT)/build/renode-patrol-teacher.elf
 	python3 $(TROOT)/tests/patrol_radio.py --teacher "$(TEACHER_WAV)" --assistant "$(ASSISTANT_WAV)"
+
+# Integrated phone app: both audio protocols and the optional ST7735 panel.
+EGG_BUILD := $(if $(PERSONAL),build/personal,build)/easter
+EGG_ELF := $(EGG_BUILD)/patrol-easter.elf
+.PHONY: easter
+easter: $(EGG_BUILD)/patrol-easter.bin
+ifdef PERSONAL
+$(EGG_ELF): build/personal/hotspot.h
+endif
+$(EGG_BUILD)/patrol-easter.bin: $(EGG_ELF)
+	$(ARM)-objcopy -O binary $< $@
+$(EGG_ELF): $(BOARD)/startup.S $(SOURCES) $(VCORE) $(TROOT)/frontend.c $(TROOT)/model.c $(TROOT)/egg_display.c $(TROOT)/egg_display.h $(TROOT)/egg_text.inc $(TEACHER_DEPS) $(VDEPS)
+	mkdir -p $(@D)
+	$(ARM)-gcc $(RADIO_FLAGS) $(TEACHER_FLAGS) -DPATROL_VOICE -DPATROL_EGG_DISPLAY $(filter %.c %.S,$^) $(VLINK) \
+	  -Wl,--defsym,voice_ram_budget=24576,-Map,$@.map -ldriver -lm -o $@
+	$(ARM)-size $@
