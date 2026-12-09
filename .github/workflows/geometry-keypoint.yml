@@ -1,0 +1,57 @@
+name: Geometry Keypoint Fixed Route
+on:
+  push:
+    branches: ['dev/manual-active-sonar-mapping']
+    paths: ['.github/workflows/geometry-keypoint.yml', 'sonar_mapping/java/keypoint_*.py', 'patrol/tests/KeypointBench.java']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        schedule: [uniform, geometry]
+        protocol: [live3, legacy7]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r sonar_mapping/requirements.txt
+      - name: Run all six original routes
+        run: python sonar_mapping/java/keypoint_bench.py --schedule ${{ matrix.schedule }} --protocol ${{ matrix.protocol }} --out /tmp/keypoint --seeds 5 --first-seed 100
+      - uses: actions/upload-artifact@v4
+        with:
+          name: keypoint-${{ matrix.schedule }}-${{ matrix.protocol }}
+          path: |
+            /tmp/keypoint/*.csv
+            /tmp/keypoint/*.json
+            /tmp/keypoint/*.npz
+            /tmp/keypoint/*.route
+  compare:
+    needs: benchmark
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r sonar_mapping/requirements.txt
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: keypoint-*-*
+          path: /tmp/keypoint-all
+      - name: Compare identical routes and feature ROIs
+        run: python sonar_mapping/java/keypoint_compare.py /tmp/keypoint-all --out /tmp/keypoint-comparison
+      - uses: actions/upload-artifact@v4
+        with:
+          name: geometry-keypoint-comparison
+          path: /tmp/keypoint-comparison/
