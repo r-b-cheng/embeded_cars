@@ -12,10 +12,10 @@
 #define RST GPIO_PIN_5  /* PE5 */
 #define CLK GPIO_PIN_2  /* PD2; PD0 is strapped to motor PWM PB6 */
 #define DIN GPIO_PIN_3  /* PD3 */
-enum { WIDTH = 128, HEIGHT = 160, CAPTION_TOP = 40, CAPTION_HEIGHT = 80 };
+enum { WIDTH = 128, HEIGHT = 160 };
 static unsigned row, init_step;
 static uint32_t deadline;
-static int caption;
+static const uint8_t *card_cursor;
 
 static void byte(uint8_t value) {
     /* Masked APB GPIO writes change only CLK and DIN. SPI mode 0, MSB first. */
@@ -45,15 +45,20 @@ static void draw_row(unsigned y) {
     command(0x2a, xs, sizeof xs);
     command(0x2b, ys, sizeof ys);
     begin_command(0x2c);
-    const uint8_t *bits = 0;
-    if (y >= CAPTION_TOP && y < CAPTION_TOP + CAPTION_HEIGHT) {
-        if (caption == TEACHER_MATCH) bits = teacher_card[y - CAPTION_TOP];
-        if (caption == TEACHING_ASSISTANT_MATCH) bits = assistant_card[y - CAPTION_TOP];
-    }
-    for (unsigned x = 0; x < WIDTH; x++) {
-        uint8_t color = bits && (bits[x / 8] & (0x80u >> (x % 8))) ? 0xff : 0;
-        byte(color);
-        byte(color);
+    unsigned remaining = WIDTH;
+    while (remaining) {
+        unsigned run = remaining;
+        uint16_t color = card_palette[0];
+        if (card_cursor) {
+            uint8_t packed = *card_cursor++;
+            color = card_palette[packed >> 4];
+            run = (packed & 15u) + 1u;
+        }
+        remaining -= run;
+        for (unsigned i = 0; i < run; i++) {
+            byte((uint8_t)(color >> 8));
+            byte((uint8_t)color);
+        }
     }
     GPIOPinWrite(GPIO_PORTB_BASE, CS, CS);
 }
@@ -75,7 +80,9 @@ void egg_display_init(void) {
 }
 
 void egg_display_result(int label) {
-    caption = label;
+    if (label == TEACHER_MATCH) card_cursor = teacher_card;
+    else if (label == TEACHING_ASSISTANT_MATCH) card_cursor = assistant_card;
+    else card_cursor = 0;
     row = 0;
 }
 

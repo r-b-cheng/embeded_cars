@@ -7,7 +7,7 @@ Android 负责遥控、途经点和地图。TM4C123G 采集左右轮独立的 LM
 
 0.39-easter 的「彩蛋」位于主界面右上角，紧挨「语音」。连接小车、停稳后点击，用英语说完整的 “Who is the best teacher in the world?” 或 “Who is the best teaching assistant in the world?”。每次录音需超过 2 秒，满 5 秒自动提交。车端用 `teacher_kws` 权重分类，手机显示识别结果，有屏时同步显示在 ST7735 上。彩蛋结果只更新文字。原「语音」按钮继续识别驾驶口令。
 
-从仓库根目录执行 `make -C patrol PERSONAL=1 easter` 生成手机热点版 `patrol/build/personal/easter/patrol-easter.bin`，使用已配置的本机热点参数。执行 `make -C patrol easter` 可构建车载热点版。两种组合固件均包含驾驶和问句两个模型。[ST7735 接线表](WIRING.md#easter-screen)
+从仓库根目录执行 `make -C patrol PERSONAL=1 easter` 生成手机热点版 `patrol/build/personal/easter/patrol-easter.bin`，使用已配置的本机热点参数。执行 `make -C patrol easter` 可构建[红金版车载热点固件](dist/patrol-easter.bin)。两种组合固件均包含驾驶和问句两个模型。[ST7735 接线表](WIRING.md#easter-screen) · [老师和助教的实像素预览](../teacher_kws/results/easter-screen.png)
 
 ## 在「小车巡逻」里使用语音遥控
 

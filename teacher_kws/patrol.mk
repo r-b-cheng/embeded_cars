@@ -41,12 +41,14 @@ teacher-kws-renode: $(TROOT)/build/renode-patrol-teacher.elf
 # Integrated phone app: both audio protocols and the optional ST7735 panel.
 EGG_BUILD := $(if $(PERSONAL),build/personal,build)/easter
 EGG_ELF := $(EGG_BUILD)/patrol-easter.elf
+EGG_BIN := $(if $(PERSONAL),$(EGG_BUILD),dist)/patrol-easter.bin
 .PHONY: easter
-easter: $(EGG_BUILD)/patrol-easter.bin
+easter: $(EGG_BIN)
 ifdef PERSONAL
 $(EGG_ELF): build/personal/hotspot.h
 endif
-$(EGG_BUILD)/patrol-easter.bin: $(EGG_ELF)
+$(EGG_BIN): $(EGG_ELF)
+	mkdir -p $(@D)
 	$(ARM)-objcopy -O binary $< $@
 $(EGG_ELF): $(BOARD)/startup.S $(SOURCES) $(VCORE) $(TROOT)/frontend.c $(TROOT)/model.c $(TROOT)/egg_display.c $(TROOT)/egg_display.h $(TROOT)/egg_text.inc $(TEACHER_DEPS) $(VDEPS)
 	mkdir -p $(@D)
