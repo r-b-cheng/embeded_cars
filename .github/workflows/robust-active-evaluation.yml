@@ -1,0 +1,50 @@
+name: Robust Active Mapping Evaluation
+on:
+  push:
+    branches: ['dev/manual-active-sonar-mapping']
+    paths:
+      - '.github/workflows/robust-active-evaluation.yml'
+      - 'patrol/android/src/org/embeddedcars/patrol/HybridSonar.java'
+      - 'patrol/android/src/org/embeddedcars/patrol/SonarRegistration.java'
+      - 'patrol/tests/Robust*'
+      - 'sonar_mapping/java/robust_*'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reproduce:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Preserve exact source for local reproduction
+        run: |
+          git archive --format=tar.gz HEAD > /tmp/robust-source.tar.gz
+          git rev-parse HEAD > /tmp/robust-source-sha.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: robust-source
+          path: |
+            /tmp/robust-source.tar.gz
+            /tmp/robust-source-sha.txt
+      - name: Run existing Java regression
+        run: make -C patrol hybrid-sonar-test
+      - name: Reproduce robustness evaluation when driver is present
+        run: |
+          if test -f sonar_mapping/java/robust_evaluate.py; then
+            python -m pip install -r sonar_mapping/requirements.txt
+            python sonar_mapping/java/robust_evaluate.py --out /tmp/robust-results
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: robust-results
+          path: /tmp/robust-results
+          if-no-files-found: ignore
