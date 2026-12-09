@@ -1,6 +1,7 @@
 /build/
 /android/build/
 /android/.gradle/
+/local/
 
 /dist/*.idsig
 __pycache__/
