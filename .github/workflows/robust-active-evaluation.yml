@@ -36,7 +36,7 @@ jobs:
       - name: Run existing Java regression
         run: |
           mkdir -p /tmp/robust-classes
-          javac --release 8 -encoding UTF-8 -d /tmp/robust-classes sonar_mapping/java/Mapping.java sonar_mapping/java/MappingTest.java patrol/android/src/org/embeddedcars/patrol/Frame.java patrol/android/src/org/embeddedcars/patrol/HybridSonar.java patrol/tests/HybridSonarTest.java patrol/tests/RobustSonarTest.java patrol/tests/RobustLogReplay.java
+          javac --release 8 -encoding UTF-8 -d /tmp/robust-classes sonar_mapping/java/Mapping.java sonar_mapping/java/MappingTest.java patrol/android/src/org/embeddedcars/patrol/Frame.java patrol/android/src/org/embeddedcars/patrol/HybridSonar.java patrol/tests/HybridSonarTest.java patrol/tests/HybridAblation.java patrol/tests/RobustSonarTest.java patrol/tests/RobustLogReplay.java
           java -ea -cp /tmp/robust-classes org.embeddedcars.sonarmapping.MappingTest
           java -ea -cp /tmp/robust-classes org.embeddedcars.patrol.RobustSonarTest
           java -ea -cp /tmp/robust-classes org.embeddedcars.patrol.HybridSonarTest /tmp/robust-results/regression
