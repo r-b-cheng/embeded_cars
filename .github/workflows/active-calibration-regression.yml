@@ -1,0 +1,35 @@
+name: Active calibration regression
+on:
+  push:
+    branches: ['dev/manual-active-sonar-mapping']
+    paths:
+      - '.github/workflows/active-calibration-regression.yml'
+      - 'patrol/android/src/org/embeddedcars/patrol/HybridSonar.java'
+      - 'sonar_mapping/java/Mapping.java'
+      - 'patrol/tests/AutocalibrationTest.java'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Compile Java 8 and run estimator/protocol regressions
+        run: |
+          mkdir -p /tmp/calibration-classes
+          javac --release 8 -encoding UTF-8 -d /tmp/calibration-classes sonar_mapping/java/Mapping.java sonar_mapping/java/MappingTest.java patrol/android/src/org/embeddedcars/patrol/Frame.java patrol/android/src/org/embeddedcars/patrol/HybridSonar.java patrol/tests/HybridSonarTest.java patrol/tests/HybridAblation.java patrol/tests/RobustSonarTest.java patrol/tests/AutocalibrationTest.java patrol/tests/RobustLogReplay.java
+          java -ea -cp /tmp/calibration-classes org.embeddedcars.sonarmapping.MappingTest
+          java -ea -cp /tmp/calibration-classes org.embeddedcars.patrol.RobustSonarTest
+          java -ea -cp /tmp/calibration-classes org.embeddedcars.patrol.AutocalibrationTest
+          java -ea -Xmx256m -cp /tmp/calibration-classes org.embeddedcars.patrol.HybridSonarTest /tmp/calibration-regression
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: active-calibration-regression
+          path: /tmp/calibration-regression/
