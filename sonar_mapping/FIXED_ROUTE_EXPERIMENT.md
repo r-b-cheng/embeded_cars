@@ -17,3 +17,20 @@ python -m pip install -r sonar_mapping/requirements.txt
 python sonar_mapping/java/fixed_route_bench.py --out sonar_mapping/hybrid-build/fixed-route --seeds 5 --first-seed 100 --reference
 ```
 JDK 17 or newer required. No changes to Android app, MCU firmware, or production controller in this test.
+
+## Executed result (supersedes the short-prefix performance claim)
+
+[11-page report](reports/fixed_route_algorithm_report.pdf) · [360 route results](reports/fixed_route_metrics.csv) · [720 local-task records](reports/fixed_route_tasks.csv).
+
+The original Python Mode C run reproduced 59 valid trajectories and mean wall F1 0.503712 (one original stress-T collision retained as an exclusion in the original reference only). The new experiment retains every partial or failed route in all 360 outcomes. Source f6a55cd, [benchmark CI](https://github.com/r-b-cheng/embeded_cars/actions/runs/48192953644), [NPZ/grid/route/reference evidence](https://github.com/r-b-cheng/embeded_cars/actions/runs/48192953644/artifacts/16233505272), [report CI](https://github.com/r-b-cheng/embeded_cars/actions/runs/48193753254).
+
+| Manual scan model | Noise | Manual F1 | Stationary F1 | Active F1 |
+|---|---|---:|---:|---:|
+| 3 bearings | nominal | .465859 | .506610 | .491898 |
+| 3 bearings | stress | .391781 | .410787 | .404822 |
+| 7 bearings | nominal | .519318 | .547273 | .502425 |
+| 7 bearings | stress | .443926 | .451073 | .385185 |
+
+All comparisons include 30 route trials per profile/protocol/group. Active is inferior to stationary in all four aggregate cells; with seven bearings it also regresses versus manual. In three-bearing data, 60/180 active tasks meet true 30 mm / 3 deg return, versus 107/180 estimated successes. 10/180 exceed the 0.50 m true radius (maximum .5616 m). Seven-bearing: 53/180 true returns; 106/180 estimated; 24/180 exceed .50 m, max .534 m; one stress T trial contacts geometry and only completes 59/83 stops. Human physically rejoins the marked route on non-return without resetting odometry; therefore full route completion is not autonomous-return success. Active added keyframes and stationary matched counts have equal means per condition; individual accepted count shortfalls are retained. The last report's comparison to the historical reference uses completed routes for context only, whereas all primary paired comparisons include failures.
+
+These are simulated outcomes, not field validation. The evidence does not support broad deployment of V6. First investigate return-path feasibility and longitudinal/global odometry drift; benchmark changes do not alter any production motor, App or protection behavior.

@@ -1,0 +1,721 @@
+scene,seed,profile,protocol,group,checkpoint,op,clearance_m,started,matched_target,extra_frames,estimated_return,true_return,return_mm,return_deg,max_radius_m,extra_length_m,extra_seconds,rejoin_length_m,rejoin_seconds,rejoined,status
+room,100,nominal,live3,active,1,14,0.649730,true,-1,5,false,false,477.6353,83.5281,0.4824,0.70102,37.100,0.61882,10.836,true,返程通道不可用，请人工接管 · 地图保留
+room,100,nominal,live3,active,2,31,0.649787,true,-1,11,true,true,27.4509,0.1316,0.1636,1.47525,93.200,0.06240,1.844,true,局部补图结束 · 估计已回位
+room,100,nominal,live3,active,3,48,0.650201,true,-1,3,true,true,12.2600,0.0968,0.4144,1.24073,36.100,0.00000,0.000,true,局部补图结束 · 估计已回位
+room,100,nominal,live3,stationary,1,14,0.649730,true,5,5,true,true,23.1630,1.3561,0.0232,0.03677,25.655,0.07916,3.080,true,MATCHED
+room,100,nominal,live3,stationary,2,31,0.649787,true,11,11,false,false,18.2482,3.2497,0.0197,0.09730,66.721,0.04132,1.155,true,MATCHED
+room,100,nominal,live3,stationary,3,48,0.649090,true,3,3,true,true,6.4905,0.3465,0.0067,0.02366,15.397,0.00075,0.011,true,MATCHED
+room,101,nominal,live3,active,1,14,0.647781,true,-1,3,true,true,21.2915,0.7568,0.4307,1.31274,36.200,0.03549,1.191,true,局部补图结束 · 估计已回位
+room,101,nominal,live3,active,2,31,0.649152,true,-1,9,false,false,264.5934,2.6102,0.4911,2.29686,94.000,0.26675,1.795,true,返程扫掠空间不足，请人工接管 · 地图保留
+room,101,nominal,live3,active,3,48,0.644675,true,-1,3,true,true,26.9363,0.0733,0.4359,1.19941,33.000,0.10884,3.954,true,局部补图结束 · 估计已回位
+room,101,nominal,live3,stationary,1,14,0.647781,true,3,3,true,true,8.0842,1.1901,0.0081,0.03071,15.402,0.00341,0.009,true,MATCHED
+room,101,nominal,live3,stationary,2,31,0.650621,true,9,9,true,true,18.1696,2.2019,0.0206,0.08546,56.457,0.06384,1.808,true,MATCHED
+room,101,nominal,live3,stationary,3,48,0.646317,true,3,3,true,true,4.9458,0.0810,0.0049,0.02491,15.395,0.00000,0.000,true,MATCHED
+room,102,nominal,live3,active,1,14,0.648781,true,-1,3,false,false,494.2757,83.3329,0.4943,0.63280,22.300,0.63596,10.326,true,转向空间不足 · 地图保留
+room,102,nominal,live3,active,2,31,0.649596,true,-1,3,false,false,493.7351,84.6958,0.4937,0.65129,22.300,0.65198,10.890,true,转向空间不足 · 地图保留
+room,102,nominal,live3,active,3,48,0.648570,true,-1,14,true,true,15.4104,0.9952,0.4317,1.96399,90.300,0.00107,0.008,true,局部补图结束 · 估计已回位
+room,102,nominal,live3,stationary,1,14,0.648781,true,3,3,true,true,3.4743,0.5003,0.0035,0.01992,15.400,0.00148,0.008,true,MATCHED
+room,102,nominal,live3,stationary,2,31,0.650207,true,3,3,true,true,11.6706,0.3949,0.0117,0.02206,15.396,0.00000,0.000,true,MATCHED
+room,102,nominal,live3,stationary,3,48,0.648481,true,14,14,true,true,13.9411,2.8809,0.0153,0.11070,82.104,0.00186,0.036,true,MATCHED
+room,103,nominal,live3,active,1,14,0.648866,true,-1,3,true,true,17.3739,0.0071,0.4076,1.08111,28.700,0.07799,2.925,true,局部补图结束 · 估计已回位
+room,103,nominal,live3,active,2,31,0.650506,true,-1,3,true,true,14.4267,0.0332,0.1992,0.74246,27.300,0.00000,0.000,true,局部补图结束 · 估计已回位
+room,103,nominal,live3,active,3,48,0.649543,true,-1,9,true,false,58.9136,0.7851,0.4971,1.90378,83.100,0.12937,4.095,true,局部补图结束 · 估计已回位
+room,103,nominal,live3,stationary,1,14,0.648866,true,3,3,true,true,2.3709,0.3315,0.0050,0.02271,15.401,0.00291,0.008,true,MATCHED
+room,103,nominal,live3,stationary,2,31,0.650506,true,3,3,true,true,9.9576,0.7651,0.0100,0.02852,15.400,0.00107,0.010,true,MATCHED
+room,103,nominal,live3,stationary,3,48,0.650048,true,9,9,true,true,14.7046,1.5646,0.0163,0.08759,56.444,0.00096,0.017,true,MATCHED
+room,104,nominal,live3,active,1,14,0.648156,true,-1,12,true,false,42.0023,0.4019,0.4883,2.44093,93.900,0.10528,3.047,true,局部补图结束 · 估计已回位
+room,104,nominal,live3,active,2,31,0.646863,true,-1,11,true,false,31.2700,0.6677,0.2166,1.30351,87.600,0.09025,2.819,true,局部补图结束 · 估计已回位
+room,104,nominal,live3,active,3,48,0.648403,true,-1,3,true,true,16.1190,0.6277,0.4004,1.13225,30.500,0.00000,0.000,true,局部补图结束 · 估计已回位
+room,104,nominal,live3,stationary,1,14,0.648156,true,12,12,false,false,5.0095,3.1735,0.0082,0.11320,71.850,0.00132,0.038,true,MATCHED
+room,104,nominal,live3,stationary,2,31,0.649333,true,11,11,true,true,4.3312,2.5074,0.0156,0.08767,66.711,0.00105,0.030,true,MATCHED
+room,104,nominal,live3,stationary,3,48,0.648405,true,3,3,true,true,9.3667,0.6494,0.0094,0.02805,15.398,0.00212,0.008,true,MATCHED
+room,100,stress,live3,active,1,14,0.645930,true,-1,10,false,false,489.7123,50.8239,0.4897,1.48902,66.700,0.90752,13.774,true,转向空间不足 · 地图保留
+room,100,stress,live3,active,2,31,0.653049,true,-1,13,true,false,36.3542,1.0677,0.2854,2.35835,101.100,0.05727,0.693,true,局部补图结束 · 估计已回位
+room,100,stress,live3,active,3,48,0.650114,true,-1,6,false,false,470.3789,80.3697,0.4733,1.04347,57.300,0.75287,10.924,true,返程通道不可用，请人工接管 · 地图保留
+room,100,stress,live3,stationary,1,14,0.645930,true,10,10,false,false,17.6880,8.3182,0.0308,0.14444,61.540,0.10600,2.120,true,MATCHED
+room,100,stress,live3,stationary,2,31,0.653049,true,13,13,false,false,8.4529,8.4619,0.0305,0.20005,82.077,0.00624,0.097,true,MATCHED
+room,100,stress,live3,stationary,3,48,0.649286,true,6,6,true,true,21.8094,2.3269,0.0218,0.07477,30.780,0.14725,3.671,true,MATCHED
+room,101,stress,live3,active,1,14,0.646011,true,-1,3,true,false,33.4010,3.3354,0.4292,1.65106,40.200,0.10039,1.672,true,局部补图结束 · 估计已回位
+room,101,stress,live3,active,2,31,0.649162,true,-1,3,false,false,224.1825,171.1453,0.2242,0.52445,26.400,0.29607,3.574,true,转向空间不足 · 地图保留
+room,101,stress,live3,active,3,48,0.649505,true,-1,9,false,false,439.9307,68.3218,0.4405,1.49744,73.000,0.68902,7.830,true,返程通道不可用，请人工接管 · 地图保留
+room,101,stress,live3,stationary,1,14,0.646011,true,3,3,true,true,8.4540,2.4530,0.0109,0.04938,15.397,0.00575,0.034,true,MATCHED
+room,101,stress,live3,stationary,2,31,0.649162,true,3,3,true,true,11.4167,1.4432,0.0114,0.03863,15.403,0.00493,0.018,true,MATCHED
+room,101,stress,live3,stationary,3,48,0.649505,true,9,9,false,false,4.3180,6.5565,0.0157,0.16734,66.662,0.00387,0.067,true,MATCHED
+room,102,stress,live3,active,1,14,0.649033,true,-1,6,false,false,476.6604,87.3966,0.4767,0.99483,38.600,0.91108,13.971,true,转向空间不足 · 地图保留
+room,102,stress,live3,active,2,31,0.649896,true,-1,7,false,false,332.7080,168.9156,0.3433,1.07163,53.600,0.50208,6.937,true,返程通道不可用，请人工接管 · 地图保留
+room,102,stress,live3,active,3,48,0.649002,true,-1,9,false,false,178.1975,129.5474,0.1798,1.16063,57.600,0.23476,2.597,true,转向空间不足 · 地图保留
+room,102,stress,live3,stationary,1,14,0.649033,true,6,6,false,false,14.4650,3.6546,0.0145,0.07108,30.767,0.00179,0.046,true,MATCHED
+room,102,stress,live3,stationary,2,31,0.649896,true,7,7,false,false,42.6094,3.9713,0.0426,0.08120,35.906,0.11089,1.789,true,MATCHED
+room,102,stress,live3,stationary,3,48,0.649529,true,9,9,false,false,9.6388,3.7222,0.0133,0.14292,56.416,0.00115,0.040,true,MATCHED
+room,103,stress,live3,active,1,14,0.650470,true,-1,5,false,false,119.7961,143.4355,0.1198,0.28998,21.400,0.21196,3.226,true,转向空间不足 · 地图保留
+room,103,stress,live3,active,2,31,0.648918,true,-1,10,true,true,24.4943,0.2149,0.1302,1.63295,88.200,0.04988,0.938,true,局部补图结束 · 估计已回位
+room,103,stress,live3,active,3,48,0.650003,true,-1,9,true,false,30.0043,0.7082,0.4838,2.32519,94.100,0.14711,2.916,true,局部补图结束 · 估计已回位
+room,103,stress,live3,stationary,1,14,0.650470,true,5,5,false,true,19.5314,2.8117,0.0198,0.07173,30.782,0.32259,6.760,true,MATCHED
+room,103,stress,live3,stationary,2,31,0.647841,true,10,10,false,false,15.1881,6.4452,0.0152,0.17939,66.665,0.02442,0.240,true,MATCHED
+room,103,stress,live3,stationary,3,48,0.650003,true,9,9,false,false,29.6810,5.2785,0.0328,0.17217,66.676,0.06020,0.856,true,MATCHED
+room,104,stress,live3,active,1,14,0.649989,true,-1,9,true,false,56.7003,2.6760,0.2247,1.73891,87.100,0.19312,3.636,true,局部补图结束 · 估计已回位
+room,104,stress,live3,active,2,31,0.646928,true,-1,12,true,false,48.5023,1.9931,0.3010,1.90639,91.300,0.10880,2.082,true,局部补图结束 · 估计已回位
+room,104,stress,live3,active,3,48,0.649947,true,-1,2,false,false,453.3285,117.6286,0.4533,0.75301,24.500,0.62504,7.494,true,转向空间不足 · 地图保留
+room,104,stress,live3,stationary,1,14,0.649989,true,9,9,false,false,7.3234,6.9050,0.0139,0.16633,61.554,0.00153,0.076,true,MATCHED
+room,104,stress,live3,stationary,2,31,0.648956,true,12,12,false,false,48.7485,7.8147,0.0487,0.21690,87.177,0.06906,0.659,true,MATCHED
+room,104,stress,live3,stationary,3,48,0.649947,true,2,2,true,true,5.8351,1.2901,0.0089,0.03370,10.276,0.00295,0.015,true,MATCHED
+room,100,nominal,legacy7,active,1,14,0.649730,true,-1,3,false,false,484.8073,126.2846,0.4848,0.61664,21.800,0.61201,8.163,true,转向空间不足 · 地图保留
+room,100,nominal,legacy7,active,2,31,0.649787,true,-1,3,true,true,28.3042,0.0570,0.4101,1.04295,27.800,0.07703,2.200,true,局部补图结束 · 估计已回位
+room,100,nominal,legacy7,active,3,48,0.649090,true,-1,11,true,true,20.1843,1.6367,0.4626,1.83221,95.900,0.05777,1.717,true,局部补图结束 · 估计已回位
+room,100,nominal,legacy7,stationary,1,14,0.649730,true,3,3,true,true,16.6567,0.6256,0.0167,0.02723,15.396,0.00111,0.008,true,MATCHED
+room,100,nominal,legacy7,stationary,2,31,0.649787,true,3,3,true,true,7.9046,0.7211,0.0081,0.02857,15.402,0.00000,0.000,true,MATCHED
+room,100,nominal,legacy7,stationary,3,48,0.649088,true,11,11,false,false,6.6494,3.4165,0.0098,0.08495,66.715,0.00249,0.045,true,MATCHED
+room,101,nominal,legacy7,active,1,14,0.647781,true,-1,3,false,false,483.8631,147.8979,0.4839,0.64319,21.700,0.57140,7.464,true,转向空间不足 · 地图保留
+room,101,nominal,legacy7,active,2,31,0.649499,true,-1,3,true,true,25.0005,1.2163,0.4263,1.22439,32.500,0.04478,1.262,true,局部补图结束 · 估计已回位
+room,101,nominal,legacy7,active,3,48,0.649373,true,-1,10,true,true,8.9224,0.4241,0.4534,2.05883,97.100,0.00000,0.000,true,局部补图结束 · 估计已回位
+room,101,nominal,legacy7,stationary,1,14,0.647781,true,3,3,true,true,8.0842,1.1901,0.0081,0.03071,15.402,0.00341,0.009,true,MATCHED
+room,101,nominal,legacy7,stationary,2,31,0.650621,true,3,3,true,true,4.9247,0.3115,0.0071,0.02489,15.398,0.00000,0.000,true,MATCHED
+room,101,nominal,legacy7,stationary,3,48,0.649376,true,10,10,true,true,1.0901,2.6148,0.0072,0.08596,61.579,0.00213,0.034,true,MATCHED
+room,102,nominal,legacy7,active,1,14,0.648781,true,-1,11,true,true,9.4596,0.4111,0.4603,1.80192,95.400,0.00000,0.000,true,局部补图结束 · 估计已回位
+room,102,nominal,legacy7,active,2,31,0.650207,true,-1,3,false,false,499.2237,124.4003,0.4992,0.63286,22.200,0.60653,8.490,true,转向空间不足 · 地图保留
+room,102,nominal,legacy7,active,3,48,0.648877,true,-1,7,false,false,477.2980,169.8230,0.4796,0.88560,53.900,0.60658,8.558,true,返程通道不可用，请人工接管 · 地图保留
+room,102,nominal,legacy7,stationary,1,14,0.648781,true,11,11,true,true,11.9212,2.2463,0.0145,0.08135,66.713,0.00082,0.027,true,MATCHED
+room,102,nominal,legacy7,stationary,2,31,0.650207,true,3,3,true,true,11.6706,0.3949,0.0117,0.02206,15.396,0.00000,0.000,true,MATCHED
+room,102,nominal,legacy7,stationary,3,48,0.648481,true,7,7,true,true,10.3538,1.1867,0.0130,0.05084,35.928,0.00239,0.017,true,MATCHED
+room,103,nominal,legacy7,active,1,14,0.648866,true,-1,3,true,true,5.5665,0.9552,0.3970,1.11235,30.600,0.00067,0.015,true,局部补图结束 · 估计已回位
+room,103,nominal,legacy7,active,2,31,0.648659,true,-1,11,true,false,31.1379,1.3416,0.5027,1.96561,97.600,0.03886,0.528,true,局部补图结束 · 估计已回位
+room,103,nominal,legacy7,active,3,48,0.649645,true,-1,10,true,true,6.3369,0.9867,0.4535,2.13306,96.800,0.00138,0.011,true,局部补图结束 · 估计已回位
+room,103,nominal,legacy7,stationary,1,14,0.648866,true,3,3,true,true,2.3709,0.3315,0.0050,0.02271,15.401,0.00291,0.008,true,MATCHED
+room,103,nominal,legacy7,stationary,2,31,0.650506,true,11,11,true,true,9.1146,2.7178,0.0092,0.09933,66.710,0.00060,0.031,true,MATCHED
+room,103,nominal,legacy7,stationary,3,48,0.650048,true,10,10,true,true,17.2191,1.8373,0.0190,0.09549,61.583,0.00140,0.021,true,MATCHED
+room,104,nominal,legacy7,active,1,14,0.648156,true,-1,5,false,false,495.5167,89.2123,0.5017,0.70989,36.000,0.61863,7.971,true,返程通道不可用，请人工接管 · 地图保留
+room,104,nominal,legacy7,active,2,31,0.646860,true,-1,7,false,false,492.9215,109.7076,0.4929,1.08136,56.000,0.65255,10.131,true,转向空间不足 · 地图保留
+room,104,nominal,legacy7,active,3,48,0.648409,true,-1,11,true,false,38.2684,0.4969,0.4624,1.97449,95.100,0.10616,2.980,true,局部补图结束 · 估计已回位
+room,104,nominal,legacy7,stationary,1,14,0.648156,true,5,5,true,true,8.3101,1.4923,0.0083,0.03975,25.666,0.00409,0.020,true,MATCHED
+room,104,nominal,legacy7,stationary,2,31,0.646860,true,7,7,true,true,6.3686,1.2249,0.0121,0.04262,35.923,0.00010,0.017,true,MATCHED
+room,104,nominal,legacy7,stationary,3,48,0.648405,true,11,11,true,true,5.5566,2.9819,0.0160,0.10525,66.714,0.00105,0.034,true,MATCHED
+room,100,stress,legacy7,active,1,14,0.645930,true,-1,8,true,false,47.2327,0.3728,0.4778,2.46916,96.200,0.11000,2.288,true,局部补图结束 · 估计已回位
+room,100,stress,legacy7,active,2,31,0.653049,true,-1,3,true,false,33.8044,1.9320,0.4210,1.38393,31.100,0.13886,3.189,true,局部补图结束 · 估计已回位
+room,100,stress,legacy7,active,3,48,0.650144,true,-1,3,false,false,485.7261,138.6131,0.4857,0.70146,25.600,0.67365,7.841,true,转向空间不足 · 地图保留
+room,100,stress,legacy7,stationary,1,14,0.645930,true,8,8,false,false,39.4974,5.1564,0.0440,0.10019,41.024,0.12318,2.478,true,MATCHED
+room,100,stress,legacy7,stationary,2,31,0.653049,true,3,3,true,true,14.8246,1.7287,0.0155,0.05174,15.400,0.00359,0.022,true,MATCHED
+room,100,stress,legacy7,stationary,3,48,0.650145,true,3,3,true,true,7.1058,1.0702,0.0107,0.03879,15.391,0.00491,0.020,true,MATCHED
+room,101,stress,legacy7,active,1,14,0.646011,true,-1,3,false,false,469.9124,128.1753,0.4699,0.75059,30.200,0.72486,8.934,true,转向空间不足 · 地图保留
+room,101,stress,legacy7,active,2,31,0.649162,true,-1,7,true,false,34.1178,3.3891,0.4450,2.51707,95.300,0.12250,2.471,true,局部补图结束 · 估计已回位
+room,101,stress,legacy7,active,3,48,0.641437,true,-1,6,true,false,104.3362,0.1768,0.4319,2.70683,102.300,0.29199,4.976,true,局部补图结束 · 估计已回位
+room,101,stress,legacy7,stationary,1,14,0.646011,true,3,3,true,true,8.4540,2.4530,0.0109,0.04938,15.397,0.00575,0.034,true,MATCHED
+room,101,stress,legacy7,stationary,2,31,0.649162,true,7,7,false,false,8.4397,3.1259,0.0162,0.09889,35.921,0.00194,0.036,true,MATCHED
+room,101,stress,legacy7,stationary,3,48,0.641437,true,6,6,false,true,18.3406,2.7512,0.0188,0.09914,41.031,0.15336,3.333,true,MATCHED
+room,102,stress,legacy7,active,1,14,0.649033,true,-1,5,false,false,415.6638,87.8219,0.4162,0.70778,37.500,0.50792,5.955,true,返程通道不可用，请人工接管 · 地图保留
+room,102,stress,legacy7,active,2,31,0.649896,true,-1,4,false,false,398.6469,138.5961,0.4017,0.87694,38.300,0.56043,6.256,true,返程通道不可用，请人工接管 · 地图保留
+room,102,stress,legacy7,active,3,48,0.649323,true,-1,2,false,false,500.3481,99.4668,0.5003,0.75038,22.100,0.73799,9.131,true,转向空间不足 · 地图保留
+room,102,stress,legacy7,stationary,1,14,0.649033,true,5,5,false,false,4.2392,3.3728,0.0079,0.05511,25.649,0.00568,0.042,true,MATCHED
+room,102,stress,legacy7,stationary,2,31,0.649896,true,4,4,true,false,32.0371,1.6796,0.0334,0.05090,20.524,0.09557,2.142,true,MATCHED
+room,102,stress,legacy7,stationary,3,48,0.649533,true,2,2,true,true,11.2471,0.8067,0.0125,0.03421,10.269,0.00000,0.000,true,MATCHED
+room,103,stress,legacy7,active,1,14,0.650470,true,-1,10,true,false,49.0939,2.0512,0.4838,2.33394,95.600,0.28878,5.148,true,局部补图结束 · 估计已回位
+room,103,stress,legacy7,active,2,31,0.647841,true,-1,5,true,false,69.2925,1.3816,0.5000,1.73076,48.900,0.09260,1.131,true,局部补图结束 · 估计已回位
+room,103,stress,legacy7,active,3,48,0.649240,true,-1,9,true,false,55.7046,0.1195,0.4703,2.12978,83.300,0.18695,3.936,true,局部补图结束 · 估计已回位
+room,103,stress,legacy7,stationary,1,14,0.650470,true,10,10,false,false,20.2244,6.5035,0.0266,0.16085,66.672,0.05872,1.382,true,MATCHED
+room,103,stress,legacy7,stationary,2,31,0.647840,true,5,5,true,true,13.7182,1.2740,0.0168,0.07360,25.649,0.05545,1.103,true,MATCHED
+room,103,stress,legacy7,stationary,3,48,0.650003,true,9,9,false,false,30.4354,5.8082,0.0343,0.18466,71.799,0.05285,0.551,true,MATCHED
+room,104,stress,legacy7,active,1,14,0.649989,true,-1,3,true,false,71.7061,2.3482,0.4109,1.54020,35.000,0.07462,0.499,true,局部补图结束 · 估计已回位
+room,104,stress,legacy7,active,2,31,0.646928,true,-1,2,true,false,59.0322,0.0183,0.3866,1.15794,28.600,0.38217,8.182,true,局部补图结束 · 估计已回位
+room,104,stress,legacy7,active,3,48,0.649947,true,-1,10,true,false,88.7003,1.8112,0.4698,2.56756,96.000,0.19876,3.107,true,局部补图结束 · 估计已回位
+room,104,stress,legacy7,stationary,1,14,0.649989,true,3,3,true,true,10.4555,1.8618,0.0137,0.05573,15.393,0.00146,0.020,true,MATCHED
+room,104,stress,legacy7,stationary,2,31,0.646928,true,2,2,true,true,14.3359,1.3429,0.0174,0.02858,10.269,0.00049,0.022,true,MATCHED
+room,104,stress,legacy7,stationary,3,48,0.649952,true,10,10,false,false,5.9121,8.8421,0.0283,0.20541,76.939,0.01072,0.099,true,MATCHED
+box,100,nominal,live3,active,1,14,0.649730,true,-1,6,true,true,23.2239,0.1743,0.4358,1.39755,43.200,0.02903,0.416,true,局部补图结束 · 估计已回位
+box,100,nominal,live3,active,2,31,0.649787,true,-1,3,true,true,9.1094,0.2548,0.4198,1.15974,31.100,0.00000,0.000,true,局部补图结束 · 估计已回位
+box,100,nominal,live3,active,3,48,0.649090,true,-1,6,true,false,44.5498,0.0835,0.4113,1.52777,42.100,0.04842,0.455,true,局部补图结束 · 估计已回位
+box,100,nominal,live3,stationary,1,14,0.649730,true,6,6,true,true,27.5716,1.8181,0.0276,0.04569,30.785,0.08044,3.051,true,MATCHED
+box,100,nominal,live3,stationary,2,31,0.649787,true,3,3,true,true,7.9046,0.7211,0.0081,0.02857,15.402,0.00000,0.000,true,MATCHED
+box,100,nominal,live3,stationary,3,48,0.649088,true,6,6,true,true,11.0453,1.1744,0.0113,0.04334,30.794,0.00126,0.020,true,MATCHED
+box,101,nominal,live3,active,1,14,0.647781,true,-1,6,false,false,486.6641,95.7373,0.4867,1.11424,32.700,0.62772,10.099,true,转向空间不足 · 地图保留
+box,101,nominal,live3,active,2,31,0.650621,true,-1,15,true,true,7.5122,1.1124,0.3143,1.53236,79.900,0.00128,0.014,true,局部补图结束 · 估计已回位
+box,101,nominal,live3,active,3,48,0.649386,true,-1,6,true,true,6.4473,1.8731,0.4084,1.44682,44.000,0.00104,0.017,true,局部补图结束 · 估计已回位
+box,101,nominal,live3,stationary,1,14,0.647781,true,6,6,true,true,20.7202,1.5888,0.0237,0.05745,30.802,0.07405,2.910,true,MATCHED
+box,101,nominal,live3,stationary,2,31,0.650623,true,15,15,false,true,28.7413,2.8996,0.0287,0.11763,76.984,0.04668,1.136,true,MATCHED
+box,101,nominal,live3,stationary,3,48,0.649472,true,6,6,true,true,11.7497,0.5088,0.0124,0.04448,30.792,0.00134,0.011,true,MATCHED
+box,102,nominal,live3,active,1,14,0.648781,true,-1,3,false,false,494.2757,83.3329,0.4943,0.63280,22.300,0.63596,10.326,true,转向空间不足 · 地图保留
+box,102,nominal,live3,active,2,31,0.649596,true,-1,7,false,false,493.1147,126.7262,0.4931,0.87996,38.500,0.64464,10.663,true,转向空间不足 · 地图保留
+box,102,nominal,live3,active,3,48,0.648703,true,-1,9,true,true,14.1255,2.2566,0.3925,1.40464,48.500,0.00261,0.032,true,局部补图结束 · 估计已回位
+box,102,nominal,live3,stationary,1,14,0.648781,true,3,3,true,true,3.4743,0.5003,0.0035,0.01992,15.400,0.00148,0.008,true,MATCHED
+box,102,nominal,live3,stationary,2,31,0.650207,true,7,7,true,true,22.2415,1.6737,0.0222,0.04561,35.923,0.05744,1.809,true,MATCHED
+box,102,nominal,live3,stationary,3,48,0.648616,true,9,9,true,true,4.5234,1.4385,0.0103,0.06495,46.184,0.00043,0.023,true,MATCHED
+box,103,nominal,live3,active,1,14,0.648866,true,-1,3,true,true,17.3739,0.0071,0.4076,1.08111,29.500,0.07799,2.925,true,局部补图结束 · 估计已回位
+box,103,nominal,live3,active,2,31,0.650506,true,-1,3,true,true,11.4832,2.0476,0.4059,1.14566,30.400,0.00126,0.023,true,局部补图结束 · 估计已回位
+box,103,nominal,live3,active,3,48,0.650048,true,-1,3,false,false,496.0905,87.3984,0.4961,0.63682,22.400,0.64554,9.988,true,转向空间不足 · 地图保留
+box,103,nominal,live3,stationary,1,14,0.648866,true,3,3,true,true,2.3709,0.3315,0.0050,0.02271,15.401,0.00291,0.008,true,MATCHED
+box,103,nominal,live3,stationary,2,31,0.650506,true,3,3,true,true,9.9576,0.7651,0.0100,0.02852,15.400,0.00107,0.010,true,MATCHED
+box,103,nominal,live3,stationary,3,48,0.650048,true,3,3,true,true,2.4252,0.9942,0.0059,0.02315,15.396,0.00069,0.011,true,MATCHED
+box,104,nominal,live3,active,1,14,0.648156,true,-1,3,false,false,144.6124,50.3250,0.1446,0.27059,18.100,0.21666,4.413,true,转向空间不足 · 地图保留
+box,104,nominal,live3,active,2,31,0.646860,true,-1,9,false,false,504.2171,87.3590,0.5055,1.03668,45.800,0.65696,10.444,true,返程通道不可用，请人工接管 · 地图保留
+box,104,nominal,live3,active,3,48,0.648408,true,-1,3,true,true,8.3619,0.1503,0.1955,0.71365,27.300,0.00000,0.000,true,局部补图结束 · 估计已回位
+box,104,nominal,live3,stationary,1,14,0.648156,true,3,3,true,true,5.2713,0.7930,0.0068,0.02983,15.398,0.00066,0.012,true,MATCHED
+box,104,nominal,live3,stationary,2,31,0.646860,true,9,9,true,true,11.6411,2.1560,0.0129,0.05511,46.191,0.00251,0.027,true,MATCHED
+box,104,nominal,live3,stationary,3,48,0.648404,true,3,3,true,true,9.3667,0.6494,0.0094,0.02805,15.398,0.00212,0.008,true,MATCHED
+box,100,stress,live3,active,1,14,0.645930,true,-1,9,true,false,47.3201,1.7555,0.2031,1.18416,44.700,0.05966,0.544,true,局部补图结束 · 估计已回位
+box,100,stress,live3,active,2,31,0.653049,true,-1,6,false,false,485.7156,113.3605,0.4857,0.96959,37.400,0.74917,9.174,true,转向空间不足 · 地图保留
+box,100,stress,live3,active,3,48,0.650147,true,-1,11,false,false,148.5687,81.2813,0.1499,1.09651,67.300,0.21992,2.826,true,返程通道不可用，请人工接管 · 地图保留
+box,100,stress,live3,stationary,1,14,0.645930,true,9,9,false,false,35.8442,6.1730,0.0395,0.10974,46.151,0.10891,2.104,true,MATCHED
+box,100,stress,live3,stationary,2,31,0.653049,true,6,6,false,false,22.2663,3.4441,0.0285,0.08681,30.778,0.07867,1.814,true,MATCHED
+box,100,stress,live3,stationary,3,48,0.650147,true,11,11,false,false,8.0886,7.8600,0.0209,0.13933,61.550,0.00467,0.095,true,MATCHED
+box,101,stress,live3,active,1,14,0.646011,true,-1,15,true,false,66.0965,0.2232,0.4665,2.42016,87.700,0.21788,4.075,true,局部补图结束 · 估计已回位
+box,101,stress,live3,active,2,31,0.649162,true,-1,9,false,false,134.9459,167.4128,0.1407,0.92873,45.100,0.19716,2.747,true,返程通道不可用，请人工接管 · 地图保留
+box,101,stress,live3,active,3,48,0.641437,true,-1,4,false,false,476.8709,159.4414,0.4802,0.84991,35.900,0.78555,10.545,true,转向空间不足 · 地图保留
+box,101,stress,live3,stationary,1,14,0.646011,true,15,15,false,false,29.2067,8.1183,0.0318,0.21992,82.060,0.04905,0.786,true,MATCHED
+box,101,stress,live3,stationary,2,31,0.649162,true,9,9,false,false,14.4730,4.1112,0.0162,0.12880,46.169,0.00435,0.047,true,MATCHED
+box,101,stress,live3,stationary,3,48,0.641438,true,4,4,true,true,12.9634,1.3034,0.0130,0.05732,20.525,0.14023,3.303,true,MATCHED
+box,102,stress,live3,active,1,14,0.649033,true,-1,6,false,false,476.6604,87.3966,0.4767,0.99483,37.900,0.91108,13.971,true,转向空间不足 · 地图保留
+box,102,stress,live3,active,2,31,0.649896,true,-1,9,false,false,253.8798,59.0437,0.2539,1.29885,47.900,0.33921,4.808,true,转向空间不足 · 地图保留
+box,102,stress,live3,active,3,48,0.649322,true,-1,6,false,false,495.5385,69.6204,0.4955,0.94895,38.500,0.72887,9.754,true,转向空间不足 · 地图保留
+box,102,stress,live3,stationary,1,14,0.649033,true,6,6,false,false,14.4650,3.6546,0.0145,0.07108,30.767,0.00179,0.046,true,MATCHED
+box,102,stress,live3,stationary,2,31,0.649896,true,9,9,false,false,52.8394,5.1796,0.0528,0.10121,46.155,0.10098,1.310,true,MATCHED
+box,102,stress,live3,stationary,3,48,0.649002,true,6,6,true,true,21.6067,2.0045,0.0244,0.07805,30.782,0.04922,0.786,true,MATCHED
+box,103,stress,live3,active,1,14,0.650470,true,-1,5,false,false,119.7961,143.4355,0.1198,0.28998,23.700,0.21196,3.226,true,转向空间不足 · 地图保留
+box,103,stress,live3,active,2,31,0.648918,true,-1,6,true,false,54.2932,0.7715,0.4813,1.72337,49.400,0.31949,7.645,true,局部补图结束 · 估计已回位
+box,103,stress,live3,active,3,48,0.650003,true,-1,11,false,false,487.2168,29.4580,0.4872,1.65204,70.300,0.63926,7.582,true,转向空间不足 · 地图保留
+box,103,stress,live3,stationary,1,14,0.650470,true,5,5,false,true,19.5314,2.8117,0.0198,0.07173,30.782,0.32259,6.760,true,MATCHED
+box,103,stress,live3,stationary,2,31,0.647841,true,6,6,true,true,7.0999,1.7581,0.0129,0.08846,30.785,0.00347,0.015,true,MATCHED
+box,103,stress,live3,stationary,3,48,0.650003,true,11,11,false,false,24.9156,4.7109,0.0253,0.15144,56.413,0.07685,1.380,true,MATCHED
+box,104,stress,live3,active,1,14,0.649989,true,-1,7,false,false,275.5525,173.4111,0.2793,0.68880,37.100,0.39004,4.314,true,转向空间不足 · 地图保留
+box,104,stress,live3,active,2,31,0.646928,true,-1,15,true,false,84.5247,0.3142,0.4598,2.38580,88.100,0.17660,3.561,true,局部补图结束 · 估计已回位
+box,104,stress,live3,active,3,48,0.649952,true,-1,15,true,false,40.0800,1.1615,0.2052,2.30997,89.300,0.15541,3.014,true,局部补图结束 · 估计已回位
+box,104,stress,live3,stationary,1,14,0.649989,true,7,7,false,false,4.4853,5.3702,0.0139,0.10900,41.039,0.00351,0.059,true,MATCHED
+box,104,stress,live3,stationary,2,31,0.646928,true,15,15,false,false,23.6091,7.6753,0.0351,0.20024,82.037,0.03768,0.533,true,MATCHED
+box,104,stress,live3,stationary,3,48,0.649952,true,15,15,false,false,5.9121,8.8421,0.0283,0.20541,76.939,0.01072,0.099,true,MATCHED
+box,100,nominal,legacy7,active,1,14,0.649730,true,-1,3,true,true,26.6606,0.5006,0.4423,1.10364,28.800,0.10638,3.911,true,局部补图结束 · 估计已回位
+box,100,nominal,legacy7,active,2,31,0.649787,true,-1,15,true,true,25.2955,1.1469,0.4853,2.11672,100.500,0.02876,0.303,true,局部补图结束 · 估计已回位
+box,100,nominal,legacy7,active,3,48,0.649090,true,-1,3,true,true,22.6901,0.1788,0.4230,1.11248,31.300,0.09532,3.139,true,局部补图结束 · 估计已回位
+box,100,nominal,legacy7,stationary,1,14,0.649730,true,3,3,true,true,16.6567,0.6256,0.0167,0.02723,15.396,0.00111,0.008,true,MATCHED
+box,100,nominal,legacy7,stationary,2,31,0.649787,true,15,15,true,false,4.9008,3.0812,0.0171,0.11162,76.984,0.00130,0.030,true,MATCHED
+box,100,nominal,legacy7,stationary,3,48,0.649090,true,3,3,true,true,6.4905,0.3465,0.0067,0.02366,15.397,0.00075,0.011,true,MATCHED
+box,101,nominal,legacy7,active,1,14,0.647781,true,-1,3,true,true,12.4207,1.2583,0.4046,1.14741,30.700,0.00047,0.010,true,局部补图结束 · 估计已回位
+box,101,nominal,legacy7,active,2,31,0.649110,true,-1,3,false,false,490.1624,120.5048,0.4902,0.63532,22.100,0.59376,8.217,true,转向空间不足 · 地图保留
+box,101,nominal,legacy7,active,3,48,0.649387,true,-1,15,true,true,25.8822,1.7716,0.4851,1.87997,82.500,0.11665,3.874,true,局部补图结束 · 估计已回位
+box,101,nominal,legacy7,stationary,1,14,0.647781,true,3,3,true,true,8.0842,1.1901,0.0081,0.03071,15.402,0.00341,0.009,true,MATCHED
+box,101,nominal,legacy7,stationary,2,31,0.650621,true,3,3,true,true,4.9247,0.3115,0.0071,0.02489,15.398,0.00000,0.000,true,MATCHED
+box,101,nominal,legacy7,stationary,3,48,0.649376,true,15,15,false,true,9.3019,2.8508,0.0093,0.10866,76.966,0.00179,0.037,true,MATCHED
+box,102,nominal,legacy7,active,1,14,0.648781,true,-1,3,false,false,494.2757,83.3329,0.4943,0.63280,22.300,0.63596,10.326,true,转向空间不足 · 地图保留
+box,102,nominal,legacy7,active,2,31,0.649596,true,-1,6,true,false,47.0468,0.8289,0.4574,1.28282,44.800,0.05218,0.449,true,局部补图结束 · 估计已回位
+box,102,nominal,legacy7,active,3,48,0.648478,true,-1,6,true,false,33.7763,0.2689,0.4514,1.26608,42.600,0.03747,0.283,true,局部补图结束 · 估计已回位
+box,102,nominal,legacy7,stationary,1,14,0.648781,true,3,3,true,true,3.4743,0.5003,0.0035,0.01992,15.400,0.00148,0.008,true,MATCHED
+box,102,nominal,legacy7,stationary,2,31,0.650207,true,6,6,true,true,17.5179,1.2926,0.0186,0.03712,30.792,0.06076,1.992,true,MATCHED
+box,102,nominal,legacy7,stationary,3,48,0.648621,true,6,6,true,true,12.6111,0.7282,0.0142,0.04157,30.794,0.00282,0.015,true,MATCHED
+box,103,nominal,legacy7,active,1,14,0.648866,true,-1,3,true,true,17.3739,0.0071,0.4076,1.08111,29.500,0.07799,2.925,true,局部补图结束 · 估计已回位
+box,103,nominal,legacy7,active,2,31,0.650506,true,-1,3,true,true,11.4832,2.0476,0.4059,1.14566,30.400,0.00126,0.023,true,局部补图结束 · 估计已回位
+box,103,nominal,legacy7,active,3,48,0.650048,true,-1,15,true,true,7.8626,1.4528,0.4913,1.76531,85.600,0.00118,0.016,true,局部补图结束 · 估计已回位
+box,103,nominal,legacy7,stationary,1,14,0.648866,true,3,3,true,true,2.3709,0.3315,0.0050,0.02271,15.401,0.00291,0.008,true,MATCHED
+box,103,nominal,legacy7,stationary,2,31,0.650506,true,3,3,true,true,9.9576,0.7651,0.0100,0.02852,15.400,0.00107,0.010,true,MATCHED
+box,103,nominal,legacy7,stationary,3,48,0.650048,true,15,15,true,false,12.2852,3.2202,0.0145,0.11383,76.969,0.00134,0.036,true,MATCHED
+box,104,nominal,legacy7,active,1,14,0.648156,true,-1,6,false,false,507.2305,111.9290,0.5081,0.93653,38.000,0.64613,10.168,true,转向空间不足 · 地图保留
+box,104,nominal,legacy7,active,2,31,0.650454,true,-1,3,true,true,16.9854,0.8058,0.4089,1.02594,27.600,0.00000,0.000,true,局部补图结束 · 估计已回位
+box,104,nominal,legacy7,active,3,48,0.648406,true,-1,6,true,false,43.9953,1.9919,0.4216,1.62588,44.500,0.05677,0.762,true,局部补图结束 · 估计已回位
+box,104,nominal,legacy7,stationary,1,14,0.648156,true,6,6,true,true,0.9440,1.7139,0.0070,0.04765,30.791,0.00105,0.022,true,MATCHED
+box,104,nominal,legacy7,stationary,2,31,0.646860,true,3,3,true,true,5.0147,0.8366,0.0099,0.02011,15.398,0.00167,0.013,true,MATCHED
+box,104,nominal,legacy7,stationary,3,48,0.648406,true,6,6,true,true,5.4268,1.0907,0.0084,0.05478,30.791,0.00312,0.013,true,MATCHED
+box,100,stress,legacy7,active,1,14,0.645930,true,-1,6,false,false,215.1584,141.4705,0.2180,0.49781,29.400,0.40166,5.315,true,返程通道不可用，请人工接管 · 地图保留
+box,100,stress,legacy7,active,2,31,0.653049,true,-1,3,false,false,482.1329,123.7086,0.4821,0.74144,23.900,0.65326,7.896,true,转向空间不足 · 地图保留
+box,100,stress,legacy7,active,3,48,0.650135,true,-1,10,false,false,495.8173,158.6422,0.4965,1.17317,60.200,0.69164,8.647,true,转向空间不足 · 地图保留
+box,100,stress,legacy7,stationary,1,14,0.645930,true,6,6,false,false,46.4448,4.1516,0.0464,0.08089,30.763,0.26809,5.704,true,MATCHED
+box,100,stress,legacy7,stationary,2,31,0.653049,true,3,3,true,true,14.8246,1.7287,0.0155,0.05174,15.400,0.00359,0.022,true,MATCHED
+box,100,stress,legacy7,stationary,3,48,0.650145,true,10,10,false,false,14.6079,6.8813,0.0250,0.12967,56.419,0.00549,0.084,true,MATCHED
+box,101,stress,legacy7,active,1,14,0.646011,true,-1,4,false,false,469.9124,128.1753,0.4699,0.75059,27.200,0.72486,8.934,true,转向空间不足 · 地图保留
+box,101,stress,legacy7,active,2,31,0.649162,true,-1,15,true,false,52.8927,1.0272,0.5031,3.29979,107.900,0.08945,1.371,true,局部补图结束 · 估计已回位
+box,101,stress,legacy7,active,3,48,0.641437,true,-1,3,false,false,477.1331,110.6324,0.4771,0.76025,24.100,0.70841,8.956,true,转向空间不足 · 地图保留
+box,101,stress,legacy7,stationary,1,14,0.646011,true,4,4,true,false,20.8933,3.1628,0.0209,0.06543,20.527,0.17122,4.082,true,MATCHED
+box,101,stress,legacy7,stationary,2,31,0.649162,true,15,15,false,false,50.1823,6.7350,0.0502,0.20449,76.951,0.07089,0.948,true,MATCHED
+box,101,stress,legacy7,stationary,3,48,0.641437,true,3,3,true,true,10.3586,0.4318,0.0104,0.04600,15.388,0.00000,0.000,true,MATCHED
+box,102,stress,legacy7,active,1,14,0.649033,true,-1,5,false,false,437.0579,174.1911,0.4421,0.69962,32.700,0.59252,7.104,true,转向空间不足 · 地图保留
+box,102,stress,legacy7,active,2,31,0.649896,true,-1,15,true,true,28.1022,1.3938,0.4623,3.13696,87.900,0.15457,3.560,true,局部补图结束 · 估计已回位
+box,102,stress,legacy7,active,3,48,0.649311,true,-1,9,false,false,398.5817,157.2334,0.4064,1.03401,45.600,0.51531,5.407,true,返程通道不可用，请人工接管 · 地图保留
+box,102,stress,legacy7,stationary,1,14,0.649033,true,5,5,false,false,4.2392,3.3728,0.0079,0.05511,25.649,0.00568,0.042,true,MATCHED
+box,102,stress,legacy7,stationary,2,31,0.649896,true,15,15,false,false,12.2596,7.5343,0.0340,0.17157,76.925,0.00616,0.083,true,MATCHED
+box,102,stress,legacy7,stationary,3,48,0.649002,true,9,9,false,false,5.9070,3.6765,0.0152,0.11926,46.156,0.00094,0.040,true,MATCHED
+box,103,stress,legacy7,active,1,14,0.650470,true,-1,5,false,false,287.5960,55.4132,0.2876,0.53121,29.000,0.36481,4.306,true,转向空间不足 · 地图保留
+box,103,stress,legacy7,active,2,31,0.647841,true,-1,7,false,false,506.7764,115.1036,0.5073,1.15846,44.800,0.66457,8.159,true,转向空间不足 · 地图保留
+box,103,stress,legacy7,active,3,48,0.650003,true,-1,6,true,false,71.2556,0.9945,0.4380,2.10467,56.000,0.11030,1.596,true,局部补图结束 · 估计已回位
+box,103,stress,legacy7,stationary,1,14,0.650470,true,5,5,false,true,19.5314,2.8117,0.0198,0.07173,30.782,0.32259,6.760,true,MATCHED
+box,103,stress,legacy7,stationary,2,31,0.647841,true,7,7,true,false,13.0854,3.1830,0.0146,0.10041,35.920,0.03551,0.776,true,MATCHED
+box,103,stress,legacy7,stationary,3,48,0.650003,true,6,6,true,false,19.3431,3.1677,0.0193,0.07729,30.782,0.23744,4.491,true,MATCHED
+box,104,stress,legacy7,active,1,14,0.649989,true,-1,6,false,false,504.9310,119.7604,0.5051,1.12462,40.200,0.78574,10.509,true,转向空间不足 · 地图保留
+box,104,stress,legacy7,active,2,31,0.646928,true,-1,6,false,false,484.9535,72.7235,0.4873,0.84890,33.200,0.59670,7.102,true,返程通道不可用，请人工接管 · 地图保留
+box,104,stress,legacy7,active,3,48,0.649947,true,-1,14,false,false,522.1052,115.5814,0.5239,2.47489,86.400,0.59240,5.447,true,转向空间不足 · 地图保留
+box,104,stress,legacy7,stationary,1,14,0.649989,true,6,6,false,false,4.9272,4.6077,0.0139,0.09779,35.904,0.00260,0.051,true,MATCHED
+box,104,stress,legacy7,stationary,2,31,0.646928,true,6,6,true,false,20.7343,3.0680,0.0207,0.06538,30.776,0.03231,0.258,true,MATCHED
+box,104,stress,legacy7,stationary,3,48,0.649952,true,14,14,false,false,17.4153,12.8885,0.0307,0.29460,117.960,0.00642,0.144,true,MATCHED
+L,100,nominal,live3,active,1,18,0.699496,true,-1,15,true,true,24.4546,1.0987,0.3252,1.53969,78.200,0.04287,1.139,true,局部补图结束 · 估计已回位
+L,100,nominal,live3,active,2,43,0.918950,true,-1,12,true,true,17.3362,0.4824,0.2367,1.23692,67.000,0.00000,0.000,true,局部补图结束 · 估计已回位
+L,100,nominal,live3,active,3,68,0.699691,true,-1,15,true,false,41.6288,0.3805,0.4462,1.93468,80.800,0.11011,3.299,true,局部补图结束 · 估计已回位
+L,100,nominal,live3,stationary,1,18,0.699496,true,15,15,false,false,13.0651,3.7349,0.0197,0.10378,76.974,0.00141,0.039,true,MATCHED
+L,100,nominal,live3,stationary,2,43,0.918950,true,12,12,true,true,24.2793,2.7947,0.0243,0.09165,61.591,0.05192,1.461,true,MATCHED
+L,100,nominal,live3,stationary,3,68,0.699278,true,15,15,false,false,4.8763,3.7982,0.0112,0.10073,76.975,0.00198,0.048,true,MATCHED
+L,101,nominal,live3,active,1,18,0.697328,true,-1,15,true,true,23.3175,0.1817,0.3048,1.63585,89.000,0.04169,1.422,true,局部补图结束 · 估计已回位
+L,101,nominal,live3,active,2,43,0.918468,true,-1,14,false,false,509.3709,40.9401,0.5111,1.41035,71.500,0.71360,13.136,true,转向空间不足 · 地图保留
+L,101,nominal,live3,active,3,68,0.699687,true,-1,12,true,false,35.6485,0.2237,0.2313,1.26557,64.000,0.09888,3.592,true,局部补图结束 · 估计已回位
+L,101,nominal,live3,stationary,1,18,0.697328,true,15,15,true,false,17.4484,3.2145,0.0180,0.12005,76.977,0.00150,0.039,true,MATCHED
+L,101,nominal,live3,stationary,2,43,0.918468,true,14,14,false,true,27.0189,2.2443,0.0270,0.11291,71.850,0.03463,0.603,true,MATCHED
+L,101,nominal,live3,stationary,3,68,0.698765,true,12,12,true,true,1.0901,2.6148,0.0072,0.08596,61.579,0.00214,0.023,true,MATCHED
+L,102,nominal,live3,active,1,18,0.699588,true,-1,12,false,false,431.5066,89.8030,0.4340,0.88618,57.400,0.47005,4.194,true,返程通道不可用，请人工接管 · 地图保留
+L,102,nominal,live3,active,2,43,0.917569,true,-1,14,false,false,413.3116,51.0331,0.4133,0.95563,68.500,0.54403,8.979,true,转向空间不足 · 地图保留
+L,102,nominal,live3,active,3,68,0.699256,true,-1,15,true,false,34.3376,0.8115,0.2154,1.28992,75.200,0.06645,1.978,true,局部补图结束 · 估计已回位
+L,102,nominal,live3,stationary,1,18,0.699588,true,12,12,true,true,14.5427,2.3346,0.0150,0.07544,61.581,0.00272,0.026,true,MATCHED
+L,102,nominal,live3,stationary,2,43,0.917569,true,14,14,true,false,6.6838,3.1095,0.0178,0.08751,71.843,0.00377,0.041,true,MATCHED
+L,102,nominal,live3,stationary,3,68,0.699256,true,15,15,true,true,18.9403,2.7973,0.0189,0.10781,76.971,0.06568,2.173,true,MATCHED
+L,103,nominal,live3,active,1,18,0.698551,true,-1,15,true,true,12.7171,0.2498,0.1828,1.29698,79.800,0.00000,0.000,true,局部补图结束 · 估计已回位
+L,103,nominal,live3,active,2,43,0.921168,true,-1,15,true,true,22.3895,0.2264,0.4862,1.91000,73.500,0.03897,0.856,true,局部补图结束 · 估计已回位
+L,103,nominal,live3,active,3,68,0.698472,true,-1,12,false,false,501.9593,178.2290,0.5020,1.52073,60.400,0.58578,7.737,true,转向空间不足 · 地图保留
+L,103,nominal,live3,stationary,1,18,0.698551,true,15,15,true,true,20.8634,2.2489,0.0228,0.10744,76.985,0.06693,1.865,true,MATCHED
+L,103,nominal,live3,stationary,2,43,0.921168,true,15,15,true,true,9.4158,2.8364,0.0119,0.11353,76.972,0.00226,0.028,true,MATCHED
+L,103,nominal,live3,stationary,3,68,0.699377,true,12,12,true,true,17.2191,1.8373,0.0190,0.09549,61.583,0.00140,0.025,true,MATCHED
+L,104,nominal,live3,active,1,18,0.698277,true,-1,3,false,false,196.3890,94.0842,0.1964,0.30434,15.500,0.25728,4.273,true,转向空间不足 · 地图保留
+L,104,nominal,live3,active,2,43,0.918779,true,-1,15,true,true,7.2352,0.9626,0.3895,2.04931,84.700,0.00166,0.012,true,局部补图结束 · 估计已回位
+L,104,nominal,live3,active,3,68,0.700499,true,-1,12,true,true,20.8805,1.5897,0.3093,1.37412,60.700,0.07895,2.833,true,局部补图结束 · 估计已回位
+L,104,nominal,live3,stationary,1,18,0.698277,true,3,3,true,true,5.2713,0.7930,0.0068,0.02983,15.398,0.00000,0.000,true,MATCHED
+L,104,nominal,live3,stationary,2,43,0.918779,true,15,15,false,false,13.6499,3.2996,0.0170,0.10396,76.971,0.00204,0.038,true,MATCHED
+L,104,nominal,live3,stationary,3,68,0.700499,true,12,12,true,true,12.3932,2.8738,0.0162,0.09944,61.589,0.00163,0.033,true,MATCHED
+L,100,stress,live3,active,1,18,0.702495,true,-1,1,false,false,32.0309,86.9257,0.0320,0.05592,6.100,0.13568,3.261,true,转向空间不足 · 地图保留
+L,100,stress,live3,active,2,43,0.920483,true,-1,14,true,false,57.3227,0.8577,0.1359,1.90203,93.700,0.11218,1.599,true,局部补图结束 · 估计已回位
+L,100,stress,live3,active,3,68,0.699303,true,-1,9,false,false,126.7419,148.7160,0.1599,0.90592,50.400,0.20452,2.507,true,返程通道不可用，请人工接管 · 地图保留
+L,100,stress,live3,stationary,1,18,0.702495,true,1,1,true,true,7.0314,0.4019,0.0070,0.01872,5.151,0.00272,0.010,true,MATCHED
+L,100,stress,live3,stationary,2,43,0.920483,true,14,14,false,false,27.1826,8.3533,0.0305,0.18819,76.947,0.04764,0.717,true,MATCHED
+L,100,stress,live3,stationary,3,68,0.699303,true,9,9,false,false,20.1287,5.8979,0.0283,0.11944,51.292,0.10132,2.821,true,MATCHED
+L,101,stress,live3,active,1,18,0.695811,true,-1,15,true,false,64.5055,1.9448,0.2254,1.46575,79.900,0.09030,1.090,true,局部补图结束 · 估计已回位
+L,101,stress,live3,active,2,43,0.918677,true,-1,8,true,true,23.0317,1.6672,0.4053,1.97516,65.300,0.29779,6.254,true,局部补图结束 · 估计已回位
+L,101,stress,live3,active,3,68,0.699203,true,-1,5,false,false,500.4379,158.5819,0.5004,1.16151,37.500,0.60018,5.649,true,转向空间不足 · 地图保留
+L,101,stress,live3,stationary,1,18,0.695811,true,15,15,false,false,29.7234,8.7896,0.0298,0.20598,76.943,0.07016,1.129,true,MATCHED
+L,101,stress,live3,stationary,2,43,0.918897,true,8,8,false,false,4.0457,3.4704,0.0162,0.11248,41.048,0.00386,0.037,true,MATCHED
+L,101,stress,live3,stationary,3,68,0.699203,true,5,5,true,true,22.0656,0.9600,0.0221,0.07270,25.645,0.16782,3.993,true,MATCHED
+L,102,stress,live3,active,1,18,0.698490,true,-1,15,true,true,23.1244,1.9780,0.3750,1.81728,88.300,0.07828,1.592,true,局部补图结束 · 估计已回位
+L,102,stress,live3,active,2,43,0.916724,true,-1,9,true,false,109.4911,1.0818,0.4721,2.66494,67.600,0.13208,1.335,true,局部补图结束 · 估计已回位
+L,102,stress,live3,active,3,68,0.700420,true,-1,15,true,false,56.9529,2.7072,0.2210,2.04762,77.700,0.10616,1.598,true,局部补图结束 · 估计已回位
+L,102,stress,live3,stationary,1,18,0.698490,true,15,15,false,false,27.4025,6.5013,0.0313,0.16927,76.938,0.04754,0.650,true,MATCHED
+L,102,stress,live3,stationary,2,43,0.916724,true,9,9,false,false,52.8394,5.1796,0.0528,0.10121,46.155,0.09423,1.293,true,MATCHED
+L,102,stress,live3,stationary,3,68,0.700419,true,15,15,false,false,29.4172,6.5714,0.0294,0.19142,76.926,0.08990,1.715,true,MATCHED
+L,103,stress,live3,active,1,18,0.693423,true,-1,14,true,false,58.2253,0.9405,0.1588,2.05341,94.100,0.08830,1.255,true,局部补图结束 · 估计已回位
+L,103,stress,live3,active,2,43,0.919624,true,-1,11,true,false,62.1625,0.4446,0.4363,2.13945,77.400,0.19387,3.544,true,局部补图结束 · 估计已回位
+L,103,stress,live3,active,3,68,0.697882,true,-1,5,false,false,219.6489,149.9620,0.2233,0.54250,29.700,0.39997,5.083,true,转向空间不足 · 地图保留
+L,103,stress,live3,stationary,1,18,0.693423,true,14,14,false,false,29.8994,6.0784,0.0328,0.16988,71.806,0.16425,2.743,true,MATCHED
+L,103,stress,live3,stationary,2,43,0.919624,true,11,11,false,false,6.5617,5.8758,0.0167,0.15024,56.409,0.00406,0.066,true,MATCHED
+L,103,stress,live3,stationary,3,68,0.697884,true,5,5,true,false,19.3431,3.1677,0.0193,0.07729,30.782,0.00142,0.038,true,MATCHED
+L,104,stress,live3,active,1,18,0.696303,true,-1,6,false,false,145.7955,18.7108,0.1458,0.68830,32.400,0.18382,2.130,true,返程通道不可用，请人工接管 · 地图保留
+L,104,stress,live3,active,2,43,0.918269,true,-1,14,true,false,104.0722,0.4894,0.2973,1.72710,84.500,0.12044,1.038,true,局部补图结束 · 估计已回位
+L,104,stress,live3,active,3,68,0.704291,true,-1,15,true,false,63.6719,0.6527,0.2503,2.41096,84.800,0.16364,3.184,true,局部补图结束 · 估计已回位
+L,104,stress,live3,stationary,1,18,0.696303,true,6,6,false,false,2.7706,4.0201,0.0139,0.08684,30.790,0.00050,0.042,true,MATCHED
+L,104,stress,live3,stationary,2,43,0.918269,true,14,14,false,false,13.7500,6.9333,0.0292,0.16864,71.799,0.00354,0.081,true,MATCHED
+L,104,stress,live3,stationary,3,68,0.704291,true,15,15,false,false,5.9121,8.8421,0.0283,0.20541,76.939,0.01072,0.104,true,MATCHED
+L,100,nominal,legacy7,active,1,18,0.699496,true,-1,6,true,true,19.1062,0.6360,0.4426,1.21917,39.000,0.10139,4.057,true,局部补图结束 · 估计已回位
+L,100,nominal,legacy7,active,2,43,0.918950,true,-1,15,true,true,27.5661,0.5837,0.3112,1.43533,83.100,0.04558,1.045,true,局部补图结束 · 估计已回位
+L,100,nominal,legacy7,active,3,68,0.699278,true,-1,12,true,true,18.4928,0.4621,0.2949,1.08552,63.000,0.00000,0.000,true,局部补图结束 · 估计已回位
+L,100,nominal,legacy7,stationary,1,18,0.699496,true,6,6,true,true,27.5716,1.8181,0.0276,0.04569,30.785,0.07975,3.021,true,MATCHED
+L,100,nominal,legacy7,stationary,2,43,0.918950,true,15,15,true,false,4.9008,3.0812,0.0171,0.11162,76.984,0.00130,0.035,true,MATCHED
+L,100,nominal,legacy7,stationary,3,68,0.699691,true,12,12,false,false,8.1943,3.5048,0.0112,0.07913,61.578,0.00061,0.046,true,MATCHED
+L,101,nominal,legacy7,active,1,18,0.697328,true,-1,12,true,true,8.3970,0.0235,0.4441,1.73940,64.800,0.00000,0.000,true,局部补图结束 · 估计已回位
+L,101,nominal,legacy7,active,2,43,0.918468,true,-1,6,false,false,503.9144,44.1784,0.5039,0.76815,33.800,0.69481,12.577,true,转向空间不足 · 地图保留
+L,101,nominal,legacy7,active,3,68,0.698765,true,-1,9,true,true,6.7421,1.0888,0.3218,0.99465,50.300,0.00191,0.019,true,局部补图结束 · 估计已回位
+L,101,nominal,legacy7,stationary,1,18,0.697328,true,12,12,true,true,22.6631,2.3786,0.0231,0.09468,61.583,0.06576,2.000,true,MATCHED
+L,101,nominal,legacy7,stationary,2,43,0.918468,true,6,6,true,true,3.7340,1.0758,0.0090,0.05232,30.801,0.00167,0.012,true,MATCHED
+L,101,nominal,legacy7,stationary,3,68,0.698765,true,9,9,true,true,6.5255,1.5111,0.0076,0.06380,46.185,0.00109,0.011,true,MATCHED
+L,102,nominal,legacy7,active,1,18,0.699588,true,-1,15,true,true,12.8557,1.4940,0.4040,1.57956,82.100,0.00259,0.017,true,局部补图结束 · 估计已回位
+L,102,nominal,legacy7,active,2,43,0.917569,true,-1,9,true,true,25.8752,0.9441,0.4365,1.37922,57.200,0.05236,1.512,true,局部补图结束 · 估计已回位
+L,102,nominal,legacy7,active,3,68,0.699269,true,-1,12,true,true,20.9465,0.9513,0.2368,1.23222,65.300,0.07138,3.064,true,局部补图结束 · 估计已回位
+L,102,nominal,legacy7,stationary,1,18,0.699588,true,15,15,true,true,16.5260,2.4865,0.0175,0.09733,76.979,0.00221,0.028,true,MATCHED
+L,102,nominal,legacy7,stationary,2,43,0.917569,true,9,9,true,true,24.5050,2.1996,0.0245,0.05521,46.186,0.04362,1.134,true,MATCHED
+L,102,nominal,legacy7,stationary,3,68,0.699256,true,12,12,true,true,14.6661,1.8974,0.0158,0.08771,61.581,0.00113,0.021,true,MATCHED
+L,103,nominal,legacy7,active,1,18,0.698551,true,-1,15,true,true,12.1574,0.1950,0.3983,1.69966,74.400,0.00000,0.000,true,局部补图结束 · 估计已回位
+L,103,nominal,legacy7,active,2,43,0.921168,true,-1,6,false,false,157.9772,22.2158,0.1580,0.43717,30.100,0.21281,4.106,true,返程通道不可用，请人工接管 · 地图保留
+L,103,nominal,legacy7,active,3,68,0.699377,true,-1,15,true,true,21.9092,1.5504,0.3190,1.38119,76.500,0.06121,2.090,true,局部补图结束 · 估计已回位
+L,103,nominal,legacy7,stationary,1,18,0.698551,true,15,15,true,true,20.8634,2.2489,0.0228,0.10744,76.985,0.06693,1.865,true,MATCHED
+L,103,nominal,legacy7,stationary,2,43,0.921168,true,6,6,true,true,5.4509,0.6192,0.0079,0.05016,30.798,0.00000,0.000,true,MATCHED
+L,103,nominal,legacy7,stationary,3,68,0.699377,true,15,15,true,false,12.2852,3.2202,0.0145,0.11383,76.969,0.00134,0.040,true,MATCHED
+L,104,nominal,legacy7,active,1,18,0.698277,true,-1,15,true,true,21.7040,0.1681,0.2020,1.13234,73.200,0.09127,3.646,true,局部补图结束 · 估计已回位
+L,104,nominal,legacy7,active,2,43,0.918779,true,-1,15,true,true,22.3059,0.5232,0.4414,1.83743,75.900,0.08873,3.855,true,局部补图结束 · 估计已回位
+L,104,nominal,legacy7,active,3,68,0.700499,true,-1,12,true,true,18.5997,0.7948,0.3754,1.24999,63.400,0.08364,3.097,true,局部补图结束 · 估计已回位
+L,104,nominal,legacy7,stationary,1,18,0.698277,true,15,15,false,false,3.3489,3.3350,0.0077,0.11674,76.977,0.00336,0.033,true,MATCHED
+L,104,nominal,legacy7,stationary,2,43,0.918779,true,15,15,false,false,13.6499,3.2996,0.0170,0.10396,76.971,0.00204,0.038,true,MATCHED
+L,104,nominal,legacy7,stationary,3,68,0.700499,true,12,12,true,true,12.3932,2.8738,0.0162,0.09944,61.589,0.00163,0.033,true,MATCHED
+L,100,stress,legacy7,active,1,18,0.702495,true,-1,1,false,false,32.0309,86.9257,0.0320,0.05592,6.100,0.13568,3.261,true,转向空间不足 · 地图保留
+L,100,stress,legacy7,active,2,43,0.920483,true,-1,14,true,false,94.9826,0.2247,0.4787,2.63707,95.000,0.16820,2.166,true,局部补图结束 · 估计已回位
+L,100,stress,legacy7,active,3,68,0.698455,true,-1,15,true,false,49.1481,0.3301,0.4865,1.81754,83.500,0.15654,3.356,true,局部补图结束 · 估计已回位
+L,100,stress,legacy7,stationary,1,18,0.702495,true,1,1,true,true,7.0314,0.4019,0.0070,0.01872,5.151,0.00272,0.010,true,MATCHED
+L,100,stress,legacy7,stationary,2,43,0.920483,true,14,14,false,false,27.1826,8.3533,0.0305,0.18819,76.947,0.04764,0.717,true,MATCHED
+L,100,stress,legacy7,stationary,3,68,0.699303,true,15,15,false,false,13.6272,9.9306,0.0174,0.20064,87.192,0.00727,0.115,true,MATCHED
+L,101,stress,legacy7,active,1,18,0.695811,true,-1,15,true,false,101.3834,2.3726,0.4695,2.39584,94.100,0.17961,2.828,true,局部补图结束 · 估计已回位
+L,101,stress,legacy7,active,2,43,0.918677,true,-1,6,false,false,158.1342,145.9621,0.1586,0.52343,33.400,0.26520,3.438,true,返程通道不可用，请人工接管 · 地图保留
+L,101,stress,legacy7,active,3,68,0.699203,true,-1,3,true,false,55.3173,0.6683,0.4150,1.40344,32.900,0.12672,1.940,true,局部补图结束 · 估计已回位
+L,101,stress,legacy7,stationary,1,18,0.695811,true,15,15,false,false,29.7234,8.7896,0.0298,0.20598,76.943,0.07016,1.129,true,MATCHED
+L,101,stress,legacy7,stationary,2,43,0.918897,true,6,6,false,true,2.7394,2.8673,0.0162,0.08757,30.791,0.00435,0.031,true,MATCHED
+L,101,stress,legacy7,stationary,3,68,0.699203,true,3,3,true,true,10.3586,0.4318,0.0104,0.04600,15.388,0.00517,0.009,true,MATCHED
+L,102,stress,legacy7,active,1,18,0.698490,true,-1,15,true,false,42.6858,0.0596,0.5219,2.09390,86.000,0.10365,1.925,true,局部补图结束 · 估计已回位
+L,102,stress,legacy7,active,2,43,0.916724,true,-1,3,true,false,91.5928,0.4395,0.2933,1.19792,31.900,0.11186,1.175,true,局部补图结束 · 估计已回位
+L,102,stress,legacy7,active,3,68,0.700419,true,-1,14,true,false,34.7180,0.2307,0.4648,1.92142,84.100,0.17493,4.048,true,局部补图结束 · 估计已回位
+L,102,stress,legacy7,stationary,1,18,0.698490,true,15,15,false,false,27.4025,6.5013,0.0313,0.16927,76.938,0.04754,0.650,true,MATCHED
+L,102,stress,legacy7,stationary,2,43,0.916724,true,3,3,true,true,22.2888,1.0619,0.0223,0.04000,15.389,0.11428,2.844,true,MATCHED
+L,102,stress,legacy7,stationary,3,68,0.700420,true,14,14,false,false,29.4172,6.5714,0.0294,0.19142,76.926,0.08990,1.714,true,MATCHED
+L,103,stress,legacy7,active,1,18,0.693423,true,-1,14,true,false,52.9396,0.7638,0.4555,2.13086,86.000,0.18877,3.591,true,局部补图结束 · 估计已回位
+L,103,stress,legacy7,active,2,43,0.919624,true,-1,9,false,false,455.7138,89.8045,0.4557,1.35599,56.700,0.62591,8.119,true,转向空间不足 · 地图保留
+L,103,stress,legacy7,active,3,68,0.697884,true,-1,15,true,false,105.6984,2.1364,0.4257,2.38660,97.200,0.27349,4.613,true,局部补图结束 · 估计已回位
+L,103,stress,legacy7,stationary,1,18,0.693423,true,14,14,false,false,29.8994,6.0784,0.0328,0.16988,71.806,0.16425,2.743,true,MATCHED
+L,103,stress,legacy7,stationary,2,43,0.919624,true,9,9,false,false,16.8475,5.0868,0.0194,0.12363,46.157,0.00368,0.057,true,MATCHED
+L,103,stress,legacy7,stationary,3,68,0.697884,true,15,15,false,false,16.2129,10.7563,0.0226,0.25962,102.560,0.02980,0.310,true,MATCHED
+L,104,stress,legacy7,active,1,18,0.696303,true,-1,12,false,false,424.0527,173.6849,0.4264,1.03411,55.100,0.52254,5.199,true,返程通道不可用，请人工接管 · 地图保留
+L,104,stress,legacy7,active,2,43,0.918269,true,-1,13,false,false,316.2503,61.2260,0.4787,2.58786,92.300,0.41038,4.394,true,返程通道不可用，请人工接管 · 地图保留
+L,104,stress,legacy7,active,3,68,0.704291,true,-1,12,false,false,494.1571,80.4320,0.5054,1.20829,65.700,0.68470,8.405,true,返程通道不可用，请人工接管 · 地图保留
+L,104,stress,legacy7,stationary,1,18,0.696303,true,12,12,false,false,7.3234,6.9050,0.0139,0.16633,61.554,0.00153,0.074,true,MATCHED
+L,104,stress,legacy7,stationary,2,43,0.918269,true,13,13,false,false,8.9689,5.8019,0.0291,0.15710,66.674,0.00458,0.069,true,MATCHED
+L,104,stress,legacy7,stationary,3,68,0.704291,true,12,12,false,false,30.3310,9.2990,0.0309,0.22991,87.201,0.07792,1.307,true,MATCHED
+T,100,nominal,live3,active,1,17,0.450438,true,-1,9,true,true,25.8527,0.8830,0.4205,1.55531,49.400,0.05842,1.844,true,局部补图结束 · 估计已回位
+T,100,nominal,live3,active,2,38,0.607491,true,-1,5,false,false,490.3560,49.1398,0.4906,0.60517,25.900,0.63759,9.601,true,转向空间不足 · 地图保留
+T,100,nominal,live3,active,3,58,0.449364,true,-1,15,true,false,33.6502,0.2882,0.4136,1.59219,60.800,0.05957,1.679,true,局部补图结束 · 估计已回位
+T,100,nominal,live3,stationary,1,17,0.450438,true,9,9,true,true,20.8053,2.6391,0.0234,0.06276,46.180,0.05512,1.756,true,MATCHED
+T,100,nominal,live3,stationary,2,38,0.607493,true,5,5,true,true,14.0459,1.3885,0.0144,0.04264,25.663,0.00185,0.018,true,MATCHED
+T,100,nominal,live3,stationary,3,58,0.449354,true,15,15,false,false,4.8763,3.7982,0.0112,0.10073,76.975,0.00198,0.043,true,MATCHED
+T,101,nominal,live3,active,1,17,0.449175,true,-1,15,true,true,4.6229,0.5475,0.3124,1.85819,74.900,0.00000,0.000,true,局部补图结束 · 估计已回位
+T,101,nominal,live3,active,2,38,0.606454,true,-1,15,true,true,25.3418,0.7895,0.4943,2.62221,76.600,0.04600,1.315,true,局部补图结束 · 估计已回位
+T,101,nominal,live3,active,3,58,0.448758,true,-1,5,false,false,496.7282,133.4553,0.4967,0.65876,25.200,0.58919,7.466,true,转向空间不足 · 地图保留
+T,101,nominal,live3,stationary,1,17,0.449175,true,15,15,true,false,17.4484,3.2145,0.0180,0.12005,76.977,0.04014,1.148,true,MATCHED
+T,101,nominal,live3,stationary,2,38,0.606454,true,15,15,false,true,28.7413,2.8996,0.0287,0.11763,76.984,0.04932,1.213,true,MATCHED
+T,101,nominal,live3,stationary,3,58,0.448758,true,5,5,true,true,10.7891,0.3368,0.0115,0.04058,25.661,0.00000,0.000,true,MATCHED
+T,102,nominal,live3,active,1,17,0.450237,true,-1,6,true,true,6.8090,0.0397,0.1013,0.52036,28.000,0.00000,0.000,true,局部补图结束 · 估计已回位
+T,102,nominal,live3,active,2,38,0.607324,true,-1,15,true,true,16.1001,1.3070,0.4800,1.90419,76.500,0.00123,0.021,true,局部补图结束 · 估计已回位
+T,102,nominal,live3,active,3,58,0.447975,true,-1,15,true,false,55.8721,0.0723,0.4464,1.73550,65.700,0.09262,1.987,true,局部补图结束 · 估计已回位
+T,102,nominal,live3,stationary,1,17,0.450237,true,6,6,true,true,8.6245,1.5632,0.0086,0.03936,30.786,0.00082,0.020,true,MATCHED
+T,102,nominal,live3,stationary,2,38,0.607299,true,15,15,true,true,8.6362,2.7226,0.0178,0.09705,76.975,0.00334,0.037,true,MATCHED
+T,102,nominal,live3,stationary,3,58,0.447975,true,15,15,true,true,18.9403,2.7973,0.0189,0.10781,76.971,0.00147,0.031,true,MATCHED
+T,103,nominal,live3,active,1,17,0.450615,true,-1,6,true,true,20.0734,0.7975,0.3139,0.96843,31.800,0.08008,2.916,true,局部补图结束 · 估计已回位
+T,103,nominal,live3,active,2,38,0.608662,true,-1,14,false,false,550.3877,45.6128,0.5516,1.77722,64.800,0.70302,10.299,true,转向空间不足 · 地图保留
+T,103,nominal,live3,active,3,58,0.451045,true,-1,4,false,false,486.4091,178.7788,0.4864,0.63299,19.500,0.53350,5.319,true,转向空间不足 · 地图保留
+T,103,nominal,live3,stationary,1,17,0.450615,true,6,6,true,true,10.6815,1.1315,0.0110,0.04011,30.794,0.00000,0.000,true,MATCHED
+T,103,nominal,live3,stationary,2,38,0.608662,true,14,14,true,true,9.2076,2.9675,0.0108,0.10603,71.838,0.00136,0.027,true,MATCHED
+T,103,nominal,live3,stationary,3,58,0.451050,true,4,4,true,true,9.3547,0.9083,0.0094,0.03077,20.522,0.00186,0.011,true,MATCHED
+T,104,nominal,live3,active,1,17,0.450414,true,-1,15,true,true,25.3630,0.1089,0.4991,1.94032,67.300,0.07178,2.551,true,局部补图结束 · 估计已回位
+T,104,nominal,live3,active,2,38,0.607156,true,-1,6,true,true,7.8794,0.2826,0.1813,0.70884,33.900,0.00000,0.000,true,局部补图结束 · 估计已回位
+T,104,nominal,live3,active,3,58,0.450786,true,-1,14,true,false,51.5525,0.5708,0.4937,2.10703,65.900,0.09941,2.420,true,局部补图结束 · 估计已回位
+T,104,nominal,live3,stationary,1,17,0.450414,true,15,15,false,false,3.3489,3.3350,0.0077,0.11674,76.977,0.00336,0.039,true,MATCHED
+T,104,nominal,live3,stationary,2,38,0.607156,true,6,6,true,true,11.4060,1.2664,0.0114,0.03621,30.791,0.00158,0.016,true,MATCHED
+T,104,nominal,live3,stationary,3,58,0.451518,true,14,14,true,false,4.4528,3.3879,0.0160,0.11359,71.847,0.00075,0.038,true,MATCHED
+T,100,stress,live3,active,1,17,0.451045,true,-1,15,true,false,41.3666,2.2149,0.3230,2.25996,79.100,0.13570,3.081,true,局部补图结束 · 估计已回位
+T,100,stress,live3,active,2,38,0.606933,true,-1,15,true,false,35.8181,0.6742,0.3906,2.42860,82.700,0.07277,0.939,true,局部补图结束 · 估计已回位
+T,100,stress,live3,active,3,58,0.448648,true,-1,6,false,false,498.7185,157.6690,0.4987,0.87580,34.400,0.57494,5.220,true,转向空间不足 · 地图保留
+T,100,stress,live3,stationary,1,17,0.451045,true,15,15,false,false,20.5357,9.0136,0.0308,0.18428,76.930,0.06653,1.459,true,MATCHED
+T,100,stress,live3,stationary,2,38,0.606933,true,15,15,false,false,27.1826,8.3533,0.0305,0.18819,76.947,0.04535,0.526,true,MATCHED
+T,100,stress,live3,stationary,3,58,0.453243,true,6,6,true,true,21.8094,2.3269,0.0218,0.07477,30.780,0.15364,3.867,true,MATCHED
+T,101,stress,live3,active,1,17,0.448099,true,-1,15,false,false,493.2817,161.8417,0.5166,1.87690,78.000,0.94364,15.369,true,返程扫掠空间不足，请人工接管 · 地图保留
+T,101,stress,live3,active,2,38,0.606083,true,-1,15,true,true,19.4833,1.5879,0.3193,2.22330,85.300,0.11033,2.272,true,局部补图结束 · 估计已回位
+T,101,stress,live3,active,3,58,0.447303,true,-1,7,false,false,495.5044,174.2256,0.4955,0.88154,35.200,0.57607,5.641,true,转向空间不足 · 地图保留
+T,101,stress,live3,stationary,1,17,0.448099,true,15,15,false,false,29.7234,8.7896,0.0298,0.20598,76.943,0.07921,1.348,true,MATCHED
+T,101,stress,live3,stationary,2,38,0.606084,true,15,15,false,false,50.1823,6.7350,0.0502,0.20449,76.951,0.07297,1.036,true,MATCHED
+T,101,stress,live3,stationary,3,58,0.447303,true,7,7,true,true,21.6552,1.6869,0.0228,0.08826,35.901,0.15299,3.263,true,MATCHED
+T,102,stress,live3,active,1,17,0.451078,true,-1,15,true,false,37.4359,1.2353,0.3170,1.93167,78.300,0.18196,4.183,true,局部补图结束 · 估计已回位
+T,102,stress,live3,active,2,38,0.607268,true,-1,15,true,false,35.2727,4.5360,0.3130,2.56682,92.100,0.06163,1.095,true,局部补图结束 · 估计已回位
+T,102,stress,live3,active,3,58,0.448398,true,-1,12,true,true,15.1944,1.3375,0.4710,1.96118,61.000,0.00271,0.014,true,局部补图结束 · 估计已回位
+T,102,stress,live3,stationary,1,17,0.451078,true,15,15,false,false,27.4025,6.5013,0.0313,0.16927,76.938,0.04841,0.661,true,MATCHED
+T,102,stress,live3,stationary,2,38,0.607268,true,15,15,false,false,12.2596,7.5343,0.0340,0.17157,76.925,0.00204,0.080,true,MATCHED
+T,102,stress,live3,stationary,3,58,0.448398,true,12,12,false,false,23.2357,5.0146,0.0250,0.15842,61.552,0.05567,0.960,true,MATCHED
+T,103,stress,live3,active,1,17,0.452724,true,-1,15,true,false,49.6446,0.7286,0.2326,1.96263,82.900,0.15357,3.702,true,局部补图结束 · 估计已回位
+T,103,stress,live3,active,2,38,0.608538,true,-1,6,true,false,84.6475,1.1734,0.4492,1.24950,38.000,0.10618,1.223,true,局部补图结束 · 估计已回位
+T,103,stress,live3,active,3,58,0.452656,true,-1,13,true,true,15.7540,0.6343,0.4866,2.01456,78.600,0.00155,0.010,true,局部补图结束 · 估计已回位
+T,103,stress,live3,stationary,1,17,0.452724,true,15,15,false,false,39.9290,5.8418,0.0399,0.18372,76.943,0.09975,1.860,true,MATCHED
+T,103,stress,live3,stationary,2,38,0.608538,true,6,6,true,true,7.0999,1.7581,0.0129,0.08846,30.785,0.00347,0.017,true,MATCHED
+T,103,stress,live3,stationary,3,58,0.452656,true,13,13,false,false,12.9718,9.9806,0.0229,0.23774,92.300,0.00806,0.114,true,MATCHED
+T,104,stress,live3,active,1,17,0.451933,true,-1,14,true,true,24.7292,1.1590,0.3060,2.28670,78.100,0.04097,0.712,true,局部补图结束 · 估计已回位
+T,104,stress,live3,active,2,38,0.607378,true,-1,15,true,true,27.6962,0.5015,0.2070,1.61994,78.500,0.14238,3.179,true,局部补图结束 · 估计已回位
+T,104,stress,live3,active,3,58,0.450054,true,-1,15,true,false,79.4285,0.1369,0.3824,2.51828,78.300,0.12543,1.832,true,局部补图结束 · 估计已回位
+T,104,stress,live3,stationary,1,17,0.451933,true,14,14,false,false,15.4887,7.7115,0.0176,0.19473,71.815,0.00909,0.090,true,MATCHED
+T,104,stress,live3,stationary,2,38,0.607378,true,15,15,false,false,23.6091,7.6753,0.0351,0.20024,82.037,0.04333,0.689,true,MATCHED
+T,104,stress,live3,stationary,3,58,0.450054,true,15,15,false,false,5.9121,8.8421,0.0283,0.20541,76.939,0.01072,0.102,true,MATCHED
+T,100,nominal,legacy7,active,1,17,0.450438,true,-1,9,false,false,495.7247,2.2815,0.4957,0.97083,37.800,0.73901,14.945,true,转向空间不足 · 地图保留
+T,100,nominal,legacy7,active,2,38,0.608486,true,-1,15,true,true,6.5802,0.7502,0.4570,2.58702,82.200,0.00123,0.008,true,局部补图结束 · 估计已回位
+T,100,nominal,legacy7,active,3,58,0.449355,true,-1,12,true,true,26.5051,0.7209,0.2188,0.89115,46.700,0.05460,1.481,true,局部补图结束 · 估计已回位
+T,100,nominal,legacy7,stationary,1,17,0.450438,true,9,9,true,true,20.8053,2.6391,0.0234,0.06276,46.180,0.05512,1.756,true,MATCHED
+T,100,nominal,legacy7,stationary,2,38,0.607493,true,15,15,true,false,4.9008,3.0812,0.0171,0.11162,76.984,0.00130,0.037,true,MATCHED
+T,100,nominal,legacy7,stationary,3,58,0.449352,true,12,12,false,false,8.1943,3.5048,0.0112,0.07913,61.578,0.00061,0.040,true,MATCHED
+T,101,nominal,legacy7,active,1,17,0.449175,true,-1,12,false,false,438.4696,49.7812,0.4385,1.44676,53.700,0.57199,9.398,true,转向空间不足 · 地图保留
+T,101,nominal,legacy7,active,2,38,0.606454,true,-1,15,true,false,41.9014,1.7666,0.5093,2.05056,72.700,0.09282,3.016,true,局部补图结束 · 估计已回位
+T,101,nominal,legacy7,active,3,58,0.448758,true,-1,14,true,true,29.3720,0.2402,0.4199,1.69999,67.300,0.04391,0.897,true,局部补图结束 · 估计已回位
+T,101,nominal,legacy7,stationary,1,17,0.449175,true,12,12,true,true,22.6631,2.3786,0.0231,0.09468,61.583,0.06659,2.000,true,MATCHED
+T,101,nominal,legacy7,stationary,2,38,0.606454,true,15,15,false,true,28.7413,2.8996,0.0287,0.11763,76.984,0.04932,1.213,true,MATCHED
+T,101,nominal,legacy7,stationary,3,58,0.448758,true,14,14,false,false,5.9497,3.0063,0.0072,0.10364,71.839,0.00143,0.032,true,MATCHED
+T,102,nominal,legacy7,active,1,17,0.450237,true,-1,15,true,true,20.0963,1.0953,0.4048,2.04609,69.000,0.09179,3.577,true,局部补图结束 · 估计已回位
+T,102,nominal,legacy7,active,2,38,0.608524,true,-1,5,false,false,399.0660,39.8988,0.4039,0.52262,26.000,0.54514,9.883,true,转向空间不足 · 地图保留
+T,102,nominal,legacy7,active,3,58,0.447975,true,-1,3,false,false,490.5080,150.6960,0.4905,0.61466,18.400,0.57757,6.576,true,转向空间不足 · 地图保留
+T,102,nominal,legacy7,stationary,1,17,0.450237,true,15,15,true,true,16.5260,2.4865,0.0175,0.09733,76.979,0.00221,0.031,true,MATCHED
+T,102,nominal,legacy7,stationary,2,38,0.607308,true,5,5,true,true,18.4834,1.1712,0.0185,0.03374,25.662,0.05669,1.991,true,MATCHED
+T,102,nominal,legacy7,stationary,3,58,0.447975,true,3,3,true,true,8.6393,0.5311,0.0086,0.02406,15.401,0.00000,0.000,true,MATCHED
+T,103,nominal,legacy7,active,1,17,0.450615,true,-1,12,false,false,497.3804,65.3356,0.4974,1.26054,52.400,0.68506,11.990,true,返程通道不可用，请人工接管 · 地图保留
+T,103,nominal,legacy7,active,2,38,0.608662,true,-1,15,true,false,30.8503,0.5817,0.4466,1.69293,71.000,0.08758,3.337,true,局部补图结束 · 估计已回位
+T,103,nominal,legacy7,active,3,58,0.451050,true,-1,0,false,true,0.0000,0.0000,0.0000,0.00000,2.400,0.00000,0.000,true,转向空间不足 · 地图保留
+T,103,nominal,legacy7,stationary,1,17,0.450615,true,12,12,true,true,10.1030,2.3875,0.0133,0.08733,61.578,0.00140,0.022,true,MATCHED
+T,103,nominal,legacy7,stationary,2,38,0.608662,true,15,15,true,true,9.4158,2.8364,0.0119,0.11353,76.972,0.00227,0.026,true,MATCHED
+T,103,nominal,legacy7,stationary,3,58,0.451050,false,0,0,false,false,0.0000,0.0000,0.0000,0.00000,0.000,0.00000,0.000,true,NO_MATCH_BUDGET
+T,104,nominal,legacy7,active,1,17,0.450414,true,-1,12,false,false,79.8618,27.5073,0.4591,1.52227,51.600,0.10777,2.079,true,返程通道不可用，请人工接管 · 地图保留
+T,104,nominal,legacy7,active,2,38,0.607156,true,-1,6,true,true,14.3434,0.0782,0.4711,1.40928,43.900,0.00000,0.000,true,局部补图结束 · 估计已回位
+T,104,nominal,legacy7,active,3,58,0.451518,true,-1,15,true,false,63.3206,3.0735,0.4949,1.90123,70.000,0.09100,1.824,true,局部补图结束 · 估计已回位
+T,104,nominal,legacy7,stationary,1,17,0.450414,true,12,12,true,true,8.6185,2.5859,0.0086,0.09525,61.582,0.00126,0.031,true,MATCHED
+T,104,nominal,legacy7,stationary,2,38,0.607156,true,6,6,true,true,11.4060,1.2664,0.0114,0.03621,30.791,0.00158,0.016,true,MATCHED
+T,104,nominal,legacy7,stationary,3,58,0.451518,true,15,15,true,false,12.6404,3.6244,0.0160,0.12203,76.982,0.00101,0.041,true,MATCHED
+T,100,stress,legacy7,active,1,17,0.451045,true,-1,15,true,false,78.8255,1.2985,0.3540,2.67794,81.700,0.22269,2.939,true,局部补图结束 · 估计已回位
+T,100,stress,legacy7,active,2,38,0.606933,true,-1,6,false,false,467.6548,39.0511,0.4677,0.89855,35.600,0.69036,9.916,true,转向空间不足 · 地图保留
+T,100,stress,legacy7,active,3,58,0.448648,true,-1,3,false,false,327.8852,116.6712,0.3279,0.56002,19.300,0.00000,0.000,false,车端已停车 · 障碍停车 · 地图保留
+T,100,stress,legacy7,stationary,1,17,0.451045,true,15,15,false,false,20.5357,9.0136,0.0308,0.18428,76.930,0.06653,1.459,true,MATCHED
+T,100,stress,legacy7,stationary,2,38,0.606933,true,6,6,false,false,22.2663,3.4441,0.0285,0.08681,30.778,0.08307,2.026,true,MATCHED
+T,100,stress,legacy7,stationary,3,58,0.448648,true,3,3,true,true,7.1058,1.0702,0.0107,0.03879,15.391,0.00490,0.013,true,MATCHED
+T,101,stress,legacy7,active,1,17,0.448099,true,-1,15,true,false,49.1903,2.8645,0.4346,2.76701,91.700,0.14667,2.366,true,局部补图结束 · 估计已回位
+T,101,stress,legacy7,active,2,38,0.606083,true,-1,6,false,false,438.2057,96.3258,0.4382,0.84240,34.600,0.69857,9.647,true,返程通道不可用，请人工接管 · 地图保留
+T,101,stress,legacy7,active,3,58,0.450112,true,-1,14,true,false,46.9857,0.3558,0.3740,1.96249,75.700,0.16505,3.537,true,局部补图结束 · 估计已回位
+T,101,stress,legacy7,stationary,1,17,0.448099,true,15,15,false,false,29.7234,8.7896,0.0298,0.20598,76.943,0.07921,1.348,true,MATCHED
+T,101,stress,legacy7,stationary,2,38,0.606084,true,6,6,false,true,2.7394,2.8673,0.0162,0.08757,30.791,0.00435,0.032,true,MATCHED
+T,101,stress,legacy7,stationary,3,58,0.447303,true,14,14,false,false,1.6853,7.1508,0.0157,0.18239,71.796,0.00766,0.077,true,MATCHED
+T,102,stress,legacy7,active,1,17,0.451078,true,-1,9,false,false,503.1098,9.7631,0.5031,1.21488,47.700,0.92722,14.932,true,转向空间不足 · 地图保留
+T,102,stress,legacy7,active,2,38,0.607268,true,-1,13,false,false,521.2163,106.9168,0.5212,1.63115,68.700,0.71924,9.453,true,转向空间不足 · 地图保留
+T,102,stress,legacy7,active,3,58,0.448398,true,-1,9,false,false,520.5771,29.4854,0.5271,1.25421,45.800,0.61237,5.407,true,返程通道不可用，请人工接管 · 地图保留
+T,102,stress,legacy7,stationary,1,17,0.451078,true,9,9,false,false,17.8257,4.4245,0.0317,0.10524,46.149,0.00270,0.056,true,MATCHED
+T,102,stress,legacy7,stationary,2,38,0.607268,true,13,13,false,false,17.9144,7.7492,0.0340,0.14937,66.676,0.02836,0.329,true,MATCHED
+T,102,stress,legacy7,stationary,3,58,0.448398,true,9,9,false,false,5.9070,3.6765,0.0152,0.11926,46.156,0.00094,0.040,true,MATCHED
+T,103,stress,legacy7,active,1,17,0.452724,true,-1,15,true,false,33.5000,0.3588,0.4661,2.44452,80.200,0.08199,1.323,true,局部补图结束 · 估计已回位
+T,103,stress,legacy7,active,2,38,0.608538,true,-1,12,false,false,533.9739,141.2614,0.5340,2.38946,76.800,0.76273,8.618,true,转向空间不足 · 地图保留
+T,103,stress,legacy7,active,3,58,0.452656,true,-1,14,true,false,40.3541,1.8559,0.4819,2.35161,84.400,0.08602,1.441,true,局部补图结束 · 估计已回位
+T,103,stress,legacy7,stationary,1,17,0.452724,true,15,15,false,false,39.9290,5.8418,0.0399,0.18372,76.943,0.09975,1.860,true,MATCHED
+T,103,stress,legacy7,stationary,2,38,0.608538,true,12,12,false,false,4.3326,5.8811,0.0138,0.16255,61.541,0.00216,0.063,true,MATCHED
+T,103,stress,legacy7,stationary,3,58,0.452656,true,14,14,false,false,21.3006,9.1152,0.0290,0.22628,87.169,0.03791,0.660,true,MATCHED
+T,104,stress,legacy7,active,1,17,0.451933,true,-1,14,true,false,31.9937,0.3984,0.3553,2.57000,78.000,0.14227,3.060,true,局部补图结束 · 估计已回位
+T,104,stress,legacy7,active,2,38,0.607378,true,-1,15,true,false,121.3123,0.7515,0.4876,2.28873,84.100,0.25495,3.870,true,局部补图结束 · 估计已回位
+T,104,stress,legacy7,active,3,58,0.450054,true,-1,10,false,false,493.1404,89.2745,0.4965,1.39335,53.700,0.64316,6.866,true,转向空间不足 · 地图保留
+T,104,stress,legacy7,stationary,1,17,0.451933,true,14,14,false,false,15.4887,7.7115,0.0176,0.19473,71.815,0.00909,0.090,true,MATCHED
+T,104,stress,legacy7,stationary,2,38,0.607378,true,15,15,false,false,23.6091,7.6753,0.0351,0.20024,82.037,0.04333,0.689,true,MATCHED
+T,104,stress,legacy7,stationary,3,58,0.450054,true,10,10,false,false,28.0850,5.1039,0.0318,0.14709,51.296,0.03176,0.238,true,MATCHED
+slant,100,nominal,live3,active,1,14,0.489557,true,-1,15,true,false,33.4535,0.7582,0.3465,1.92355,91.300,0.08549,2.409,true,局部补图结束 · 估计已回位
+slant,100,nominal,live3,active,2,34,0.649125,true,-1,3,true,true,11.9742,0.1385,0.4058,1.12100,30.600,0.00000,0.000,true,局部补图结束 · 估计已回位
+slant,100,nominal,live3,active,3,53,0.468886,true,-1,15,true,true,15.2745,0.2851,0.3391,1.82206,91.200,0.00000,0.000,true,局部补图结束 · 估计已回位
+slant,100,nominal,live3,stationary,1,14,0.489557,true,15,15,false,false,13.0651,3.7349,0.0197,0.10378,76.974,0.00141,0.042,true,MATCHED
+slant,100,nominal,live3,stationary,2,34,0.649123,true,3,3,true,true,7.9046,0.7211,0.0081,0.02857,15.402,0.00213,0.008,true,MATCHED
+slant,100,nominal,live3,stationary,3,53,0.468624,true,15,15,false,false,4.8763,3.7982,0.0112,0.10073,76.975,0.00198,0.041,true,MATCHED
+slant,101,nominal,live3,active,1,14,0.487279,true,-1,15,false,false,392.3206,37.9232,0.4923,1.74907,83.300,0.41344,3.885,true,返程通道不可用，请人工接管 · 地图保留
+slant,101,nominal,live3,active,2,34,0.649449,true,-1,0,false,true,0.0000,0.0000,0.0000,0.00000,2.300,0.00000,0.000,true,转向空间不足 · 地图保留
+slant,101,nominal,live3,active,3,53,0.467039,true,-1,9,true,true,7.6969,0.1908,0.1480,0.92138,52.900,0.00000,0.000,true,局部补图结束 · 估计已回位
+slant,101,nominal,live3,stationary,1,14,0.487279,true,15,15,true,false,17.4484,3.2145,0.0180,0.12005,76.977,0.00150,0.032,true,MATCHED
+slant,101,nominal,live3,stationary,2,34,0.648652,false,0,0,false,false,0.0000,0.0000,0.0000,0.00000,0.000,0.00000,0.000,true,NO_MATCH_BUDGET
+slant,101,nominal,live3,stationary,3,53,0.467039,true,9,9,true,true,6.5255,1.5111,0.0076,0.06380,46.185,0.00109,0.017,true,MATCHED
+slant,102,nominal,live3,active,1,14,0.489747,true,-1,15,true,false,45.5014,0.4867,0.2863,1.77207,94.500,0.05642,0.916,true,局部补图结束 · 估计已回位
+slant,102,nominal,live3,active,2,34,0.650335,true,-1,6,false,false,491.3463,81.4707,0.4913,0.77946,39.200,0.60327,8.485,true,返程通道不可用，请人工接管 · 地图保留
+slant,102,nominal,live3,active,3,53,0.464417,true,-1,6,false,false,123.4415,19.5423,0.1315,0.49436,35.000,0.19855,4.190,true,转向空间不足 · 地图保留
+slant,102,nominal,live3,stationary,1,14,0.489747,true,15,15,true,true,16.5260,2.4865,0.0175,0.09733,76.979,0.00221,0.030,true,MATCHED
+slant,102,nominal,live3,stationary,2,34,0.650335,true,6,6,true,true,17.5179,1.2926,0.0186,0.03712,30.792,0.05967,1.971,true,MATCHED
+slant,102,nominal,live3,stationary,3,53,0.464417,true,6,6,true,true,12.6111,0.7282,0.0142,0.04157,30.794,0.00282,0.008,true,MATCHED
+slant,103,nominal,live3,active,1,14,0.488531,true,-1,15,true,true,10.6601,0.8216,0.1468,1.47919,93.200,0.00165,0.014,true,局部补图结束 · 估计已回位
+slant,103,nominal,live3,active,2,34,0.649387,true,-1,3,true,true,20.6364,0.3926,0.4084,1.13076,30.300,0.07537,2.977,true,局部补图结束 · 估计已回位
+slant,103,nominal,live3,active,3,53,0.468306,true,-1,15,true,true,5.1246,0.8821,0.1390,1.41011,84.600,0.00244,0.008,true,局部补图结束 · 估计已回位
+slant,103,nominal,live3,stationary,1,14,0.488531,true,15,15,true,true,20.8634,2.2489,0.0228,0.10744,76.985,0.06649,1.894,true,MATCHED
+slant,103,nominal,live3,stationary,2,34,0.649387,true,3,3,true,true,9.9576,0.7651,0.0100,0.02852,15.400,0.00107,0.009,true,MATCHED
+slant,103,nominal,live3,stationary,3,53,0.468667,true,15,15,false,false,11.8844,4.3726,0.0173,0.15190,102.628,0.00046,0.047,true,MATCHED
+slant,104,nominal,live3,active,1,14,0.491602,true,-1,14,true,false,34.8718,0.4769,0.1800,1.48379,89.300,0.09820,3.612,true,局部补图结束 · 估计已回位
+slant,104,nominal,live3,active,2,34,0.649820,true,-1,3,false,false,495.1653,85.0178,0.4952,0.64710,22.400,0.63333,10.808,true,转向空间不足 · 地图保留
+slant,104,nominal,live3,active,3,53,0.466054,true,-1,0,false,true,0.0000,0.0000,0.0000,0.00000,4.400,0.00000,0.000,true,转向空间不足 · 地图保留
+slant,104,nominal,live3,stationary,1,14,0.491602,true,14,14,false,false,5.0095,3.1735,0.0082,0.11320,71.850,0.00132,0.035,true,MATCHED
+slant,104,nominal,live3,stationary,2,34,0.649815,true,3,3,true,true,5.0147,0.8366,0.0099,0.02011,15.398,0.00167,0.010,true,MATCHED
+slant,104,nominal,live3,stationary,3,53,0.466050,false,0,0,false,false,0.0000,0.0000,0.0000,0.00000,0.000,0.00000,0.000,true,NO_MATCH_BUDGET
+slant,100,stress,live3,active,1,14,0.488130,true,-1,0,false,true,0.0000,0.0000,0.0000,0.00000,2.200,0.00000,0.000,true,转向空间不足 · 地图保留
+slant,100,stress,live3,active,2,34,0.649130,true,-1,9,false,false,487.5009,130.6125,0.4916,1.19099,59.100,0.67836,8.371,true,转向空间不足 · 地图保留
+slant,100,stress,live3,active,3,53,0.465315,true,-1,9,true,true,27.2420,2.3500,0.1954,1.46657,56.700,0.08325,1.434,true,局部补图结束 · 估计已回位
+slant,100,stress,live3,stationary,1,14,0.488130,false,0,0,false,false,0.0000,0.0000,0.0000,0.00000,0.000,0.00000,0.000,true,NO_MATCH_BUDGET
+slant,100,stress,live3,stationary,2,34,0.649130,true,9,9,false,false,30.1532,4.8023,0.0310,0.11813,46.170,0.08790,2.035,true,MATCHED
+slant,100,stress,live3,stationary,3,53,0.465314,true,9,9,false,false,27.7579,4.5857,0.0296,0.10838,46.169,0.17544,3.849,true,MATCHED
+slant,101,stress,live3,active,1,14,0.490424,true,-1,13,false,false,335.6444,132.5996,0.3370,1.46912,79.000,0.42387,5.106,true,转向空间不足 · 地图保留
+slant,101,stress,live3,active,2,34,0.647496,true,-1,15,true,true,21.8117,2.4926,0.3611,1.66419,87.000,0.15362,3.758,true,局部补图结束 · 估计已回位
+slant,101,stress,live3,active,3,53,0.467684,true,-1,6,false,false,98.7777,59.9269,0.1572,0.89894,38.500,0.16972,2.220,true,转向空间不足 · 地图保留
+slant,101,stress,live3,stationary,1,14,0.490424,true,13,13,false,false,33.4284,7.9107,0.0370,0.19273,71.824,0.08599,1.387,true,MATCHED
+slant,101,stress,live3,stationary,2,34,0.647496,true,15,15,false,false,51.7319,7.8637,0.0517,0.21096,82.077,0.09236,1.530,true,MATCHED
+slant,101,stress,live3,stationary,3,53,0.465922,true,6,6,true,true,21.6552,1.6869,0.0228,0.08826,35.901,0.13172,2.998,true,MATCHED
+slant,102,stress,live3,active,1,14,0.489371,true,-1,15,true,true,7.5731,1.3783,0.1723,1.99317,91.800,0.00229,0.020,true,局部补图结束 · 估计已回位
+slant,102,stress,live3,active,2,34,0.650340,true,-1,3,true,false,89.9809,0.7287,0.4001,1.80208,41.500,0.09715,0.720,true,局部补图结束 · 估计已回位
+slant,102,stress,live3,active,3,53,0.461737,true,-1,13,true,false,35.1537,1.5778,0.2146,2.11004,90.700,0.17383,3.702,true,局部补图结束 · 估计已回位
+slant,102,stress,live3,stationary,1,14,0.489371,true,15,15,false,false,24.2505,6.9054,0.0294,0.18056,82.064,0.03318,0.326,true,MATCHED
+slant,102,stress,live3,stationary,2,34,0.650340,true,3,3,true,true,22.2888,1.0619,0.0223,0.04000,15.389,0.10635,2.578,true,MATCHED
+slant,102,stress,live3,stationary,3,53,0.461737,true,13,13,false,false,28.7320,5.4062,0.0287,0.16757,66.673,0.07441,1.552,true,MATCHED
+slant,103,stress,live3,active,1,14,0.491615,true,-1,14,true,true,5.1401,0.2595,0.2347,1.79887,89.500,0.00000,0.000,true,局部补图结束 · 估计已回位
+slant,103,stress,live3,active,2,34,0.653626,true,-1,13,false,false,487.6592,159.9055,0.4914,1.39950,80.300,0.69911,8.631,true,转向空间不足 · 地图保留
+slant,103,stress,live3,active,3,53,0.467027,true,-1,8,false,false,248.7740,90.7256,0.3017,0.88714,52.000,0.29099,2.779,true,返程通道不可用，请人工接管 · 地图保留
+slant,103,stress,live3,stationary,1,14,0.491615,true,14,14,false,false,29.8994,6.0784,0.0328,0.16988,71.806,0.08692,1.668,true,MATCHED
+slant,103,stress,live3,stationary,2,34,0.653626,true,13,13,false,false,15.1881,6.4452,0.0152,0.17939,66.665,0.03276,0.482,true,MATCHED
+slant,103,stress,live3,stationary,3,53,0.467027,true,8,8,false,false,17.3964,4.4061,0.0250,0.13226,51.285,0.00400,0.056,true,MATCHED
+slant,104,stress,live3,active,1,14,0.491379,true,-1,6,false,false,144.4249,158.9308,0.1467,0.59514,35.600,0.20129,2.740,true,返程通道不可用，请人工接管 · 地图保留
+slant,104,stress,live3,active,2,34,0.651678,true,-1,6,false,false,337.5374,63.6997,0.4404,1.02468,38.200,0.44018,4.600,true,返程扫掠空间不足，请人工接管 · 地图保留
+slant,104,stress,live3,active,3,53,0.465196,true,-1,3,false,false,133.2575,27.2547,0.1333,0.39954,22.700,0.25869,4.480,true,转向空间不足 · 地图保留
+slant,104,stress,live3,stationary,1,14,0.491379,true,6,6,false,false,2.7706,4.0201,0.0139,0.08684,30.790,0.00050,0.044,true,MATCHED
+slant,104,stress,live3,stationary,2,34,0.651678,true,6,6,true,false,20.7343,3.0680,0.0207,0.06538,30.776,0.03326,0.358,true,MATCHED
+slant,104,stress,live3,stationary,3,53,0.465196,true,3,3,true,true,16.7065,1.5688,0.0167,0.04946,15.392,0.02637,0.248,true,MATCHED
+slant,100,nominal,legacy7,active,1,14,0.489557,true,-1,15,true,false,50.1440,1.0031,0.4794,2.18567,100.000,0.06663,1.061,true,局部补图结束 · 估计已回位
+slant,100,nominal,legacy7,active,2,34,0.649125,true,-1,3,true,true,12.6670,0.5827,0.4084,1.13020,31.100,0.00204,0.009,true,局部补图结束 · 估计已回位
+slant,100,nominal,legacy7,active,3,53,0.468885,true,-1,6,false,false,208.7789,9.8509,0.2088,0.56908,36.300,0.27233,4.750,true,转向空间不足 · 地图保留
+slant,100,nominal,legacy7,stationary,1,14,0.489557,true,15,15,false,false,13.0651,3.7349,0.0197,0.10378,76.974,0.00141,0.042,true,MATCHED
+slant,100,nominal,legacy7,stationary,2,34,0.649123,true,3,3,true,true,7.9046,0.7211,0.0081,0.02857,15.402,0.00213,0.008,true,MATCHED
+slant,100,nominal,legacy7,stationary,3,53,0.468624,true,6,6,true,true,11.0453,1.1744,0.0113,0.04334,30.794,0.00127,0.012,true,MATCHED
+slant,101,nominal,legacy7,active,1,14,0.487279,true,-1,15,true,true,29.8025,1.2277,0.3316,1.86988,98.300,0.07524,2.549,true,局部补图结束 · 估计已回位
+slant,101,nominal,legacy7,active,2,34,0.648652,true,-1,5,false,false,491.6557,176.8836,0.4917,0.65247,30.700,0.57908,7.661,true,转向空间不足 · 地图保留
+slant,101,nominal,legacy7,active,3,53,0.467039,true,-1,15,true,false,10.6625,3.4068,0.2012,1.36418,88.500,0.00256,0.039,true,局部补图结束 · 估计已回位
+slant,101,nominal,legacy7,stationary,1,14,0.487279,true,15,15,true,false,17.4484,3.2145,0.0180,0.12005,76.977,0.00150,0.032,true,MATCHED
+slant,101,nominal,legacy7,stationary,2,34,0.648652,true,5,5,true,true,2.3817,0.8417,0.0090,0.04421,25.666,0.00109,0.013,true,MATCHED
+slant,101,nominal,legacy7,stationary,3,53,0.467039,true,15,15,false,true,9.3019,2.8508,0.0093,0.10866,76.966,0.00179,0.032,true,MATCHED
+slant,102,nominal,legacy7,active,1,14,0.489747,true,-1,15,true,false,37.5276,0.1134,0.3032,1.49744,91.200,0.04633,0.645,true,局部补图结束 · 估计已回位
+slant,102,nominal,legacy7,active,2,34,0.650335,true,-1,3,false,false,495.7791,125.4797,0.4958,0.62953,21.800,0.61441,8.199,true,转向空间不足 · 地图保留
+slant,102,nominal,legacy7,active,3,53,0.464417,true,-1,14,false,false,352.0760,28.3192,0.3521,0.78769,75.900,0.51422,9.909,true,转向空间不足 · 地图保留
+slant,102,nominal,legacy7,stationary,1,14,0.489747,true,15,15,true,true,16.5260,2.4865,0.0175,0.09733,76.979,0.00221,0.030,true,MATCHED
+slant,102,nominal,legacy7,stationary,2,34,0.650335,true,3,3,true,true,11.6706,0.3949,0.0117,0.02206,15.396,0.00000,0.000,true,MATCHED
+slant,102,nominal,legacy7,stationary,3,53,0.464417,true,14,14,true,true,20.3464,2.8640,0.0205,0.09920,71.843,0.06080,1.828,true,MATCHED
+slant,103,nominal,legacy7,active,1,14,0.488531,true,-1,15,true,true,20.8271,1.8334,0.4306,2.01993,104.400,0.07004,2.226,true,局部补图结束 · 估计已回位
+slant,103,nominal,legacy7,active,2,34,0.649387,true,-1,9,true,true,25.3657,0.2631,0.5008,1.74339,63.700,0.11284,3.884,true,局部补图结束 · 估计已回位
+slant,103,nominal,legacy7,active,3,53,0.468691,true,-1,13,false,false,499.3726,12.0610,0.4994,1.27509,71.100,0.75017,15.069,true,转向空间不足 · 地图保留
+slant,103,nominal,legacy7,stationary,1,14,0.488531,true,15,15,true,true,20.8634,2.2489,0.0228,0.10744,76.985,0.06649,1.894,true,MATCHED
+slant,103,nominal,legacy7,stationary,2,34,0.649387,true,9,9,true,true,11.0589,2.2050,0.0122,0.06927,46.185,0.00201,0.025,true,MATCHED
+slant,103,nominal,legacy7,stationary,3,53,0.468605,true,13,13,false,false,12.7052,3.6510,0.0151,0.12454,82.099,0.00223,0.039,true,MATCHED
+slant,104,nominal,legacy7,active,1,14,0.491602,true,-1,12,true,true,19.3871,0.6661,0.4195,1.91310,86.000,0.00103,0.008,true,局部补图结束 · 估计已回位
+slant,104,nominal,legacy7,active,2,34,0.649820,true,-1,8,false,false,441.3935,175.9136,0.4481,0.86757,49.100,0.50005,6.067,true,转向空间不足 · 地图保留
+slant,104,nominal,legacy7,active,3,53,0.466048,true,-1,13,false,false,375.2235,16.4111,0.3761,1.04329,70.600,0.54155,10.264,true,转向空间不足 · 地图保留
+slant,104,nominal,legacy7,stationary,1,14,0.491602,true,12,12,true,true,8.6185,2.5859,0.0086,0.09525,61.582,0.00126,0.029,true,MATCHED
+slant,104,nominal,legacy7,stationary,2,34,0.649820,true,8,8,true,true,6.8734,1.4502,0.0131,0.04458,41.050,0.00162,0.019,true,MATCHED
+slant,104,nominal,legacy7,stationary,3,53,0.466049,true,13,13,false,false,15.1461,3.7436,0.0160,0.12631,82.111,0.00086,0.041,true,MATCHED
+slant,100,stress,legacy7,active,1,14,0.488130,true,-1,4,false,false,215.1868,119.0809,0.2182,0.47770,24.400,0.30358,4.127,true,转向空间不足 · 地图保留
+slant,100,stress,legacy7,active,2,34,0.649130,true,-1,3,false,false,481.5916,112.8781,0.4816,0.73046,24.200,0.73374,8.930,true,转向空间不足 · 地图保留
+slant,100,stress,legacy7,active,3,53,0.465313,true,-1,14,false,false,467.1800,26.3279,0.4695,1.42140,77.800,0.70388,10.018,true,转向空间不足 · 地图保留
+slant,100,stress,legacy7,stationary,1,14,0.488130,true,4,4,false,false,39.7416,3.1409,0.0397,0.06527,25.638,0.27217,5.986,true,MATCHED
+slant,100,stress,legacy7,stationary,2,34,0.649130,true,3,3,true,true,14.8246,1.7287,0.0155,0.05174,15.400,0.00358,0.026,true,MATCHED
+slant,100,stress,legacy7,stationary,3,53,0.465320,true,14,14,false,false,6.8934,8.0618,0.0140,0.15646,71.796,0.01123,0.088,true,MATCHED
+slant,101,stress,legacy7,active,1,14,0.490424,true,-1,14,true,false,44.7424,4.0772,0.2256,1.65181,93.400,0.17589,4.036,true,局部补图结束 · 估计已回位
+slant,101,stress,legacy7,active,2,34,0.647496,true,-1,3,true,false,84.9967,1.7868,0.4417,1.47017,32.000,0.11960,1.460,true,局部补图结束 · 估计已回位
+slant,101,stress,legacy7,active,3,53,0.465922,true,-1,14,true,false,43.5413,1.2189,0.2765,2.00736,92.800,0.14807,3.402,true,局部补图结束 · 估计已回位
+slant,101,stress,legacy7,stationary,1,14,0.490424,true,14,14,false,false,29.7234,8.7896,0.0298,0.20598,76.943,0.07753,1.360,true,MATCHED
+slant,101,stress,legacy7,stationary,2,34,0.647496,true,3,3,true,true,11.4167,1.4432,0.0114,0.03863,15.403,0.00493,0.022,true,MATCHED
+slant,101,stress,legacy7,stationary,3,53,0.465922,true,14,14,false,false,23.8345,8.0161,0.0238,0.20774,82.046,0.11971,2.697,true,MATCHED
+slant,102,stress,legacy7,active,1,14,0.489371,true,-1,3,false,false,194.2281,66.6073,0.1942,0.44912,21.900,0.30227,4.393,true,转向空间不足 · 地图保留
+slant,102,stress,legacy7,active,2,34,0.650340,true,-1,6,true,false,39.2171,0.7209,0.3109,1.24020,41.400,0.10898,2.103,true,局部补图结束 · 估计已回位
+slant,102,stress,legacy7,active,3,53,0.461737,true,-1,7,false,false,137.5599,5.6514,0.1462,0.59106,38.700,0.27783,4.248,true,转向空间不足 · 地图保留
+slant,102,stress,legacy7,stationary,1,14,0.489371,true,3,3,true,true,6.3333,1.2791,0.0063,0.03589,15.399,0.00259,0.019,true,MATCHED
+slant,102,stress,legacy7,stationary,2,34,0.650340,true,6,6,false,false,35.1220,3.7029,0.0367,0.06754,30.776,0.11681,1.963,true,MATCHED
+slant,102,stress,legacy7,stationary,3,53,0.461737,true,7,7,true,false,16.8630,3.0088,0.0213,0.09411,35.914,0.20177,4.199,true,MATCHED
+slant,103,stress,legacy7,active,1,14,0.491615,true,-1,14,true,false,81.4887,0.9903,0.2868,2.41473,101.500,0.15130,2.164,true,局部补图结束 · 估计已回位
+slant,103,stress,legacy7,active,2,34,0.653626,true,-1,9,false,false,518.5184,116.8653,0.5206,1.54422,61.700,0.75151,10.007,true,转向空间不足 · 地图保留
+slant,103,stress,legacy7,active,3,53,0.467027,true,-1,8,true,false,73.1199,1.8072,0.4384,2.22121,72.100,0.15965,2.335,true,局部补图结束 · 估计已回位
+slant,103,stress,legacy7,stationary,1,14,0.491615,true,14,14,false,false,29.8994,6.0784,0.0328,0.16988,71.806,0.08692,1.668,true,MATCHED
+slant,103,stress,legacy7,stationary,2,34,0.653626,true,9,9,false,false,16.8475,5.0868,0.0194,0.12363,46.157,0.00368,0.058,true,MATCHED
+slant,103,stress,legacy7,stationary,3,53,0.467027,true,8,8,false,false,17.3964,4.4061,0.0250,0.13226,51.285,0.00400,0.056,true,MATCHED
+slant,104,stress,legacy7,active,1,14,0.491379,true,-1,15,true,false,59.8076,0.0305,0.4971,2.47208,94.200,0.15180,2.950,true,局部补图结束 · 估计已回位
+slant,104,stress,legacy7,active,2,34,0.651678,true,-1,13,true,true,22.0017,1.3264,0.3599,2.18503,96.200,0.18045,4.050,true,局部补图结束 · 估计已回位
+slant,104,stress,legacy7,active,3,53,0.465196,true,-1,15,true,false,35.2997,2.1530,0.1533,1.96094,89.900,0.13270,2.986,true,局部补图结束 · 估计已回位
+slant,104,stress,legacy7,stationary,1,14,0.491379,true,15,15,false,false,4.2440,8.6730,0.0158,0.21837,82.063,0.00642,0.096,true,MATCHED
+slant,104,stress,legacy7,stationary,2,34,0.649828,true,13,13,false,false,8.9689,5.8019,0.0291,0.15710,66.674,0.00459,0.060,true,MATCHED
+slant,104,stress,legacy7,stationary,3,53,0.465196,true,15,15,false,false,25.0567,8.9325,0.0283,0.22200,82.062,0.07662,1.676,true,MATCHED
+staggered,100,nominal,live3,active,1,10,0.900109,true,-1,15,true,true,26.6100,1.4410,0.4926,1.70050,77.300,0.04140,0.798,true,局部补图结束 · 估计已回位
+staggered,100,nominal,live3,active,2,18,0.650521,true,-1,15,true,true,19.8634,0.8287,0.3082,1.43008,64.600,0.05077,1.608,true,局部补图结束 · 估计已回位
+staggered,100,nominal,live3,active,3,29,0.554477,true,-1,9,false,false,490.8005,123.6301,0.4908,1.12310,46.300,0.67015,11.171,true,转向空间不足 · 地图保留
+staggered,100,nominal,live3,stationary,1,10,0.900109,true,15,15,false,false,13.0651,3.7349,0.0197,0.10378,76.974,0.00141,0.042,true,MATCHED
+staggered,100,nominal,live3,stationary,2,18,0.650520,true,15,15,true,false,4.9008,3.0812,0.0171,0.11162,76.984,0.00130,0.031,true,MATCHED
+staggered,100,nominal,live3,stationary,3,29,0.554477,true,9,9,true,true,14.4408,2.1932,0.0176,0.06294,46.188,0.00122,0.024,true,MATCHED
+staggered,101,nominal,live3,active,1,10,0.899398,true,-1,15,false,false,501.9648,37.6108,0.5042,1.82731,80.100,0.56148,5.494,true,返程通道不可用，请人工接管 · 地图保留
+staggered,101,nominal,live3,active,2,18,0.650377,true,-1,15,true,false,31.5508,0.2432,0.2802,1.68587,72.200,0.11212,3.973,true,局部补图结束 · 估计已回位
+staggered,101,nominal,live3,active,3,29,0.551632,true,-1,12,true,false,40.2917,1.5030,0.4394,1.77977,62.100,0.08151,2.061,true,局部补图结束 · 估计已回位
+staggered,101,nominal,live3,stationary,1,10,0.899398,true,15,15,true,false,17.4484,3.2145,0.0180,0.12005,76.977,0.00150,0.033,true,MATCHED
+staggered,101,nominal,live3,stationary,2,18,0.650377,true,15,15,false,true,28.7413,2.8996,0.0287,0.11763,76.984,0.04597,1.106,true,MATCHED
+staggered,101,nominal,live3,stationary,3,29,0.551626,true,12,12,true,true,1.0901,2.6148,0.0072,0.08596,61.579,0.00213,0.031,true,MATCHED
+staggered,102,nominal,live3,active,1,10,0.899807,true,-1,9,false,false,501.7736,150.2207,0.5018,1.54711,49.700,0.57322,7.112,true,转向空间不足 · 地图保留
+staggered,102,nominal,live3,active,2,18,0.649589,true,-1,15,true,false,62.5589,0.9864,0.4502,2.03840,83.600,0.11809,3.314,true,局部补图结束 · 估计已回位
+staggered,102,nominal,live3,active,3,29,0.549611,true,-1,3,true,true,2.9840,0.7456,0.3987,1.02418,26.000,0.00096,0.009,true,局部补图结束 · 估计已回位
+staggered,102,nominal,live3,stationary,1,10,0.899807,true,9,9,true,true,11.6621,1.7358,0.0185,0.05942,46.181,0.00113,0.023,true,MATCHED
+staggered,102,nominal,live3,stationary,2,18,0.649589,true,15,15,true,true,8.6362,2.7226,0.0178,0.09705,76.975,0.00334,0.033,true,MATCHED
+staggered,102,nominal,live3,stationary,3,29,0.549615,true,3,3,true,true,8.6393,0.5311,0.0086,0.02406,15.401,0.00000,0.000,true,MATCHED
+staggered,103,nominal,live3,active,1,10,0.899059,true,-1,9,false,false,463.7440,0.3678,0.4649,1.09880,47.900,0.46762,4.020,true,返程通道不可用，请人工接管 · 地图保留
+staggered,103,nominal,live3,active,2,18,0.649777,true,-1,10,false,false,368.0934,54.3685,0.3681,1.24176,46.600,0.48616,8.811,true,转向空间不足 · 地图保留
+staggered,103,nominal,live3,active,3,29,0.551329,true,-1,15,true,false,41.1360,0.4351,0.4409,2.25420,78.600,0.04430,0.321,true,局部补图结束 · 估计已回位
+staggered,103,nominal,live3,stationary,1,10,0.899059,true,9,9,true,true,11.7356,2.1579,0.0155,0.06177,46.184,0.00053,0.028,true,MATCHED
+staggered,103,nominal,live3,stationary,2,18,0.649777,true,10,10,true,true,6.6933,2.2648,0.0117,0.07790,51.313,0.00115,0.029,true,MATCHED
+staggered,103,nominal,live3,stationary,3,29,0.551329,true,15,15,true,false,12.2852,3.2202,0.0145,0.11383,76.969,0.00134,0.039,true,MATCHED
+staggered,104,nominal,live3,active,1,10,0.899695,true,-1,15,true,true,27.6370,0.7567,0.4801,1.81210,77.300,0.04598,1.155,true,局部补图结束 · 估计已回位
+staggered,104,nominal,live3,active,2,18,0.649880,true,-1,15,true,false,40.9812,2.1932,0.4138,1.79495,71.800,0.12238,3.879,true,局部补图结束 · 估计已回位
+staggered,104,nominal,live3,active,3,29,0.552216,true,-1,12,true,false,31.7131,0.8361,0.4457,2.20544,67.600,0.07064,1.845,true,局部补图结束 · 估计已回位
+staggered,104,nominal,live3,stationary,1,10,0.899695,true,15,15,false,false,3.3489,3.3350,0.0077,0.11674,76.977,0.00336,0.040,true,MATCHED
+staggered,104,nominal,live3,stationary,2,18,0.649880,true,15,15,false,false,13.6499,3.2996,0.0170,0.10396,76.971,0.00204,0.044,true,MATCHED
+staggered,104,nominal,live3,stationary,3,29,0.552216,true,12,12,true,true,12.3932,2.8738,0.0162,0.09944,61.589,0.00162,0.038,true,MATCHED
+staggered,100,stress,live3,active,1,10,0.900106,true,-1,15,false,false,279.0889,27.2125,0.3925,1.81796,77.800,0.31480,2.667,true,返程通道不可用，请人工接管 · 地图保留
+staggered,100,stress,live3,active,2,18,0.648330,true,-1,14,true,true,14.6310,2.7381,0.4002,2.23954,89.000,0.08155,1.673,true,局部补图结束 · 估计已回位
+staggered,100,stress,live3,active,3,29,0.557258,true,-1,15,true,false,230.7134,0.7967,0.5616,3.09045,98.500,0.22766,1.706,true,局部补图结束 · 估计已回位
+staggered,100,stress,live3,stationary,1,10,0.900106,true,15,15,false,false,20.5357,9.0136,0.0308,0.18428,76.930,0.06826,1.549,true,MATCHED
+staggered,100,stress,live3,stationary,2,18,0.648330,true,14,14,false,false,27.1826,8.3533,0.0305,0.18819,76.947,0.06592,0.952,true,MATCHED
+staggered,100,stress,live3,stationary,3,29,0.557261,true,15,15,false,false,7.3379,9.4720,0.0158,0.17642,76.941,0.00703,0.105,true,MATCHED
+staggered,101,stress,live3,active,1,10,0.898691,true,-1,3,false,false,495.0202,94.7446,0.4950,0.72389,20.700,0.79147,10.070,true,转向空间不足 · 地图保留
+staggered,101,stress,live3,active,2,18,0.652728,true,-1,12,false,false,347.0718,77.3791,0.3518,1.27577,63.300,0.44953,4.656,true,返程通道不可用，请人工接管 · 地图保留
+staggered,101,stress,live3,active,3,29,0.551590,true,-1,7,false,false,374.3483,72.6506,0.3743,0.78892,39.500,0.60095,8.504,true,转向空间不足 · 地图保留
+staggered,101,stress,live3,stationary,1,10,0.898691,true,3,3,true,true,8.4540,2.4530,0.0109,0.04938,15.397,0.00575,0.029,true,MATCHED
+staggered,101,stress,live3,stationary,2,18,0.652728,true,12,12,false,false,37.0279,6.3340,0.0370,0.16150,61.566,0.09262,1.378,true,MATCHED
+staggered,101,stress,live3,stationary,3,29,0.551590,true,7,7,true,true,21.6552,1.6869,0.0228,0.08826,35.901,0.13777,3.120,true,MATCHED
+staggered,102,stress,live3,active,1,10,0.900541,true,-1,3,true,true,19.2348,1.0707,0.3923,1.34889,29.000,0.00100,0.010,true,局部补图结束 · 估计已回位
+staggered,102,stress,live3,active,2,18,0.649601,true,-1,6,false,false,487.6760,125.6173,0.4877,0.85816,35.500,0.64732,7.701,true,转向空间不足 · 地图保留
+staggered,102,stress,live3,active,3,29,0.546562,true,-1,12,false,false,447.4256,158.7884,0.4474,1.12817,62.200,0.75981,11.320,true,返程通道不可用，请人工接管 · 地图保留
+staggered,102,stress,live3,stationary,1,10,0.900541,true,3,3,true,true,6.3333,1.2791,0.0063,0.03589,15.399,0.00259,0.018,true,MATCHED
+staggered,102,stress,live3,stationary,2,18,0.649601,true,6,6,false,false,35.1220,3.7029,0.0367,0.06754,30.776,0.10519,1.967,true,MATCHED
+staggered,102,stress,live3,stationary,3,29,0.546581,true,12,12,false,false,23.2357,5.0146,0.0250,0.15842,61.552,0.06968,1.447,true,MATCHED
+staggered,103,stress,live3,active,1,10,0.899060,true,-1,15,true,true,22.1866,2.8930,0.4813,2.00866,83.900,0.03037,0.286,true,局部补图结束 · 估计已回位
+staggered,103,stress,live3,active,2,18,0.645912,true,-1,14,true,false,40.0092,1.9372,0.3032,1.89936,80.500,0.05451,0.630,true,局部补图结束 · 估计已回位
+staggered,103,stress,live3,active,3,29,0.550016,true,-1,14,true,true,15.1976,0.1598,0.2819,1.96127,84.100,0.14047,3.326,true,局部补图结束 · 估计已回位
+staggered,103,stress,live3,stationary,1,10,0.899060,true,15,15,false,false,39.9290,5.8418,0.0399,0.18372,76.943,0.09679,1.853,true,MATCHED
+staggered,103,stress,live3,stationary,2,18,0.645912,true,14,14,false,false,15.6710,6.9605,0.0174,0.18743,71.788,0.00672,0.079,true,MATCHED
+staggered,103,stress,live3,stationary,3,29,0.550059,true,14,14,false,false,30.4354,5.8082,0.0343,0.18466,71.799,0.04843,0.474,true,MATCHED
+staggered,104,stress,live3,active,1,10,0.902516,true,-1,9,false,false,520.6306,74.7620,0.5206,1.87738,55.800,0.77111,10.219,true,转向空间不足 · 地图保留
+staggered,104,stress,live3,active,2,18,0.650672,true,-1,12,true,false,98.8092,0.8941,0.4857,3.09780,82.800,0.21476,4.003,true,局部补图结束 · 估计已回位
+staggered,104,stress,live3,active,3,29,0.552240,true,-1,15,true,false,57.7952,0.0444,0.2859,2.08360,84.400,0.07806,0.671,true,局部补图结束 · 估计已回位
+staggered,104,stress,live3,stationary,1,10,0.902516,true,9,9,false,false,7.7741,5.4597,0.0139,0.12280,46.150,0.00280,0.060,true,MATCHED
+staggered,104,stress,live3,stationary,2,18,0.650672,true,12,12,false,false,8.9689,5.8019,0.0291,0.15710,66.674,0.00459,0.063,true,MATCHED
+staggered,104,stress,live3,stationary,3,29,0.552240,true,15,15,false,false,30.3310,9.2990,0.0309,0.22991,87.201,0.08140,1.356,true,MATCHED
+staggered,100,nominal,legacy7,active,1,10,0.900109,true,-1,9,false,false,497.1520,125.8573,0.4972,1.29892,49.100,0.53046,4.799,true,转向空间不足 · 地图保留
+staggered,100,nominal,legacy7,active,2,18,0.650520,true,-1,15,true,true,10.7638,0.6674,0.4845,1.94814,83.500,0.00087,0.011,true,局部补图结束 · 估计已回位
+staggered,100,nominal,legacy7,active,3,29,0.554477,true,-1,15,true,false,62.7894,1.2329,0.4749,2.11184,79.500,0.09959,2.068,true,局部补图结束 · 估计已回位
+staggered,100,nominal,legacy7,stationary,1,10,0.900109,true,9,9,true,true,20.8053,2.6391,0.0234,0.06276,46.180,0.05635,1.780,true,MATCHED
+staggered,100,nominal,legacy7,stationary,2,18,0.650520,true,15,15,true,false,4.9008,3.0812,0.0171,0.11162,76.984,0.00130,0.031,true,MATCHED
+staggered,100,nominal,legacy7,stationary,3,29,0.554477,true,15,15,false,false,4.8763,3.7982,0.0112,0.10073,76.975,0.00198,0.042,true,MATCHED
+staggered,101,nominal,legacy7,active,1,10,0.899398,true,-1,6,true,true,5.3795,0.0212,0.4879,1.56680,46.300,0.00000,0.000,true,局部补图结束 · 估计已回位
+staggered,101,nominal,legacy7,active,2,18,0.650377,true,-1,3,true,true,6.1166,1.4084,0.4213,1.15069,28.400,0.00081,0.012,true,局部补图结束 · 估计已回位
+staggered,101,nominal,legacy7,active,3,29,0.551626,true,-1,6,false,false,504.4198,49.2159,0.5044,0.75381,31.000,0.73613,12.963,true,转向空间不足 · 地图保留
+staggered,101,nominal,legacy7,stationary,1,10,0.899398,true,6,6,true,true,20.7202,1.5888,0.0237,0.05745,30.802,0.07260,2.788,true,MATCHED
+staggered,101,nominal,legacy7,stationary,2,18,0.650385,true,3,3,true,true,4.9247,0.3115,0.0071,0.02489,15.398,0.00000,0.000,true,MATCHED
+staggered,101,nominal,legacy7,stationary,3,29,0.551626,true,6,6,true,true,11.7497,0.5088,0.0124,0.04448,30.792,0.00000,0.000,true,MATCHED
+staggered,102,nominal,legacy7,active,1,10,0.899807,true,-1,9,true,true,16.4360,0.2032,0.4781,1.68929,54.600,0.00000,0.000,true,局部补图结束 · 估计已回位
+staggered,102,nominal,legacy7,active,2,18,0.649589,true,-1,7,false,false,493.4111,90.1597,0.4934,0.72598,35.700,0.63689,10.272,true,转向空间不足 · 地图保留
+staggered,102,nominal,legacy7,active,3,29,0.549620,true,-1,15,true,true,26.1368,1.6121,0.4946,2.78860,88.600,0.09654,3.508,true,局部补图结束 · 估计已回位
+staggered,102,nominal,legacy7,stationary,1,10,0.899807,true,9,9,true,true,11.6621,1.7358,0.0185,0.05942,46.181,0.00113,0.023,true,MATCHED
+staggered,102,nominal,legacy7,stationary,2,18,0.649589,true,7,7,true,true,22.2415,1.6737,0.0222,0.04561,35.923,0.05513,1.845,true,MATCHED
+staggered,102,nominal,legacy7,stationary,3,29,0.549615,true,15,15,true,true,18.9403,2.7973,0.0189,0.10781,76.971,0.07367,2.438,true,MATCHED
+staggered,103,nominal,legacy7,active,1,10,0.899059,true,-1,8,false,false,501.2197,137.4785,0.5016,0.68108,36.500,0.56549,7.062,true,转向空间不足 · 地图保留
+staggered,103,nominal,legacy7,active,2,18,0.649780,true,-1,3,true,true,9.6790,0.8287,0.3963,1.12476,28.300,0.00127,0.008,true,局部补图结束 · 估计已回位
+staggered,103,nominal,legacy7,active,3,29,0.551329,true,-1,5,false,false,494.5981,12.8086,0.4949,0.64151,24.400,0.67411,12.402,true,转向空间不足 · 地图保留
+staggered,103,nominal,legacy7,stationary,1,10,0.899059,true,8,8,true,true,14.7280,2.1449,0.0148,0.05322,41.056,0.00353,0.028,true,MATCHED
+staggered,103,nominal,legacy7,stationary,2,18,0.649777,true,3,3,true,true,9.9576,0.7651,0.0100,0.02852,15.400,0.00107,0.012,true,MATCHED
+staggered,103,nominal,legacy7,stationary,3,29,0.551329,true,5,5,true,true,9.7500,0.9049,0.0097,0.03708,25.658,0.00346,0.013,true,MATCHED
+staggered,104,nominal,legacy7,active,1,10,0.899695,true,-1,15,false,false,512.5793,135.2945,0.5133,1.22148,72.700,0.54520,4.997,true,返程通道不可用，请人工接管 · 地图保留
+staggered,104,nominal,legacy7,active,2,18,0.649880,true,-1,15,true,false,36.0354,0.6622,0.4343,1.77609,82.700,0.09697,3.664,true,局部补图结束 · 估计已回位
+staggered,104,nominal,legacy7,active,3,29,0.552214,true,-1,15,true,true,29.9536,0.4912,0.4850,1.81563,77.400,0.04113,0.605,true,局部补图结束 · 估计已回位
+staggered,104,nominal,legacy7,stationary,1,10,0.899695,true,15,15,false,false,3.3489,3.3350,0.0077,0.11674,76.977,0.00336,0.040,true,MATCHED
+staggered,104,nominal,legacy7,stationary,2,18,0.649880,true,15,15,false,false,13.6499,3.2996,0.0170,0.10396,76.971,0.00204,0.044,true,MATCHED
+staggered,104,nominal,legacy7,stationary,3,29,0.552216,true,15,15,true,false,12.6404,3.6244,0.0160,0.12203,76.982,0.00101,0.047,true,MATCHED
+staggered,100,stress,legacy7,active,1,10,0.900106,true,-1,5,false,false,426.3779,95.7170,0.4284,0.68290,25.700,0.54548,5.585,true,转向空间不足 · 地图保留
+staggered,100,stress,legacy7,active,2,18,0.648330,true,-1,5,true,false,70.8328,4.3445,0.4690,2.15058,51.900,0.07937,0.725,true,局部补图结束 · 估计已回位
+staggered,100,stress,legacy7,active,3,29,0.557258,true,-1,14,true,false,62.6399,1.3333,0.3805,3.07561,99.700,0.06107,0.461,true,局部补图结束 · 估计已回位
+staggered,100,stress,legacy7,stationary,1,10,0.900106,true,5,5,false,false,39.7416,3.1409,0.0397,0.06527,25.638,0.25804,5.705,true,MATCHED
+staggered,100,stress,legacy7,stationary,2,18,0.648330,true,5,5,false,false,24.7540,3.2357,0.0263,0.07655,25.653,0.10950,2.796,true,MATCHED
+staggered,100,stress,legacy7,stationary,3,29,0.557258,true,14,14,false,false,6.8934,8.0618,0.0140,0.15646,71.796,0.01123,0.089,true,MATCHED
+staggered,101,stress,legacy7,active,1,10,0.898691,true,-1,8,false,false,527.2299,70.2490,0.5272,1.35752,52.000,0.71428,8.117,true,转向空间不足 · 地图保留
+staggered,101,stress,legacy7,active,2,18,0.652784,true,-1,15,true,true,9.4597,0.2690,0.5043,2.47138,85.100,0.00000,0.000,true,局部补图结束 · 估计已回位
+staggered,101,stress,legacy7,active,3,29,0.551590,true,-1,12,true,true,9.0863,1.0907,0.4550,2.28112,69.100,0.00238,0.018,true,局部补图结束 · 估计已回位
+staggered,101,stress,legacy7,stationary,1,10,0.898691,true,8,8,false,false,29.9288,4.2816,0.0369,0.12258,41.046,0.11217,2.556,true,MATCHED
+staggered,101,stress,legacy7,stationary,2,18,0.652728,true,15,15,false,false,50.1823,6.7350,0.0502,0.20449,76.951,0.07596,1.037,true,MATCHED
+staggered,101,stress,legacy7,stationary,3,29,0.550998,true,12,12,false,false,1.7496,6.0434,0.0157,0.15560,61.540,0.00253,0.070,true,MATCHED
+staggered,102,stress,legacy7,active,1,10,0.900541,true,-1,12,false,false,489.3139,50.3903,0.5052,1.32656,63.400,0.57378,5.290,true,返程通道不可用，请人工接管 · 地图保留
+staggered,102,stress,legacy7,active,2,18,0.649601,true,-1,15,true,false,49.1989,2.5593,0.2123,2.08618,76.700,0.18882,4.022,true,局部补图结束 · 估计已回位
+staggered,102,stress,legacy7,active,3,29,0.546581,true,-1,15,true,true,21.2589,1.9687,0.4895,2.68841,92.100,0.00111,0.023,true,局部补图结束 · 估计已回位
+staggered,102,stress,legacy7,stationary,1,10,0.900541,true,12,12,false,false,25.4390,5.8332,0.0254,0.13412,61.545,0.05997,1.217,true,MATCHED
+staggered,102,stress,legacy7,stationary,2,18,0.649601,true,15,15,false,false,12.2596,7.5343,0.0340,0.17157,76.925,0.00616,0.089,true,MATCHED
+staggered,102,stress,legacy7,stationary,3,29,0.546562,true,15,15,false,false,29.4172,6.5714,0.0294,0.19142,76.926,0.11530,2.211,true,MATCHED
+staggered,103,stress,legacy7,active,1,10,0.899060,true,-1,6,true,true,27.2877,0.5724,0.4291,1.19950,35.800,0.03784,0.361,true,局部补图结束 · 估计已回位
+staggered,103,stress,legacy7,active,2,18,0.645912,true,-1,6,false,false,476.1843,31.2468,0.4798,0.88549,32.400,0.77867,10.751,true,返程通道不可用，请人工接管 · 地图保留
+staggered,103,stress,legacy7,active,3,29,0.550059,true,-1,3,false,false,494.6069,156.7765,0.4946,0.74465,22.700,0.62591,6.557,true,转向空间不足 · 地图保留
+staggered,103,stress,legacy7,stationary,1,10,0.899060,true,6,6,false,true,19.5314,2.8117,0.0198,0.07173,30.782,0.32618,6.762,true,MATCHED
+staggered,103,stress,legacy7,stationary,2,18,0.645912,true,6,6,true,true,7.0999,1.7581,0.0129,0.08846,30.785,0.00347,0.021,true,MATCHED
+staggered,103,stress,legacy7,stationary,3,29,0.550016,true,3,3,true,true,4.3452,2.2507,0.0096,0.04104,15.390,0.00119,0.024,true,MATCHED
+staggered,104,stress,legacy7,active,1,10,0.902516,true,-1,9,true,false,53.4989,2.8078,0.4930,1.86370,56.000,0.11537,1.814,true,局部补图结束 · 估计已回位
+staggered,104,stress,legacy7,active,2,18,0.650684,true,-1,3,false,false,489.9935,79.0500,0.4900,0.77076,21.200,0.78590,11.199,true,转向空间不足 · 地图保留
+staggered,104,stress,legacy7,active,3,29,0.552240,true,-1,14,true,false,105.0263,1.5613,0.4392,2.54645,77.200,0.13021,1.330,true,局部补图结束 · 估计已回位
+staggered,104,stress,legacy7,stationary,1,10,0.902516,true,9,9,false,false,7.7741,5.4597,0.0139,0.12280,46.150,0.00280,0.060,true,MATCHED
+staggered,104,stress,legacy7,stationary,2,18,0.650672,true,3,3,true,true,9.4860,1.9438,0.0172,0.03602,15.395,0.00314,0.020,true,MATCHED
+staggered,104,stress,legacy7,stationary,3,29,0.552240,true,14,14,false,false,25.0567,8.9325,0.0283,0.22200,82.062,0.07821,1.675,true,MATCHED
