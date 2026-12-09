@@ -1,0 +1,74 @@
+{
+  "old": {
+    "samples": 657,
+    "duration_s": 300.26,
+    "fresh_imu_frames": 656,
+    "largest_gap_s": 1.4099999999999966,
+    "first_last_heading_deg": [
+      -20.0,
+      -111.0
+    ],
+    "net_deg": -91.0,
+    "max_absolute_delta_deg": 91.0,
+    "minute_cumulative_deg": [
+      -18.0,
+      -37.00000000000001,
+      -55.0,
+      -73.0,
+      -91.0
+    ],
+    "gyro_z_sd_deg_s": 1.0844612735994066,
+    "front_range_mm_p05_median_p95": [
+      163.0,
+      163.0,
+      173.0
+    ],
+    "counts": [
+      3,
+      5
+    ],
+    "target_angle_sample_counts": {
+      "-35": 160,
+      "0": 310,
+      "35": 187
+    },
+    "i2c_controller_resets_delta": 9,
+    "imu_reconfigurations_delta": 0
+  },
+  "new": {
+    "samples": 657,
+    "duration_s": 300.2,
+    "fresh_imu_frames": 657,
+    "largest_gap_s": 1.3100000000000023,
+    "first_last_heading_deg": [
+      0.0,
+      0.0
+    ],
+    "net_deg": 0.0,
+    "max_absolute_delta_deg": 0.0,
+    "minute_cumulative_deg": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "gyro_z_sd_deg_s": 1.3631382290730332,
+    "front_range_mm_p05_median_p95": [
+      163.0,
+      166.0,
+      167.0
+    ],
+    "counts": [
+      0,
+      0
+    ],
+    "target_angle_sample_counts": {
+      "-35": 162,
+      "0": 316,
+      "35": 179
+    },
+    "i2c_controller_resets_delta": 14,
+    "imu_reconfigurations_delta": 0
+  }
+}
