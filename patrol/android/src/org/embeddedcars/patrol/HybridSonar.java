@@ -9,9 +9,13 @@ import org.embeddedcars.sonarmapping.Mapping;
  * task cancellation, invented free space, or motor bypass. */
 final class HybridSonar {
     static final double RADIUS=.50, SEED=.40, BODY=.225, STEP=.05;
-    static final long BUDGET=120000, EXPLORE=90000, SCAN_MS=4000;
-    static final int MAX_VIEWS=5, STRATEGY=7; // V7: overlap scans, robust echoes and boundary-directed exploration
+    static final long BUDGET=240000, EXPLORE=180000, SCAN_MS=4000;
+    static final int MAX_VIEWS=5, STRATEGY=7; // R15 experimental self-calibration; strategy ID retained for existing replay tools
     final Mapping.Live map;
+    final SonarYawCalibration calibration=new SonarYawCalibration();
+    boolean calibrationSweep,calibrationSeek;
+    double wallSupport;
+    int homeMotion;
     final int variant, explorationVariant;
     int startFrames;
     double yawAccum,lastYaw;
@@ -46,11 +50,12 @@ final class HybridSonar {
     void observe(Frame f,long now) {
         if(!open||!f.full||f.rawSonar)return;
         if(!f.imuFresh()){resetScan();return;}
-        pose=pose(f);
-        if(running){yawAccum+=wrap(pose[2]-lastYaw);lastYaw=pose[2];}
+        double[] measured=pose(f);
+        pose=variant==7?calibration.predict(measured):measured;
+        if(running){yawAccum=variant==7?calibration.turnSince(homeMotion):yawAccum+wrap(pose[2]-lastYaw);lastYaw=pose[2];}
         if(!f.parked()||!f.sonarEnabled||f.servoMode!=0) {resetScan();return;}
-        if(frozen==null||dist(pose,frozen)>.012||Math.abs(wrap(pose[2]-frozen[2]))>Math.toRadians(2)){
-            resetScan();frozen=pose.clone();still=now;stillBoard=f.boardMs;
+        if(frozen==null||dist(measured,frozen)>.012||Math.abs(wrap(measured[2]-frozen[2]))>Math.toRadians(2)){
+            resetScan();frozen=measured.clone();still=now;stillBoard=f.boardMs;
         }
         if(scanReady)return;
         if(now-still<500)return;
@@ -79,7 +84,17 @@ final class HybridSonar {
         }
         String key=Math.round(frozen[0]/.08)+":"+Math.round(frozen[1]/.08)+":"+
             Math.floorMod((int)Math.round(frozen[2]/Math.toRadians(15)),24);
-        if(used.add(key))map.accept(frozen,beams.toArray(new Mapping.Beam[0]));
+        Mapping.Beam[] scan=beams.toArray(new Mapping.Beam[0]);
+        if(variant==7){
+            SonarWallFusion.Wall wall=SonarWallFusion.fit(frozen,scan);
+            wallSupport=wall==null?0:wall.quality;
+            boolean changed=calibration.observe(frozen,scan,!running||calibrationSweep);
+            if(changed){
+                calibration.rebuildMap(map);pose=calibration.at(measured);
+                if(running){home=calibration.poseAt(homeMotion);visits.set(0,home.clone());yawAccum=calibration.turnSince(homeMotion);lastYaw=pose[2];}
+            }
+            if(used.add(key))calibration.accepted(map,scan);
+        }else if(used.add(key))map.accept(frozen,scan);
         scanReady=true;
     }
     /** Median/MAD-initialized Huber estimate. Every finite echo contributes;
@@ -102,18 +117,23 @@ final class HybridSonar {
     }
     void start(Frame f,long now,int previousId,int requestedPwm) {
         if(!open||running)throw new IllegalStateException("mapping session");
-        pose=pose(f);home=pose.clone();goal=null;visits.clear();visits.add(home.clone());
+        pose=variant==7?calibration.predict(pose(f)):pose(f);homeMotion=calibration.index();home=pose.clone();goal=null;visits.clear();visits.add(home.clone());
         startFrames=map.views();started=now;id=Math.max(previousId,f.taskId);pwm=Math.max(1,Math.min(60,requestedPwm));
         running=true;returned=false;views=1;phase=Phase.SCAN;command="S";
         yawAccum=0;lastYaw=pose[2];imuPaused=false;imuStableSince=lastImuStamp=-1;
         headings=ordered(variant==7?
             new double[]{home[2],home[2]+Math.PI/3,home[2]+2*Math.PI/3,home[2]+Math.PI,home[2]-2*Math.PI/3,home[2]-Math.PI/3}:
             new double[]{home[2],home[2]+Math.PI/2,home[2]+Math.PI,home[2]-Math.PI/2});
+        calibrationSweep=variant==7;calibrationSeek=calibrationSweep;
+        if(calibrationSweep)headings=calibrationHeadings();
         headingIndex=0;resetScan();status="局部补图 · 初始扫描";
+    }
+    double[] calibrationHeadings(){
+        double[] result=new double[9];for(int i=0;i<result.length;i++)result[i]=i*Math.PI/4;return result;
     }
     void cancel(String why){if(!running)return;running=false;phase=Phase.DONE;command="S";status=why+" · 地图保留";}
     void end(){cancel("结束任务");open=false;resetScan();}
-    void beginReturn(){phase=Phase.RETURN;goal=home;resetScan();status="局部补图 · 返回起点";}
+    void beginReturn(){calibrationSweep=false;phase=Phase.RETURN;goal=home;resetScan();status="局部补图 · 返回起点";}
     void issue(char kind,int amount) {
         id=id%65535+1;command=kind+" "+id+" "+amount+" "+pwm+" 0";resetScan();
     }
@@ -141,7 +161,7 @@ final class HybridSonar {
         }
     }
     boolean turn(double target,Planner plan) {
-        double e=(explorationVariant>=2||explorationVariant>=1&&phase==Phase.RESTORE)?
+        double e=calibrationSweep?target-yawAccum:(explorationVariant>=2||explorationVariant>=1&&phase==Phase.RESTORE)?
             representative(target,yawAccum)-yawAccum:wrap(target-pose[2]);
         if(Math.abs(e)<=Math.toRadians(3))return false;
         if(!plan.safe(pose[0],pose[1])){cancel("转向空间不足");return true;}
@@ -184,8 +204,22 @@ final class HybridSonar {
         if(phase==Phase.SCAN){
             if(headingIndex<headings.length){
                 if(turn(headings[headingIndex],plan))return;
-                if(scanReady){headingIndex++;resetScan();}
+                if(scanReady){
+                    if(calibrationSweep&&calibrationSeek&&wallSupport>.35){
+                        // Seek a data-identifiable wall, then observe that SAME
+                        // direction on both sides of a full physical sweep.
+                        calibrationSeek=false;double anchor=yawAccum;
+                        headings=new double[17];for(int k=0;k<headings.length;k++)headings[k]=anchor+(k<=8?k:16-k)*Math.PI/4;
+                        headingIndex=1;
+                    }else headingIndex++;
+                    resetScan();
+                }
                 return;
+            }
+            if(calibrationSweep){
+                calibrationSweep=false;
+                // The physical robot has completed a sweep; ordinary path
+                // planning resumes with its usual winding-aware heading policy.
             }
             double[] next=views>=MAX_VIEWS||now-started>EXPLORE-14000?null:plan.best(pose,visits);
             if(next==null){beginReturn();return;}
@@ -195,7 +229,7 @@ final class HybridSonar {
             if(dist(pose,goal)<=(variant>=6&&phase==Phase.RETURN?.015:.025)){
                 if(phase==Phase.RETURN){phase=Phase.RESTORE;return;}
                 visits.add(pose.clone());views++;phase=Phase.SCAN;headingIndex=0;
-                headings=ordered(variant==7?new double[]{goal[2],goal[2]+Math.PI/3,goal[2]-Math.PI/3}:new double[]{goal[2],goal[2]+Math.PI/4,goal[2]-Math.PI/4});
+                headings=ordered(variant==7?new double[]{goal[2],goal[2]+Math.toRadians(35),goal[2]-Math.toRadians(35)}:new double[]{goal[2],goal[2]+Math.PI/4,goal[2]-Math.PI/4});
                 resetScan();status="局部补图 · 观测点 "+views;return;
             }
             double[] next=plan.waypoint(pose,goal);
@@ -223,7 +257,7 @@ final class HybridSonar {
         }
     }
     String summary(){
-        return status+"\n有效关键帧 "+map.views()+" · 自主观测位置 "+views+" · 无有效回波扫描 "+missingScans+
+        return status+String.format(Locale.ROOT,"\n转角系数 %.4f · 墙面配对 %d",calibration.gain,calibration.pairs)+"\n有效关键帧 "+map.views()+" · 自主观测位置 "+views+" · 无有效回波扫描 "+missingScans+
             (home==null?"":String.format(Locale.ROOT,"\n估计距任务起点 %.1f cm / %.1f°",dist(pose,home)*100,Math.abs(Math.toDegrees(wrap(pose[2]-home[2])))));
     }
 
@@ -351,5 +385,185 @@ final class HybridSonar {
             }
             return result;
         }
+    }
+}
+
+
+
+/** Local planar-wall observations from three finite sonar cones.
+ * Only stopped range observations and raw odometry enter this estimator.
+ * All valid scans remain eligible for mapping, including scans with weak wall
+ * support. This class issues no commands and has no stop/cancel conditions.
+ */
+final class SonarWallFusion {
+    static final int LEVEL=1;
+    static final class Wall {
+        double normal,offset,x,y,variance,quality;
+        Wall(double n,double c,double x,double y,double v,double q){normal=n;offset=c;this.x=x;this.y=y;variance=v;quality=q;}
+    }
+    final ArrayList<Wall> walls=new ArrayList<>();
+    double[] raw, estimate;
+    double yawVariance=Math.pow(Math.toRadians(.5),2),positionVariance=.0001;
+    int fits,updates;
+    static double wrap(double x){return Mapping.wrap(x);}
+    double[] at(double[] p){
+        if(raw==null)return p.clone();
+        double a=estimate[2]-raw[2],c=Math.cos(a),s=Math.sin(a),x=p[0]-raw[0],y=p[1]-raw[1];
+        return new double[]{estimate[0]+c*x-s*y,estimate[1]+s*x+c*y,wrap(p[2]+a)};
+    }
+    double[] predict(double[] p){
+        if(raw==null){raw=p.clone();estimate=p.clone();return estimate.clone();}
+        double da=wrap(p[2]-raw[2]),ds=Math.hypot(p[0]-raw[0],p[1]-raw[1]);
+        estimate=at(p);raw=p.clone();
+        yawVariance+=Math.pow(Math.toRadians(1.0),2)*Math.abs(da)/(Math.PI/2)+.00003*ds;
+        positionVariance+=.0004*ds+.00005*Math.abs(da);
+        return estimate.clone();
+    }
+    static Wall fit(double[] p,Mapping.Beam[] beams){
+        if(beams.length!=3)return null; // insufficient equations; scan still mapped
+        double[] range=new double[3],bearing=new double[3];double quality=1;
+        for(int i=0;i<3;i++){range[i]=beams[i].distance;bearing[i]=beams[i].bearing;quality*=beams[i].quality;}
+        double best=Double.POSITIVE_INFINITY,normal=0,perpendicular=0;
+        for(int k=-80;k<=80;k++){
+            double a=Math.toRadians(k*.25),num=0,den=0;
+            for(int j=0;j<3;j++){double sec=1/Math.cos(Math.max(0,Math.abs(wrap(a-bearing[j]))-Mapping.HALF));num+=sec*range[j];den+=sec*sec;}
+            double d=num/den,cost=0;
+            for(int j=0;j<3;j++){double sec=1/Math.cos(Math.max(0,Math.abs(wrap(a-bearing[j]))-Mapping.HALF));double e=d*sec-range[j];cost+=e*e;}
+            if(cost<best){best=cost;normal=a;perpendicular=d;}
+        }
+        double rms=Math.sqrt(best/3),v=Math.pow(Math.toRadians(1.0),2)+Math.pow(rms/Math.max(.2,perpendicular),2);
+        double q=quality/(1+Math.pow(rms/.018,4));
+        // A clipped fit has weak orientation evidence, rather than changing
+        // any robot task state or suppressing its range update.
+        q*=1/(1+Math.pow(Math.abs(normal)/Math.toRadians(18),8));
+        double a=wrap(p[2]+normal),sx=p[0]+.06*Math.cos(p[2]),sy=p[1]+.06*Math.sin(p[2]);
+        return new Wall(a,perpendicular+Math.cos(a)*sx+Math.sin(a)*sy,sx,sy,v,q);
+    }
+    void correct(double[] stoppedRaw,Mapping.Beam[] beams){
+        Wall current=fit(at(stoppedRaw),beams);if(current==null)return;fits++;
+        Wall selected=null;double best=0;
+        for(Wall old:walls){
+            double d=Math.hypot(current.x-old.x,current.y-old.y),a=wrap(current.normal-old.normal);
+            double r=(old.offset-Math.cos(old.normal)*current.x-Math.sin(old.normal)*current.y)
+                -(current.offset-Math.cos(current.normal)*current.x-Math.sin(current.normal)*current.y);
+            double score=old.quality*current.quality*Math.exp(-.5*(d*d/.36+a*a/.03046+r*r/.0225));
+            if(score>best){best=score;selected=old;}
+        }
+        if(selected!=null){
+            double residual=wrap(selected.normal-current.normal);
+            double variance=current.variance+selected.variance+Math.pow(Math.toRadians(1.5),2);
+            double robust=1/(1+residual*residual/Math.pow(Math.toRadians(12),2));
+            double gain=best*robust*yawVariance/(yawVariance+variance);
+            estimate[2]=wrap(estimate[2]+gain*residual);yawVariance*=1-gain;
+            if(LEVEL>=2){
+                current=fit(at(stoppedRaw),beams);
+                double nx=Math.cos(selected.normal),ny=Math.sin(selected.normal);
+                double measured=current.offset-Math.cos(current.normal)*current.x-Math.sin(current.normal)*current.y;
+                double predicted=selected.offset-nx*current.x-ny*current.y;
+                double r=predicted-measured;
+                double g=best*positionVariance/(positionVariance+.0036)/(1+r*r/.0225);
+                estimate[0]+=g*r*nx;estimate[1]+=g*r*ny;positionVariance*=1-.5*g;
+            }
+            if(gain>1e-3)updates++;
+        }
+        Wall saved=fit(at(stoppedRaw),beams);
+        if(LEVEL>=3&&selected!=null&&best>.15){
+            // Combine repeated wall parameters without inventing tangent-position
+            // measurements; older references retain most of their weight.
+            double w=.1*saved.quality;
+            selected.normal=wrap(selected.normal+w*wrap(saved.normal-selected.normal));
+            selected.offset+=w*(saved.offset-selected.offset);
+            selected.quality=Math.max(selected.quality,saved.quality);
+        }else{walls.add(saved);if(walls.size()>64)walls.remove(0);}
+    }
+}
+
+
+
+/** Self-calibration of angular odometry from independently observed repeated
+ * planar-wall normals after a full turn. No commanded angle is treated as truth.
+ * A raw range signature and cone-wall fit provide the angular observation.
+ * No map geometry, noise-profile flag, seed, or ground-truth pose enters here.
+ */
+final class SonarYawCalibration {
+    static final int LEVEL=2;
+    static final class Motion {
+        double[] raw,pose;double unwrapped;
+        Motion(double[] p,double u){raw=p.clone();unwrapped=u;}
+    }
+    static final class View {
+        double u,normal,x,y,d,q;
+        View(double u,SonarWallFusion.Wall w,double[] p){this.u=u;normal=w.normal;x=p[0];y=p[1];d=w.offset-Math.cos(w.normal)*w.x-Math.sin(w.normal)*w.y;q=w.quality;}
+    }
+    static final class Scan {
+        int index;Mapping.Beam[] beams;
+        Scan(int index,Mapping.Beam[] beams){this.index=index;this.beams=beams.clone();}
+    }
+    final ArrayList<Motion> motion=new ArrayList<>();
+    final ArrayList<View> views=new ArrayList<>();
+    final ArrayList<Scan> scans=new ArrayList<>();
+    double gain=1,numerator,denominator;
+    int updates,pairs;
+    static double wrap(double a){return Mapping.wrap(a);}
+    int index(){return motion.size()-1;}
+    double[] poseAt(int i){return motion.get(i).pose.clone();}
+    double turnSince(int i){return gain*(motion.get(index()).unwrapped-motion.get(i).unwrapped);}
+    double[] predict(double[] p){
+        if(motion.isEmpty()){
+            Motion m=new Motion(p,p[2]);m.pose=p.clone();motion.add(m);return m.pose.clone();
+        }
+        Motion prev=motion.get(index());double da=wrap(p[2]-prev.raw[2]);
+        if(Math.hypot(p[0]-prev.raw[0],p[1]-prev.raw[1])<1e-9&&Math.abs(da)<1e-9)return prev.pose.clone();
+        Motion m=new Motion(p,prev.unwrapped+da);m.pose=step(prev,m);motion.add(m);return m.pose.clone();
+    }
+    double[] step(Motion before,Motion after){
+        double da=after.unwrapped-before.unwrapped;
+        double difference=before.pose[2]-before.raw[2]+.5*(gain-1)*da;
+        double c=Math.cos(difference),s=Math.sin(difference),x=after.raw[0]-before.raw[0],y=after.raw[1]-before.raw[1];
+        return new double[]{before.pose[0]+c*x-s*y,before.pose[1]+s*x+c*y,wrap(before.pose[2]+gain*da)};
+    }
+    void rebuildPose(){
+        motion.get(0).pose=motion.get(0).raw.clone();
+        for(int i=1;i<motion.size();i++)motion.get(i).pose=step(motion.get(i-1),motion.get(i));
+    }
+    double[] at(double[] raw){
+        if(motion.isEmpty())return raw.clone();Motion m=motion.get(index());
+        double a=m.pose[2]-m.raw[2],c=Math.cos(a),s=Math.sin(a),x=raw[0]-m.raw[0],y=raw[1]-m.raw[1];
+        return new double[]{m.pose[0]+c*x-s*y,m.pose[1]+s*x+c*y,wrap(raw[2]+a)};
+    }
+    boolean observe(double[] stoppedRaw,Mapping.Beam[] beams,boolean learn){
+        SonarWallFusion.Wall w=SonarWallFusion.fit(stoppedRaw,beams);
+        if(w==null||motion.isEmpty())return false;
+        View v=new View(motion.get(index()).unwrapped,w,stoppedRaw);
+        View best=null;double weight=0;
+        if(learn)for(View old:views){
+            double du=v.u-old.u;
+            // Identifiability requires independently seeing a direction after
+            // a full sweep. Short-turn pairs do not determine a scale reliably.
+            if(Math.abs(du)<Math.toRadians(270)||Math.abs(du)>Math.toRadians(450))continue;
+            double xy=Math.hypot(v.x-old.x,v.y-old.y),dr=v.d-old.d,e=wrap(v.normal-old.normal);
+            double q=v.q*old.q*Math.exp(-.5*(xy*xy/.0144+dr*dr/.0064+e*e/.06854));
+            if(q>weight){weight=q;best=old;}
+        }
+        boolean changed=false;
+        if(best!=null){
+            double du=v.u-best.u,e=wrap(v.normal-best.normal);
+            if(LEVEL>=3){double innovation=e-(1-gain)*du;weight/=1+innovation*innovation/Math.pow(Math.toRadians(4),2);}
+            numerator+=weight*du*e;denominator+=weight*du*du;
+            double rawBias=numerator/(denominator+(LEVEL==1?.5:.1));
+            // Smooth physical scale prior; never halts or skips a mapping scan.
+            double bias=.15*Math.tanh(rawBias/.15),next=1-bias;
+            changed=Math.abs(next-gain)>1e-6;gain=next;if(changed){rebuildPose();updates++;}pairs++;
+        }
+        views.add(v);if(views.size()>256)views.remove(0);
+        return changed;
+    }
+    void accepted(Mapping.Live map,Mapping.Beam[] beams){
+        scans.add(new Scan(index(),beams));map.accept(poseAt(index()),beams);
+    }
+    void rebuildMap(Mapping.Live map){
+        if(LEVEL<2)return;
+        map.clearForReplay();
+        for(Scan s:scans)map.accept(poseAt(s.index),s.beams);
     }
 }

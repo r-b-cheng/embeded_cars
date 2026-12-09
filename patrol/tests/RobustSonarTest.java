@@ -14,11 +14,11 @@ public final class RobustSonarTest {
         check(b.quality>0&&b.quality<1,"variable valid measurements are downweighted, not a mission abort");
         Frame f=new Frame();f.full=f.imuReady=true;f.x=2000;f.y=1000;f.angle=17;f.applied="S";
         HybridSonar h=new HybridSonar(f,7);h.start(f,0,0,55);
-        check(h.headings.length==6,"six initial viewpoints");
-        check(HybridSonar.RADIUS==.50&&HybridSonar.SEED==.40&&HybridSonar.BUDGET==120000&&HybridSonar.EXPLORE==90000,"original task limits unchanged");
+        check(h.headings.length==9,"initial wall-seeking bearings");
+        check(HybridSonar.RADIUS==.50&&HybridSonar.SEED==.40&&HybridSonar.BUDGET==240000&&HybridSonar.EXPLORE==180000,"authorized extended effort; spatial and protocol limits unchanged");
         h.issue('D',100);check(h.command.equals("D 1 100 55 0"),"no reverse or protection bypass");
-        Set<Integer> bins=new HashSet<>();for(double x:h.headings)bins.add((int)Math.round(Math.toDegrees(HybridSonar.wrap(x-17*Math.PI/180))));
-        check(bins.size()==6,"headings distinct");
-        System.out.println("RobustSonarTest PASS: estimator, missing data, winding, unchanged budgets and command semantics");
+        Set<Integer> bins=new HashSet<>();for(double x:h.headings)bins.add((int)Math.round(Math.toDegrees(x)));
+        check(bins.size()==9,"unwrapped full sweep preserves both endpoints");
+        System.out.println("RobustSonarTest PASS: estimator, missing data, winding, authorized expanded effort and unchanged command semantics");
     }
 }

@@ -134,7 +134,7 @@ public final class HybridSonarTest {
         p.manualStop(-.25,h);p.manualStop(0,h);f=p.frame("S");h.observe(f,p.now);
         Mapping.Result before=h.map.snapshot();long start=p.now;
         h.start(f,p.now,0,55);
-        for(int tick=0;tick<1230&&h.running;tick++){
+        for(int tick=0;tick<HybridSonar.BUDGET/100+30&&h.running;tick++){
             f=p.frame(h.command);h.observe(f,p.now);h.tick(f,p.now);
         }
         f=p.frame("S");Mapping.Result after=h.map.snapshot();

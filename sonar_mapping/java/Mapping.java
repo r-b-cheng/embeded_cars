@@ -91,7 +91,7 @@ public final class Mapping {
      * The same inverse sensor model as offline C; do not integrate gyro twice.
      * Single-thread confined. No artificial endpoint constraint. */
     public static final class Live {
-        private final Grid grid;
+        private Grid grid;
         private final List<double[]> track = new ArrayList<>();
         public Live(double[] origin) { grid = new Grid(vector(origin,2)); }
         public void accept(double[] fusedPose, Beam... scan) {
@@ -101,6 +101,8 @@ public final class Mapping {
         }
         public Result snapshot() { return new Result(grid,track,0,false); }
         public int views() { return track.size(); }
+        /** Reproject retained real scans after a data-derived calibration update. */
+        public void clearForReplay() { grid=new Grid(grid.origin);track.clear(); }
     }
     private static final class Grid {
         final double[] origin,log=new double[SIZE*SIZE],lastX=new double[SIZE*SIZE],lastY=new double[SIZE*SIZE];
