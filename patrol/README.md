@@ -3,9 +3,11 @@
 Android 负责遥控、途经点和地图。TM4C123G 采集左右轮独立的 LM393 脉冲、GY-521 六轴原始值和三向声呐，在车上执行定距、定角、避障和断联停车。手机显示双轮 RPM、车速、累计路程和相对航向，在「遥测」内可查看完整传感器与诊断字段。
 
 
+0.40-hybrid-easter 在同一个遥控 App 中加入「混合图」，支持手动采集声呐地图、在当前位置自主补扫并返回。点「混合图」→「开始新的人工建图会话」即可进入。[混合建图操作说明](../sonar_mapping/HYBRID_README.md#使用)
+
 ## 彩蛋按钮
 
-0.39-easter 的「彩蛋」位于主界面右上角，紧挨「语音」。连接小车、停稳后点击，用英语说完整的 “Who is the best teacher in the world?” 或 “Who is the best teaching assistant in the world?”。每次录音需超过 2 秒，满 5 秒自动提交。车端用 `teacher_kws` 权重分类，手机显示识别结果，有屏时同步显示在 ST7735 上。彩蛋结果只更新文字。原「语音」按钮继续识别驾驶口令。
+「彩蛋」位于主界面右上角，紧挨「语音」。连接小车、停稳后点击，用英语说完整的 “Who is the best teacher in the world?” 或 “Who is the best teaching assistant in the world?”。每次录音需超过 2 秒，满 5 秒自动提交。车端用 `teacher_kws` 权重分类，手机显示识别结果，有屏时同步显示在 ST7735 上。彩蛋结果只更新文字。原「语音」按钮继续识别驾驶口令。
 
 从仓库根目录执行 `make -C patrol PERSONAL=1 easter` 生成手机热点版 `patrol/build/personal/easter/patrol-easter.bin`，使用已配置的本机热点参数。执行 `make -C patrol easter` 可构建[红金版车载热点固件](dist/patrol-easter.bin)。两种组合固件均包含驾驶和问句两个模型。[ST7735 接线表](WIRING.md#easter-screen) · [老师和助教的实像素预览](../teacher_kws/results/easter-screen.png)
 

@@ -24,7 +24,7 @@ if ! sha256sum --check --status <<< "$arcore_sha256  $arcore_aar" 2>/dev/null; t
 fi
 unzip -oq "$arcore_aar" 'classes.jar' 'res/*' -d build/arcore
 "$bt/aapt" package -f -A assets -S res -S build/arcore/res --auto-add-overlay -M AndroidManifest.xml -I "$jar" -F build/base.apk
-javac --release 8 -encoding UTF-8 -cp "$jar:build/arcore/classes.jar" -d build/classes src/org/embeddedcars/patrol/*.java ../../voice/android/AudioRequest.java
+javac --release 8 -encoding UTF-8 -cp "$jar:build/arcore/classes.jar" -d build/classes src/org/embeddedcars/patrol/*.java ../../voice/android/AudioRequest.java ../../sonar_mapping/java/Mapping.java
 jar cf build/classes.jar -C build/classes .
 "$bt/d8" --lib "$jar" --min-api 24 --output build/dex build/classes.jar build/arcore/classes.jar
 (cd build/dex && "$bt/aapt" add ../base.apk classes.dex)

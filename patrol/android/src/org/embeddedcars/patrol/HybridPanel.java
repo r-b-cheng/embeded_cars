@@ -1,0 +1,110 @@
+package org.embeddedcars.patrol;
+
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.net.Uri;
+import android.os.SystemClock;
+import android.widget.ImageView;
+import android.widget.Toast;
+import java.io.*;
+import java.util.Locale;
+import org.embeddedcars.sonarmapping.Mapping;
+
+/** Only the opt-in mapping feature; ordinary controls remain MainActivity's. */
+final class HybridPanel {
+    static final int EXPORT=10;
+    private HybridPanel(){}
+    static boolean ready(MainActivity a){
+        Frame f=a.last;
+        return a.online && f!=null && f.full && f.peripherals && f.imuReady &&
+            f.parked() && f.sonarEnabled && f.servoMode==0 &&
+            "K ".equals(a.wirePrefix) && !a.needsMapOrigin && a.diagnosticAngle==null &&
+            a.task==null && a.pendingPeripheral==null && a.manual=='S' &&
+            a.pilot.mode==Pilot.Mode.IDLE && a.smart.mode==SmartPilot.Mode.OFF &&
+            !a.boardRouteRunning() && a.boardRoute.isEmpty() && !a.boardRouteStop &&
+            !a.localActive();
+    }
+    static void message(MainActivity a,String text){Toast.makeText(a,text,Toast.LENGTH_LONG).show();}
+    static void dialog(MainActivity a){
+        HybridSonar h=a.hybrid;
+        String title=h==null?"混合建图 · 新建会话":h.summary();
+        String[] items={"开始新的人工建图会话","在当前位置自主补图并返回","查看共享概率地图","停止自主任务（保留地图）","结束会话并导出 CSV"};
+        new AlertDialog.Builder(a).setTitle(title).setItems(items,(d,n)->{
+            if(n==0){
+                if(a.mappingBusy()||!ready(a)){message(a,"请连接、停稳并开启自动扫描，确认 IMU 和地图起点");return;}
+                new AlertDialog.Builder(a).setTitle("开始新会话")
+                    .setMessage("将在当前 MCU 坐标建立 5 cm 概率地图。此前混合会话将被替换。保持现有人工控制方式，停车等待采样。")
+                    .setNegativeButton("取消",null).setPositiveButton("开始",(x,y)->{
+                        if(!ready(a))return;
+                        a.hybrid=new HybridSonar(a.last);
+                        a.note("HYBRID","start manual mapping session");
+                        message(a,"人工建图已开启；手动移动后停车约 4 秒");
+                    }).show();
+            } else if(n==1){
+                if(a.hybrid==null||!a.hybrid.open||a.mappingBusy()||!ready(a)){
+                    message(a,"先开启人工建图会话并停稳");return;
+                }
+                new AlertDialog.Builder(a).setTitle("局部自主补图")
+                    .setMessage("确认当前车身中心周围 40 cm 净空（包括车尾），平整地面、保持目视监护。中心活动半径 50 cm，120 秒总预算、最多 5 个观测位置，沿用主分支 5 cm 近障保护。缺失回波跳过，不单独终止任务。返程受阻时可能需人工取回。")
+                    .setNegativeButton("取消",null).setPositiveButton("确认并开始",(x,y)->{
+                        if(!ready(a)||a.mappingBusy()||a.hybrid==null||!a.hybrid.open)return;
+                        a.halt("准备局部补图");a.hybrid.start(a.last,SystemClock.elapsedRealtime(),a.taskId,a.activePwm());
+                        a.pilot.status=a.hybrid.status;a.note("HYBRID","start local mission");a.render();
+                    }).show();
+            } else if(n==2) show(a);
+            else if(n==3){if(a.hybridActive()){a.boardRouteStop=true;a.halt("用户停止自主补图");}}
+            else if(n==4){
+                if(a.hybrid==null){message(a,"暂无混合地图");return;}
+                a.halt("结束混合建图会话");a.hybrid.end();
+                Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("text/csv")
+                    .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"hybrid-sonar-map.csv");
+                a.startActivityForResult(intent,EXPORT);
+            }
+        }).setNegativeButton("关闭",null).show();
+    }
+    static void show(MainActivity a){
+        if(a.hybrid==null){message(a,"暂无混合地图");return;}
+        Mapping.Result r=a.hybrid.map.snapshot();int n=Mapping.SIZE;
+        Bitmap b=Bitmap.createBitmap(n,n,Bitmap.Config.ARGB_8888);
+        for(int j=0;j<n;j++)for(int i=0;i<n;i++){
+            double p=r.probability[j*n+i];
+            b.setPixel(i,n-1-j,p>=Mapping.OCC?0xffb64235:p<=Mapping.FREE?0xfff6f8f5:
+                p>.5?0xffe4bb77:0xffa7adb2);
+        }
+        Canvas canvas=new Canvas(b);Paint paint=new Paint();paint.setColor(0xff167c4a);paint.setStrokeWidth(1.2f);
+        for(int i=1;i<r.track.length;i++){
+            double[] p=r.track[i-1],q=r.track[i];
+            canvas.drawLine((float)((p[0]-r.origin[0])/Mapping.CELL),(float)(n-1-(p[1]-r.origin[1])/Mapping.CELL),
+                (float)((q[0]-r.origin[0])/Mapping.CELL),(float)(n-1-(q[1]-r.origin[1])/Mapping.CELL),paint);
+        }
+        if(a.hybrid.home!=null){
+            double[] p=a.hybrid.home;paint.setColor(0xff1e4a96);
+            canvas.drawCircle((float)((p[0]-r.origin[0])/Mapping.CELL),(float)(n-1-(p[1]-r.origin[1])/Mapping.CELL),2,paint);
+        }
+        ImageView image=new ImageView(a);image.setImageBitmap(b);image.setAdjustViewBounds(true);
+        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        new AlertDialog.Builder(a).setTitle(a.hybrid.summary()+"\n5 cm/格 · 红障碍 · 白空闲 · 灰未知 · 绿关键帧轨迹")
+            .setView(image).setPositiveButton("关闭",null).show();
+    }
+    static void write(MainActivity a,Uri uri){
+        if(a.hybrid==null){message(a,"会话已丢失，无法导出");return;}
+        final Mapping.Result r=a.hybrid.map.snapshot();
+        new Thread(()->{
+            try(OutputStream os=a.getContentResolver().openOutputStream(uri,"wt")){
+                if(os==null)throw new IOException("output");
+                PrintWriter out=new PrintWriter(new OutputStreamWriter(os,java.nio.charset.StandardCharsets.UTF_8));
+                out.println("x_m,y_m,probability,seen,occupancy");
+                for(int j=0;j<Mapping.SIZE;j++)for(int i=0;i<Mapping.SIZE;i++){
+                    int k=j*Mapping.SIZE+i;
+                    out.printf(Locale.ROOT,"%.4f,%.4f,%.7f,%d,%d%n",r.origin[0]+(i+.5)*Mapping.CELL,
+                        r.origin[1]+(j+.5)*Mapping.CELL,r.probability[k],r.seen[k]?1:0,r.occupancy(i,j));
+                }
+                out.flush();if(out.checkError())throw new IOException("write");
+                a.ui.post(()->message(a,"混合概率地图已导出"));
+            }catch(IOException ex){a.ui.post(()->message(a,"导出失败"));}
+        },"hybrid-export").start();
+    }
+}
