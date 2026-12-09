@@ -20,7 +20,7 @@ enum {
     I2C_CLEAR_PULSES = 9, I2C_CLEAR_HALF_PERIOD_US = 5, I2C_CLEAR_SCL_TIMEOUT_US = 100,
     IMU_POLL_MS = 10, IMU_SETTLE_MS = 100, IMU_MAX_AGE_MS = 100,
     IMU_RECONFIGURE_AGE_MS = 300, IMU_RETRY_MS = 500,
-    IMU_RATE_FILTER_MS = 25,
+    IMU_RATE_FILTER_MS = 25, IMU_IDLE_CONFIRM_MS = 300,
     IMU_CALIBRATION_SAMPLES = 100, IMU_GYRO_LSB_PER_DEG_S = 131,
     IMU_IDLE_MAX_RESIDUAL = IMU_GYRO_LSB_PER_DEG_S
 };
@@ -313,7 +313,7 @@ static enum ImuSample imu_read_frame(uint8_t *bytes, unsigned length, uint32_t s
 
 void sensors_sample(Car *car, uint32_t now) {
     static bool configured, calibrated;
-    static uint32_t next, calibration_edges, configured_at;
+    static uint32_t next, calibration_edges, configured_at, idle_ms;
     static unsigned samples;
     static int32_t sum;
     static double bias;
@@ -323,6 +323,7 @@ void sensors_sample(Car *car, uint32_t now) {
     if (age > IMU_MAX_AGE_MS) {
         car->imu_ready = false;
         car->imu_yaw_rate = 0;
+        idle_ms = 0;
         sum = samples = 0;
     }
     if ((int32_t)(now - next) >= 0) {
@@ -366,6 +367,13 @@ void sensors_sample(Car *car, uint32_t now) {
             // within a motion task must keep its existing heading reference.
             const bool update_bias = still && (!calibrated || (car->command == 'S' &&
                 fabs(car->imu[5] - bias) <= IMU_IDLE_MAX_RESIDUAL));
+            // Keep coasting and commanded turns measurable. Suppress slow residual yaw
+            // only after a continuous stationary interval with fresh samples.
+            if (calibrated && update_bias && car->command == 'S' && age <= IMU_MAX_AGE_MS) {
+                if (idle_ms < IMU_IDLE_CONFIRM_MS) idle_ms += age;
+            } else {
+                idle_ms = 0;
+            }
             if (update_bias) {
                 sum += car->imu[5];
                 if (++samples == IMU_CALIBRATION_SAMPLES) {
@@ -378,7 +386,7 @@ void sensors_sample(Car *car, uint32_t now) {
             }
             calibration_edges = counts;
             if (calibrated && age <= IMU_MAX_AGE_MS) {
-                const double rate = GYRO_Z_SIGN * (car->imu[5] - bias) / IMU_GYRO_LSB_PER_DEG_S;
+                const double rate = idle_ms >= IMU_IDLE_CONFIRM_MS ? 0.0 : GYRO_Z_SIGN * (car->imu[5] - bias) / IMU_GYRO_LSB_PER_DEG_S;
                 yaw = rate * age / 1000;
                 car->imu_yaw_rate += (rate - car->imu_yaw_rate) * age / (age + IMU_RATE_FILTER_MS);
             }

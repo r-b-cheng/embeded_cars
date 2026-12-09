@@ -1,3 +1,4 @@
+#include <math.h>
 #include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -492,9 +493,11 @@ int main(void) {
     assert(car.imu_ready && car.yaw_deg - before_task > 1.1);
 
     car.command = 'S';
+    const double parked_yaw = car.yaw_deg;
     for (uint32_t now = 5460; now <= 6550; now += 10)
         sample(&car, now, true);
     const double after_rebias = car.yaw_deg;
+    assert(fabs(after_rebias - parked_yaw) < .2);
     for (uint32_t now = 6560; now <= 8550; now += 10)
         sample(&car, now, true);
     assert(car.imu_ready && car.yaw_deg == after_rebias && car.imu_yaw_rate < .01);

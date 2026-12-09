@@ -56,7 +56,7 @@ def main():
         int mm = isfinite(range) ? (int)lround(range) : 4001;''')
     (build/'scene_car.c').write_text(s)
     subprocess.run(['cc','-O2','-shared','-fPIC','-std=c11','-Wall','-Wextra','-Werror','-I'+str(ROOT/'patrol/firmware'),str(build/'scene_car.c'),str(ROOT/'patrol/firmware/control.c'),str(ROOT/'patrol/firmware/protocol.c'),'-lm','-o',str(build/'scene_car.so')],check=True)
-    subprocess.run(['javac','--release','8','-encoding','UTF-8','-cp',str(build),'-d',str(build),str(ROOT/'patrol/tests/HybridProtocolMission.java'),str(ROOT/'patrol/android/src/org/embeddedcars/patrol/HybridSonar.java'),str(ROOT/'patrol/android/src/org/embeddedcars/patrol/Frame.java'),str(ROOT/'sonar_mapping/java/Mapping.java')],check=True)
+    subprocess.run(['javac','--release','8','-encoding','UTF-8','-cp',str(build),'-d',str(build),str(ROOT/'patrol/tests/HybridProtocolMission.java'),str(ROOT/'patrol/android/src/org/embeddedcars/patrol/WallCalibration.java'),str(ROOT/'patrol/android/src/org/embeddedcars/patrol/HybridSonar.java'),str(ROOT/'patrol/android/src/org/embeddedcars/patrol/Frame.java'),str(ROOT/'sonar_mapping/java/Mapping.java')],check=True)
     sim=ct.CDLL(str(build/'scene_car.so'));sim.sim_line.argtypes=[ct.c_char_p,ct.c_uint32];sim.sim_line.restype=ct.c_char_p;sim.sim_true_heading.restype=ct.c_double
     results=[]
     for idx,name in enumerate(scenes()):

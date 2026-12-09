@@ -27,7 +27,7 @@ jobs:
       - name: Compile Java 8 and exercise actual hybrid controller
         run: |
           mkdir -p sonar_mapping/hybrid-build
-          javac --release 8 -encoding UTF-8 -d sonar_mapping/hybrid-build sonar_mapping/java/Mapping.java sonar_mapping/java/MappingTest.java patrol/android/src/org/embeddedcars/patrol/Frame.java patrol/android/src/org/embeddedcars/patrol/HybridSonar.java patrol/tests/HybridSonarTest.java patrol/tests/HybridAblation.java
+          javac --release 8 -encoding UTF-8 -d sonar_mapping/hybrid-build sonar_mapping/java/Mapping.java sonar_mapping/java/MappingTest.java patrol/android/src/org/embeddedcars/patrol/Frame.java patrol/android/src/org/embeddedcars/patrol/WallCalibration.java patrol/android/src/org/embeddedcars/patrol/HybridSonar.java patrol/tests/HybridSonarTest.java patrol/tests/HybridAblation.java
           java -ea -cp sonar_mapping/hybrid-build org.embeddedcars.sonarmapping.MappingTest
           java -ea -cp sonar_mapping/hybrid-build org.embeddedcars.patrol.HybridSonarTest sonar_mapping/hybrid-build/results
           cat sonar_mapping/hybrid-build/results/metrics.csv

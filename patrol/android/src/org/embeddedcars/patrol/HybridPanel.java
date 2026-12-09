@@ -8,6 +8,12 @@ import android.graphics.Paint;
 import android.net.Uri;
 import android.os.SystemClock;
 import android.widget.ImageView;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
+import android.text.InputType;
+import android.content.SharedPreferences;
 import android.widget.Toast;
 import java.io.*;
 import java.util.Locale;
@@ -28,10 +34,59 @@ final class HybridPanel {
             !a.localActive();
     }
     static void message(MainActivity a,String text){Toast.makeText(a,text,Toast.LENGTH_LONG).show();}
+    private static HybridSonar newSession(MainActivity a) {
+        HybridSonar h=new HybridSonar(a.last);
+        SharedPreferences prefs=a.getPreferences(0);
+        for(int side=1;side<=2;side++) h.bearingOffsets[side]=prefs.getFloat("hybrid_wall_angle_"+side,0);
+        h.onWallSample=()->{
+            if(h.wall.complete()) prefs.edit().putFloat("hybrid_wall_angle_"+h.wall.side,(float)h.wall.offset).apply();
+            message(a,h.status);
+            a.note("WALL_CAL",h.status);
+        };
+        return h;
+    }
+    private static void wallDialog(MainActivity a, boolean newCalibration) {
+        HybridSonar previous=a.hybrid;
+        LinearLayout form=new LinearLayout(a);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(a.dp(20),0,a.dp(20),0);
+        RadioGroup sides=new RadioGroup(a);
+        RadioButton left=new RadioButton(a), right=new RadioButton(a);
+        left.setText("墙在左侧"); right.setText("墙在右侧");
+        sides.setOrientation(LinearLayout.HORIZONTAL);
+        sides.addView(left); sides.addView(right);
+        if(newCalibration) form.addView(sides);
+        EditText distance=new EditText(a);
+        distance.setHint("探头中心到墙的垂距（厘米）");
+        distance.setSingleLine(true);
+        distance.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        form.addView(distance);
+        String prompt=newCalibration
+            ?"将建立新的混合建图会话。把车与一段直墙摆平行，用尺量探头中心到墙面的垂直距离。共记录三个停车点。"
+            :"沿同一面直墙向前至少 20 cm，车头仍与墙平行。停车后重新尺量并输入本点垂距。";
+        AlertDialog d=new AlertDialog.Builder(a).setTitle(newCalibration?"起点靠墙校准":"记录靠墙参考点")
+            .setMessage(prompt).setView(form).setNegativeButton("取消",null).setPositiveButton("记录本点",null).create();
+        d.show();
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(!ready(a)||a.mappingBusy()) {message(a,"请先连接、停稳、确认地图起点并开启自动扫描");return;}
+            if(newCalibration && !left.isChecked() && !right.isChecked()) {message(a,"请选择墙所在的一侧");return;}
+            try {
+                double metres=Double.parseDouble(distance.getText().toString().trim())/100.0;
+                HybridSonar h=newCalibration?newSession(a):previous;
+                if(newCalibration) h.wall=new WallCalibration(left.isChecked()?1:2);
+                if(h==null||!h.open||(!newCalibration && h!=a.hybrid)) {message(a,"请重新开始靠墙校准");return;}
+                h.requestReference(a.last,metres);
+                a.hybrid=h;
+                d.dismiss();
+                message(a,h.status);
+            } catch(NumberFormatException ex){distance.setError("请输入厘米数，例如 30.5");}
+              catch(IllegalArgumentException ex){message(a,ex.getMessage());}
+        });
+    }
     static void dialog(MainActivity a){
         HybridSonar h=a.hybrid;
         String title=h==null?"混合建图 · 新建会话":h.summary();
-        String[] items={"开始新的人工建图会话","在当前位置自主补图并返回","查看共享概率地图","停止自主任务（保留地图）","结束会话并导出 CSV"};
+        String[] items={"开始新的人工建图会话","在当前位置自主补图并返回","查看共享概率地图","停止自主任务（保留地图）","结束会话并导出 CSV",h!=null&&h.open&&h.calibrating()?"记录靠墙参考点（"+h.wall.count+"/3）":"起点靠墙校准"};
         new AlertDialog.Builder(a).setTitle(title).setItems(items,(d,n)->{
             if(n==0){
                 if(a.mappingBusy()||!ready(a)){message(a,"请连接、停稳并开启自动扫描，确认 IMU 和地图起点");return;}
@@ -39,11 +94,14 @@ final class HybridPanel {
                     .setMessage("将在当前 MCU 坐标建立 5 cm 概率地图。此前混合会话将被替换。保持现有人工控制方式，停车等待采样。")
                     .setNegativeButton("取消",null).setPositiveButton("开始",(x,y)->{
                         if(!ready(a))return;
-                        a.hybrid=new HybridSonar(a.last);
+                        a.hybrid=newSession(a);
                         a.note("HYBRID","start manual mapping session");
                         message(a,"人工建图已开启；手动移动后停车约 4 秒");
                     }).show();
+            } else if(n==5){
+                wallDialog(a,h==null||!h.open||!h.calibrating());
             } else if(n==1){
+                if(h!=null && h.open && h.calibrating()){message(a,"请先完成三个靠墙参考点");return;}
                 if(a.hybrid==null||!a.hybrid.open||a.mappingBusy()||!ready(a)){
                     message(a,"先开启人工建图会话并停稳");return;
                 }

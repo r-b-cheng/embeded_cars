@@ -1,7 +1,7 @@
 # 手动 + 局部自主超声建图（P5–P7 实验版）
 
 基于主分支 f051c15 与 P0–P4 / P5.1 Java 移植的双父合并 43c00e2。
-保留原有语音、手动、导航、探索、旧建图入口及主分支 5 cm 近障保护；固件未改。
+保留原有语音、手动、导航、探索、旧建图入口及主分支 5 cm 近障保护。
 新入口「混合图」为独立实验会话。手机计算，MCU 使用现有 K 协议。
 Mode C 直接使用 MCU 已融合的 x/y/航向，复用 Mapping.Grid 的概率扇形模型，
 不重复融合原始 gyro，不使用估计回位作为真实闭环约束。
@@ -13,7 +13,7 @@ Mode C 直接使用 MCU 已融合的 x/y/航向，复用 Mapping.Grid 的概率�
 bash patrol/android/build.sh
 ```
 
-本地 main 中的 [0.40-hybrid-easter 安装包](../patrol/dist/patrol-debug.apk) 同时包含「混合图」、原遥控和红金彩蛋入口。以上构建命令会在同一路径生成同包名 APK。使用原签名覆盖安装可保留现有数据。开发分支的 CI 另有独立包名的 patrol-hybrid-debug 测试包。
+本地 main 中的 [0.41-wall-cal 安装包](../patrol/dist/patrol-debug.apk) 同时包含「混合图」、原遥控和红金彩蛋入口。以上构建命令会在同一路径生成同包名 APK。使用原签名覆盖安装可保留现有数据。开发分支的 CI 另有独立包名的 patrol-hybrid-debug 测试包。
 不需要为本功能重新烧录已有匹配 K 协议和融合里程计固件。
 
 ## 使用
@@ -34,6 +34,13 @@ bash patrol/android/build.sh
    100 占据、0 空闲、-1 未知。原「导出日志」可保留原始遥测。
    当前会话在内存中，断开、切后台、坐标归零会结束采集；退出进程前请导出。
 
+## 起点靠墙校准
+
+1. 在一段直墙旁停稳，车头与墙平行。点「混合图 → 起点靠墙校准」，选左墙或右墙。用尺量探头中心到墙面的**垂直距离**，输入厘米，再点「记录本点」。这会开始新会话；已有地图需要保留时请先导出。
+2. 等 App 确认已记录。沿同一面墙向前至少 20 cm，停稳并把车头摆回与墙平行的方向。重新尺量本点垂距，在「混合图 → 记录靠墙参考点」输入。再向前至少 20 cm，重复一次。各点可有不同垂距。若读数不稳或与其他点不一致，App 会要求重录当前点。
+3. 完成三点后，App 显示该侧有效声束角和最大拟合误差，按校正后的位姿重绘三个测点，再继续普通人工建图或自主补图。拟合误差反映三点的一致性；若要实测精度，可在第四个独立位置用尺复核。
+4. 左右角度分开保存在本机，后续混合建图会话自动使用。位置和航向参照只属于当前会话；沿墙方向的距离仍由里程计估计。更换探头安装位置后重新标定。板端在停车、码盘无新增脉冲且陀螺残差持续很小的情况下抑制静止航向漂移。
+
 ## 验证
 
 ```sh
@@ -41,7 +48,7 @@ mkdir -p sonar_mapping/hybrid-build
 javac --release 8 -encoding UTF-8 -d sonar_mapping/hybrid-build \
  sonar_mapping/java/Mapping.java sonar_mapping/java/MappingTest.java \
  patrol/android/src/org/embeddedcars/patrol/Frame.java \
- patrol/android/src/org/embeddedcars/patrol/HybridSonar.java patrol/tests/HybridSonarTest.java patrol/tests/HybridAblation.java
+ patrol/android/src/org/embeddedcars/patrol/WallCalibration.java patrol/android/src/org/embeddedcars/patrol/HybridSonar.java patrol/tests/HybridSonarTest.java patrol/tests/HybridAblation.java
 java -ea -cp sonar_mapping/hybrid-build org.embeddedcars.sonarmapping.MappingTest
 java -ea -cp sonar_mapping/hybrid-build org.embeddedcars.patrol.HybridSonarTest sonar_mapping/hybrid-build/results
 java -ea -cp sonar_mapping/hybrid-build org.embeddedcars.patrol.HybridAblation sonar_mapping/hybrid-build/results/ablation.csv

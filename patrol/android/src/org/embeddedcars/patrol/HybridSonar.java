@@ -12,6 +12,25 @@ final class HybridSonar {
     static final long BUDGET=120000, EXPLORE=90000, SCAN_MS=4000;
     static final int MAX_VIEWS=5, STRATEGY=6; // provisional V1 + finer return, pending independent validation
     final Mapping.Live map;
+    final double[] bearingOffsets = new double[3];
+    WallCalibration wall;
+    Runnable onWallSample;
+    boolean calibrating() { return wall != null && !wall.complete(); }
+    void requestReference(Frame f,double metres) {
+        wall.request(pose(f),metres);
+        resetScan();
+        status="靠墙校准 · 停稳采样第 "+(wall.count+1)+" 点";
+    }
+    double[] aligned(double[] p) { return wall == null ? p : wall.aligned(p); }
+    Mapping.Beam[] corrected(Mapping.Beam[] beams) {
+        Mapping.Beam[] result=beams.clone();
+        for (int i=0;i<result.length;i++) {
+            Mapping.Beam b=result[i];
+            double offset=bearingOffsets[b.bearing>0?1:b.bearing<0?2:0];
+            if (offset!=0) result[i]=new Mapping.Beam(b.bearing+offset,b.distance,b.quality);
+        }
+        return result;
+    }
     final int variant, explorationVariant;
     int startFrames;
     double yawAccum,lastYaw;
@@ -46,11 +65,13 @@ final class HybridSonar {
     void observe(Frame f,long now) {
         if(!open||!f.full||f.rawSonar)return;
         if(!f.imuFresh()){resetScan();return;}
-        pose=pose(f);
+        double[] rawPose=pose(f);
+        pose=aligned(rawPose);
+        if(calibrating() && !wall.waiting())return;
         if(running){yawAccum+=wrap(pose[2]-lastYaw);lastYaw=pose[2];}
         if(!f.parked()||!f.sonarEnabled||f.servoMode!=0) {resetScan();return;}
-        if(frozen==null||dist(pose,frozen)>.012||Math.abs(wrap(pose[2]-frozen[2]))>Math.toRadians(2)){
-            resetScan();frozen=pose.clone();still=now;stillBoard=f.boardMs;
+        if(frozen==null||dist(rawPose,frozen)>.012||Math.abs(wrap(rawPose[2]-frozen[2]))>Math.toRadians(2)){
+            resetScan();frozen=rawPose;still=now;stillBoard=f.boardMs;
         }
         if(scanReady)return;
         if(now-still<500)return;
@@ -71,20 +92,39 @@ final class HybridSonar {
             if(b.quality>0&&Double.isFinite(b.distance))beams.add(b);
         }
         if(beams.size()<3&&now-still<SCAN_MS)return;
+        Mapping.Beam[] scan=beams.toArray(new Mapping.Beam[0]);
+        if(calibrating()){
+            if (now-still<SCAN_MS && samples.get(wall.side).length<3) return;
+            status=wall.record(frozen,scan);
+            if(wall.complete()){
+                bearingOffsets[wall.side]=wall.offset;
+                for(int i=0;i<wall.count;i++){
+                    map.accept(wall.anchors[i],corrected(wall.scans[i]));
+                    used.add(viewKey(wall.anchors[i]));
+                }
+                pose=aligned(rawPose);
+            }
+            if(onWallSample!=null)onWallSample.run();
+            scanReady=true;
+            return;
+        }
         if(beams.isEmpty()){
             missingScans++;
             if(running)scanReady=true; // advance to next bearing; no no-range abort
             else resetScan(); // manual recording remains enabled
             return;
         }
-        String key=Math.round(frozen[0]/.08)+":"+Math.round(frozen[1]/.08)+":"+
-            Math.floorMod((int)Math.round(frozen[2]/Math.toRadians(15)),24);
-        if(used.add(key))map.accept(frozen,beams.toArray(new Mapping.Beam[0]));
+        double[] mapped=aligned(frozen);
+        if(used.add(viewKey(mapped)))map.accept(mapped,corrected(scan));
         scanReady=true;
     }
+    private static String viewKey(double[] p){
+        return Math.round(p[0]/.08)+":"+Math.round(p[1]/.08)+":"+
+            Math.floorMod((int)Math.round(p[2]/Math.toRadians(15)),24);
+    }
     void start(Frame f,long now,int previousId,int requestedPwm) {
-        if(!open||running)throw new IllegalStateException("mapping session");
-        pose=pose(f);home=pose.clone();goal=null;visits.clear();visits.add(home.clone());
+        if(!open||running||calibrating())throw new IllegalStateException("mapping session");
+        pose=aligned(pose(f));home=pose.clone();goal=null;visits.clear();visits.add(home.clone());
         startFrames=map.views();started=now;id=Math.max(previousId,f.taskId);pwm=Math.max(1,Math.min(60,requestedPwm));
         running=true;returned=false;views=1;phase=Phase.SCAN;command="S";
         yawAccum=0;lastYaw=pose[2];imuPaused=false;imuStableSince=lastImuStamp=-1;

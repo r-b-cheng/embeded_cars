@@ -155,6 +155,51 @@ public final class HybridSonarTest {
             }
         }
     }
+    static void wallReferenceRegression(){
+        for(int side=1;side<=2;side++){
+            int sign=side==1?1:-1;
+            Frame f=new Frame();
+            f.full=f.imuReady=f.sonarEnabled=true;
+            f.applied="S";
+            HybridSonar h=new HybridSonar(f);
+            h.wall=new WallCalibration(side);
+            for(int j=0;j<3;j++){
+                f.x=300*j; f.y=30*j; f.angle=3*j;
+                double measured=.30+.02*j;
+                h.requestReference(f,measured);
+                for(int t=0;t<55;t++){
+                    f.boardMs+=100; f.imuMs=f.boardMs;
+                    for(int i=0;i<3;i++){
+                        f.bearing[i]=BEARINGS[i];
+                        Frame.Ray r=f.rays[i]=new Frame.Ray();
+                        r.stamp=f.boardMs; r.x=f.x; r.y=f.y; r.angle=f.angle+f.bearing[i];
+                        r.mm=i==side?(int)Math.round(1000*measured/Math.sin(Math.toRadians(39))):850;
+                    }
+                    h.observe(f,f.boardMs);
+                }
+                check(h.wall.count==j+1,"one reference per request");
+            }
+            check(h.wall.complete() && h.map.views()==3,"three calibrated stops replayed");
+            check(Math.abs(Math.toDegrees(h.bearingOffsets[side])-sign*4)<.1,"side angle fit");
+            check(Math.abs(h.map.snapshot().track[2][1]+sign*.04)<1e-6,"perpendicular tape anchor");
+            check(Math.abs(h.pose[2])<1e-6 && Math.abs(h.pose[0]-.6)<1e-6,"aligned heading and along-wall position");
+            h.start(f,f.boardMs,0,60);
+            check(Math.hypot(h.home[0]-h.pose[0],h.home[1]-h.pose[1])<1e-6,"return and map share coordinates");
+            check(Math.abs(h.home[1]+sign*.04)<1e-6,"return uses wall anchor");
+        }
+        WallCalibration w=new WallCalibration(1);
+        double[] p={0,0,0}, q={.3,0,0};
+        Mapping.Beam[] good={new Mapping.Beam(Math.toRadians(35),.5,1)};
+        w.request(p,.3); w.record(p,good);
+        boolean rejected=false;
+        try{w.request(p,.3);}catch(IllegalArgumentException e){rejected=true;}
+        check(rejected,"cannot repeat same reference point");
+        w.request(q,.3);w.record(q,new Mapping.Beam[0]);
+        check(w.count==1&&!w.waiting(),"missing side echo rejects reference");
+        w.request(q,.3);w.record(q,new Mapping.Beam[]{new Mapping.Beam(Math.toRadians(35),.6,1)});
+        check(w.count==1,"inconsistent side echo rejects reference");
+        System.out.println("Wall calibration passed: left/right fit, map replay, navigation frame and invalid references");
+    }
     static void feedbackRegression(){
         Plant p=new Plant(scene(0),900,false,false);
         Frame f=p.frame("S");HybridSonar h=new HybridSonar(f);h.start(f,p.now,0,55);
@@ -168,6 +213,7 @@ public final class HybridSonarTest {
         System.out.println("Feedback regression: no-range continuation, IMU pause/resume, user stop PASS");
     }
     public static void main(String[] args)throws Exception{
+        wallReferenceRegression();
         feedbackRegression();
         Path dir=Paths.get(args.length==0?"hybrid-results":args[0]);Files.createDirectories(dir);
         try(PrintWriter csv=new PrintWriter(Files.newBufferedWriter(dir.resolve("metrics.csv")))){
