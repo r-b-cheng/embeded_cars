@@ -147,6 +147,7 @@ public final class MainActivity extends Activity {
         button(routes, "自主探索", () -> start(Pilot.Mode.EXPLORE));
         button(routes, "地图", this::mapDialog);
         button(routes, "建图", this::localSonarDialog);
+        button(row(page), "板端地图", this::compactDialog);
         button(routes, "混合图", () -> HybridPanel.dialog(this));
         LinearLayout drive = row(page);
         hold(drive, "左转", 'L');
@@ -360,6 +361,38 @@ public final class MainActivity extends Activity {
             .show();
     }
 
+    void compactDialog() {
+        if (!online || last == null || !"K ".equals(wirePrefix) || !last.parked() ||
+            boardRouteStop || boardRouteRunning() || !boardRoute.isEmpty() || mappingBusy() ||
+            pilot.mode != Pilot.Mode.IDLE || smart.mode != SmartPilot.Mode.OFF || voiceInput != null) {
+            Toast.makeText(this, "请先连接 compress 固件并停稳", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String[] labels = {"确认当前位置并建图", "规划到目标格", "执行已规划路线", "继续建图",
+                           "保存地图到 Flash", "查询状态", "查看坐标所在的 8×8 格块"};
+        String[] ops = {"A","P","G","M","F","Q","R"};
+        new AlertDialog.Builder(this).setTitle("板端地图 · compress 固件").setItems(labels,(d,i) -> {
+            if (i >= 2 && i != 6) { queuePeripheral("V " + ops[i]); return; }
+            LinearLayout form = new LinearLayout(this);
+            form.setOrientation(LinearLayout.VERTICAL);
+            EditText row = field(form,"行（0–200）","");
+            EditText col = field(form,"列（0–200）","");
+            new AlertDialog.Builder(this).setTitle(labels[i]).setMessage(i == 0
+                ? "将车停在该格中心，车头朝地图行号增大方向，再确认。"
+                : i==6 ? "输入要查看的地图行列。" : "目标必须是已知空闲格。请先启用自动扫描和 5 cm 保护。")
+                .setView(form).setNegativeButton("取消",null).setPositiveButton("确认",(a,b) -> {
+                    try {
+                        int r=Integer.parseInt(row.getText().toString().trim());
+                        int c=Integer.parseInt(col.getText().toString().trim());
+                        if (r<0 || r>200 || c<0 || c>200) throw new NumberFormatException();
+                        queuePeripheral("V "+ops[i]+" "+r+" "+c);
+                    } catch (NumberFormatException e) {
+                        Toast.makeText(this,"行列须为 0–200 的整数",Toast.LENGTH_SHORT).show();
+                    }
+                }).show();
+        }).show();
+    }
+
     void queuePeripheral(String command) {
         if (!online || last == null || !last.peripherals) return;
         halt("等待车端确认停车");
@@ -383,6 +416,27 @@ public final class MainActivity extends Activity {
 
     void confirmPeripheral(String action, Frame before, Frame after) {
         pendingPeripheral = null;
+        if (action.startsWith("V ")) {
+            String[] statuses={"请先确认位置","正在采集停车回波","正在搜索","路线已就绪","已知区域无可行路线",
+                "搜索或航点容量不足","地图写入失败","正在保存","地图已保存","未满足停车、朝向或保护条件","正在执行路线"};
+            pilot.status = statuses[after.mapStatus]+" · 活动块 "+after.mapTiles+"/16，待保存 "+
+                after.dirtyTiles+"，航点 "+after.mapLegs;
+            if (after.mapStatus==2 || after.mapStatus==7) pendingPeripheral="V Q";
+            if (after.mapRows!=null) {
+                String[] coords=action.split(" ");
+                int row=Integer.parseInt(coords[2])/8*8, col=Integer.parseInt(coords[3])/8*8;
+                StringBuilder cells=new StringBuilder("从行 "+row+"、列 "+col+" 开始，行向下递增，列向右递增。\n");
+                String[] legend={"？","□","■","？"};
+                for (int i=0;i<8 && row+i<201;++i) {
+                    cells.append('\n');
+                    for (int j=0;j<8 && col+j<201;++j) cells.append(legend[(after.mapRows[i]>>(2*j))&3]);
+                }
+                cells.append("\n\n□ 空闲　■ 障碍　？未知");
+                new AlertDialog.Builder(this).setTitle("板端地图格块").setMessage(cells).setPositiveButton("关闭",null).show();
+            }
+            note("COMPRESS",pilot.status);
+            return;
+        }
         if ("Z".equals(action)) {
             if (before.scanEpoch == after.scanEpoch) {
                 halt("车端未确认归零");

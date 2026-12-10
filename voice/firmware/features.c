@@ -4,9 +4,14 @@
 #include "tables.inc"
 
 enum { FFT = 256, HOP = 128, MAX_FRAMES = VOICE_MAX_SAMPLES / HOP + 1 };
+#ifdef PATROL_COMPRESS
+#include "audio_workspace.h"
+_Static_assert(MAX_FRAMES <= (int)AUDIO_ROWS && VOICE_BANDS == (int)AUDIO_BANDS && FFT == (int)AUDIO_WINDOW, "audio dimensions");
+#else
 static float real[FFT], imag[FFT];
 static int16_t pcm[FFT];
 static uint8_t spectrum[MAX_FRAMES][VOICE_BANDS], energy[MAX_FRAMES];
+#endif
 static unsigned samples, frames;
 
 void voice_begin(void) {

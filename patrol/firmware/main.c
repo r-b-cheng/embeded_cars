@@ -17,6 +17,11 @@
 #include "sensors.h"
 #include "protocol.h"
 #include "radio_uart.h"
+#ifdef PATROL_COMPRESS
+#include "map.h"
+#include "nav.h"
+#include "stream.h"
+#endif
 
 #define SERVO_SETTLE_MS 140u
 #define SONAR_REPEAT_MS 65u
@@ -180,6 +185,9 @@ int main(void) {
     journal_open(&journal, (const volatile Event *)_event_log_start);
     journal_append(&journal, clib_millis(), EV_BOOT);
     radio_init(&car, &journal);
+#ifdef PATROL_COMPRESS
+    map_open();
+#endif
 #ifdef PATROL_EGG_DISPLAY
     egg_display_init();
     static const char boot_message[] = "#PATROL_EASTER 1\r\n";
@@ -252,6 +260,9 @@ int main(void) {
             }
             if (car.state != last_state) car_trace(&car, now, TR_CONTROL, car.state, car.fault);
             last_state = car.state;
+#ifdef PATROL_COMPRESS
+            if (!stream_active()) compress_tick(&car,now);
+#endif
         }
     }
 }

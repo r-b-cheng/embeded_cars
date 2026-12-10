@@ -103,3 +103,32 @@ active-sonar-test: build/java/org/embeddedcars/patrol/ActiveSonarTest.class
 build/java/org/embeddedcars/patrol/ActiveSonarTest.class: tests/ActiveSonarTest.java $(addprefix $(JAVA_SRC)/,ActiveSonar.java Frame.java PoseFusion.java SonarMatcher.java)
 	mkdir -p build/java
 	javac --release 8 -encoding UTF-8 -d build/java $^
+
+# Opt-in integrated build. A seed export is local input, never embedded in the public build by default.
+COMPRESS_DIR := build/$(if $(PERSONAL),personal/,)compress
+COMPRESS_ELF := $(COMPRESS_DIR)/patrol-compress.elf
+COMPRESS_SRC := $(wildcard compress/*.c)
+COMPRESS_SEED := $(COMPRESS_DIR)/compress_seed.h
+.PHONY: compress compress-test force-seed
+compress: $(COMPRESS_DIR)/patrol-compress.bin
+$(COMPRESS_SEED): compress/seed.py force-seed
+	@mkdir -p $(@D)
+	python3 $< "$@" $(if $(MAP_ZIP),--archive "$(MAP_ZIP)")
+$(COMPRESS_ELF): $(BOARD)/startup.S $(SOURCES) $(VCORE) $(TROOT)/frontend.c $(TROOT)/model.c $(TROOT)/egg_display.c $(COMPRESS_SRC) $(wildcard compress/*.h) compress/memory.ld $(TEACHER_DEPS) $(VDEPS) $(COMPRESS_SEED)
+	$(ARM)-gcc $(RADIO_FLAGS) $(TEACHER_FLAGS) -DPATROL_VOICE -DPATROL_EGG_DISPLAY -DPATROL_COMPRESS \
+	  -Icompress -I$(COMPRESS_DIR) $(filter %.c %.S,$^) $(subst $(VFW)/memory.ld,compress/memory.ld,$(VLINK)) \
+	  -Wl,--defsym,voice_ram_budget=28672,-Map,$@.map -ldriver -lm -o $@
+	$(ARM)-size $@
+ifdef PERSONAL
+$(COMPRESS_ELF): build/personal/hotspot.h
+endif
+$(COMPRESS_DIR)/patrol-compress.bin: $(COMPRESS_ELF)
+	$(ARM)-objcopy -O binary $< $@
+
+compress-test: build/compress-test/run
+	./$<
+build/compress-test/compress_seed.h: compress/seed.py
+	@mkdir -p $(@D)
+	python3 $< $@
+build/compress-test/run: tests/compress_test.c compress/map.c compress/nav.c firmware/protocol.c firmware/control.c $(wildcard firmware/*.h compress/*.h) build/compress-test/compress_seed.h
+	$(CC) $(CFLAGS) -DPATROL_COMPRESS -Icompress -Ifirmware -Ibuild/compress-test $(filter %.c,$^) -lm -o $@

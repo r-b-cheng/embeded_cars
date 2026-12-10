@@ -6,6 +6,9 @@
 typedef struct {
     unsigned seq;
     char action;
+#ifdef PATROL_COMPRESS
+    char map_op;
+#endif
     int x, y, route_id, route_index;
     int pwm;
     bool sonar_bypass, manual_warning;

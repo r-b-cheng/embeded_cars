@@ -11,6 +11,8 @@ final class Frame {
     int state, x, y, angle;
     double preciseHeading;
     int proximityMask = -1;
+    int[] mapRows;
+    int mapStatus, mapTiles, dirtyTiles, mapLegs;
     static boolean warningReply(String command) {
         return command.equals("K Q 3") || (command.startsWith("K ") && command.endsWith(" 2") &&
             command.length()>4 && "FLRBDA".indexOf(command.charAt(2))>=0);
@@ -67,7 +69,8 @@ final class Frame {
         String[] t = line.split(" ", -1);
         boolean rawSonar = "P O".equals(command);
         boolean routeProtocol = command.startsWith("K ");
-        boolean validLength = warningReply(command) ? t.length == 75 : rawSonar || routeProtocol ? t.length == 74 :
+        boolean compact = command.startsWith("K V ");
+        boolean validLength = compact ? t.length == (command.startsWith("K V R ") ? 86 : 78) : warningReply(command) ? t.length == 75 : rawSonar || routeProtocol ? t.length == 74 :
             t.length == 21 || t.length == 37 || t.length == 64 || t.length == 67 || t.length == 70;
         if (!validLength || !t[0].equals("T") || Integer.parseInt(t[1]) != seq)
             throw new IllegalArgumentException("响应序号或格式错误");
@@ -126,6 +129,22 @@ final class Frame {
             if (f.routeStatus < 0 || f.routeStatus > ROUTE_BLOCKED || f.routeCount < 0 || f.routeCount > 48 ||
                     f.routeIndex < 0 || f.routeIndex > f.routeCount)
                 throw new IllegalArgumentException("路线状态");
+        }
+        if (compact) {
+            if (command.startsWith("K V R ")) {
+                f.mapRows=new int[8];
+                for (int i=0;i<8;++i) {
+                    f.mapRows[i]=Integer.parseInt(t[78+i]);
+                    if (f.mapRows[i]<0 || f.mapRows[i]>65535) throw new IllegalArgumentException("地图格块数据无效");
+                }
+            }
+            f.mapStatus = Integer.parseInt(t[74]);
+            f.mapTiles = Integer.parseInt(t[75]);
+            f.dirtyTiles = Integer.parseInt(t[76]);
+            f.mapLegs = Integer.parseInt(t[77]);
+            if (f.mapStatus < 0 || f.mapStatus > 10 || f.mapTiles < 0 || f.mapTiles > 16 ||
+                f.dirtyTiles < 0 || f.dirtyTiles > f.mapTiles || f.mapLegs < 0 || f.mapLegs > 48)
+                throw new IllegalArgumentException("板端地图状态无效");
         }
         if (f.full) {
             f.rightPulses = Long.parseLong(t[37]);

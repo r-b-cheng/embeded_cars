@@ -3,6 +3,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include "protocol.h"
+#ifdef PATROL_COMPRESS
+#include "nav.h"
+#include "map.h"
+#endif
 
 static bool integer(const char **at, long low, long high, int *out) {
     const char *p = *at;
@@ -56,6 +60,16 @@ bool parse_request(const char *line, Request *r) {
     r->extended = r->full || strncmp(line, "V ", 2) == 0;
     if (r->extended) line += 2;
     r->action = *line++;
+#ifdef PATROL_COMPRESS
+    if (r->sonar_profile && r->action=='V') {
+        if (*line++!=' ' || !*line) return false;
+        r->map_op=*line++;
+        if (r->map_op=='A' || r->map_op=='P' || r->map_op=='R')
+            return *line++==' ' && integer(&line,0,200,&r->x) &&
+                   *line++==' ' && integer(&line,0,200,&r->y) && !*line;
+        return strchr("QFMG",r->map_op) && !*line;
+    }
+#endif
     if (r->sonar_profile && r->action && strchr("HWT", r->action)) {
         if (*line++ != ' ' || !integer(&line, 1, 65535, &r->route_id)) return false;
         if (r->action == 'T') return !*line;
@@ -96,6 +110,10 @@ bool parse_request(const char *line, Request *r) {
 }
 
 void apply_request(Car *car, const Request *r, uint32_t now) {
+#ifdef PATROL_COMPRESS
+    if (r->action=='V') { compress_command(car,r->map_op,r->x,r->y,now); return; }
+    if (r->action=='Z') compress_unanchor();
+#endif
     if (r->sonar_profile) {
         if (r->action == 'H') { car_route_begin(car, r->route_id, r->route_index, r->pwm); return; }
         if (r->action == 'W') { car_route_waypoint(car, r->route_id, r->route_index, r->x, r->y); return; }
@@ -221,6 +239,21 @@ int telemetry(char reply[REPLY_SIZE], const Car *v, const Request *request, Even
             (unsigned long)v->sonar[FRONT].echo_us, (unsigned long)v->sonar[LEFT].echo_us,
             (unsigned long)v->sonar[RIGHT].echo_us, flags);
     }
+#ifdef PATROL_COMPRESS
+    if (request->action=='V')
+        n+=snprintf(reply+n,REPLY_SIZE-(size_t)n," %d %u %u %d",compress_status(),
+                    map_resident(),map_dirty(),compress_legs());
+    if (request->action=='V' && request->map_op=='R') {
+        for (int i=0;i<8;++i) {
+            unsigned bits=0;
+            for (int j=0;j<8;++j) {
+                int value=map_score(request->x/8*8+i,request->y/8*8+j);
+                bits|=(value<0?1u:value>0?2u:0u)<<(2*j);
+            }
+            n+=snprintf(reply+n,REPLY_SIZE-(size_t)n," %u",bits);
+        }
+    }
+#endif
     reply[n++] = '\n';
     reply[n] = 0;
     return n;
