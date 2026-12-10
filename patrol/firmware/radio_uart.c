@@ -6,6 +6,10 @@
 #include "driverlib/uart.h"
 #include <string.h>
 
+#ifndef RADIO_UART_BASE
+#define RADIO_UART_BASE UART1_BASE
+#endif
+
 /* An IMU burst can outlast the 16-byte UART FIFO at 115200 baud. */
 #define RX_CAPACITY 512u
 static volatile uint8_t rx[RX_CAPACITY];
@@ -14,14 +18,14 @@ enum { UART_RX_QUEUE_FULL = 0x100, UART_TX_QUEUE_FULL = 0x200 };
 static volatile unsigned rx_faults;
 
 static void radio_rx(void) {
-    UARTIntClear(UART1_BASE, UARTIntStatus(UART1_BASE, true));
-    const unsigned hardware_error = UARTRxErrorGet(UART1_BASE);
+    UARTIntClear(RADIO_UART_BASE, UARTIntStatus(RADIO_UART_BASE, true));
+    const unsigned hardware_error = UARTRxErrorGet(RADIO_UART_BASE);
     if (hardware_error) {
-        UARTRxErrorClear(UART1_BASE);
+        UARTRxErrorClear(RADIO_UART_BASE);
         rx_faults |= hardware_error;
     }
-    while (UARTCharsAvail(UART1_BASE)) {
-        uint8_t byte = (uint8_t)UARTCharGetNonBlocking(UART1_BASE);
+    while (UARTCharsAvail(RADIO_UART_BASE)) {
+        uint8_t byte = (uint8_t)UARTCharGetNonBlocking(RADIO_UART_BASE);
         unsigned next = (rx_head + 1) % RX_CAPACITY;
         if (next == rx_tail) rx_faults |= UART_RX_QUEUE_FULL;
         else {
@@ -54,7 +58,7 @@ static void drain_tx(uint32_t now) {
     if (fifo_full && now == last_attempt) return;
     fifo_full = false;
     while (tx_tail != tx_head) {
-        if (!UARTCharPutNonBlocking(UART1_BASE, tx[tx_tail])) {
+        if (!UARTCharPutNonBlocking(RADIO_UART_BASE, tx[tx_tail])) {
             fifo_full = true;
             last_attempt = now;
             break;
@@ -64,10 +68,10 @@ static void drain_tx(uint32_t now) {
 }
 
 void radio_uart_init(uint32_t clock_hz) {
-    UARTConfigSetExpClk(UART1_BASE, clock_hz, 115200,
+    UARTConfigSetExpClk(RADIO_UART_BASE, clock_hz, 115200,
                         UART_CONFIG_WLEN_8 | UART_CONFIG_STOP_ONE | UART_CONFIG_PAR_NONE);
-    UARTIntRegister(UART1_BASE, radio_rx);
-    UARTIntEnable(UART1_BASE, UART_INT_RX | UART_INT_RT | UART_INT_OE);
+    UARTIntRegister(RADIO_UART_BASE, radio_rx);
+    UARTIntEnable(RADIO_UART_BASE, UART_INT_RX | UART_INT_RT | UART_INT_OE);
 }
 
 void radio_uart_service(Car *car, uint32_t now) {

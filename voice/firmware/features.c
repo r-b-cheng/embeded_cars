@@ -22,7 +22,13 @@ static uint8_t log_power(float power) {
     return (uint8_t)(((bits >> 23) - 127) * 4 + ((bits >> 21) & 3));
 }
 
+#ifdef VOICE_BOARD_TIMING
+#include "cycles.h"
+#endif
 static void analyze(void) {
+#ifdef VOICE_BOARD_TIMING
+    uint32_t start = board_cycles();
+#endif
     unsigned oldest = samples % FFT;
     for (unsigned i = 0; i < FFT; ++i) {
         real[bit_reverse[i]] = pcm[(oldest + i) % FFT] * window[i];
@@ -56,6 +62,9 @@ static void analyze(void) {
             peak = value;
     }
     energy[frames++] = peak;
+#ifdef VOICE_BOARD_TIMING
+    record_frame(board_cycles() - start);
+#endif
 }
 
 void voice_sample(uint8_t wire) {

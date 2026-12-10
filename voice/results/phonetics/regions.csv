@@ -1,0 +1,5 @@
+id,clip,phoneme,start_s,end_s,low_hz,high_hz
+A,clips/test/go_straight_04.wav,/s/,0.408,0.496,3300,3820
+B,clips/test/go_straight_04.wav,/eɪ/,0.624,0.752,2350,2750
+A,clips/test/reversing_10.wav,/s/,0.736,0.888,3300,3820
+B,clips/test/reversing_10.wav,/ɜː/,0.480,0.640,2350,2750
