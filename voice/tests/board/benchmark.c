@@ -44,6 +44,13 @@ void __wrap_radio_byte(char byte, uint32_t now) {
     current_rx = rx_times[consumed++ % 512];
     __real_radio_byte(byte, now);
 }
+void __real_voice_begin(void);
+void __wrap_voice_begin(void) {
+    /* A cancelled clip has no result report to drain its partial frame log. */
+    nframes = 0;
+    report_pending = false;
+    __real_voice_begin();
+}
 void __real_voice_sample(uint8_t);
 void __wrap_voice_sample(uint8_t byte) {
     last_audio_rx = current_rx;

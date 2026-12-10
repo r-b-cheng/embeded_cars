@@ -31,6 +31,8 @@ python3 voice/tools/plot_heldout.py /path/to/mp3 --annotations voice/results/pho
 make -C patrol -f Makefile -f ../voice/tests/board/bench.mk board-timing
 ```
 
+采集版本为 [b461f97](https://github.com/r-b-cheng/embeded_cars/tree/b461f97fdd363c682148430d6589e7f2dff1167f/voice/tests/board)，测试镜像 SHA-256 为 `6c85a9d837c84e809e6384fae557bea779c27da239c6b7175c27af49caa735a1`。后续夹具在每条新录音开始时清空帧计数，支持中断后重试。
+
 此次夹具链接地址为 `0x20000`。烧录前按仓库 AGENTS.md 确认断电，备份全片 256 KiB。CCS 的 ICDI 二进制装载操作可能擦除原程序区。装载校验测试镜像后，通过调试器将 VTOR 指向 `0x20000`，用该处的前两个向量设置初始 SP 和 Thumb PC，在复位状态下启动。串口启动标识为 `#VOICE_BOARD_TIMING 1`。夹具只需调试 USB。回放命令如下，其中输出目录应为空。测试完成后恢复并全片核对先前备份。
 
 ```sh
