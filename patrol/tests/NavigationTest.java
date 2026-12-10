@@ -688,6 +688,27 @@ public final class NavigationTest {
         }
     }
 
+    static void boardRouteClearance() {
+        Grid g = new Grid();
+        g.x = 12;
+        g.y = -30; // 70 mm from the mapped edge, initially facing across the corridor.
+        g.heading = 50;
+        for (int row = 0; row <= 6; row++) g.evidence[g.cellAt(row * 200, 0)] = -8;
+        int first = g.cellAt(1200, 0), corner = g.cellAt(400, 0), second = g.cellAt(400, 200);
+        g.evidence[second] = -8;
+        ArrayList<Integer> goals = new ArrayList<>(List.of(first, second));
+        assert Pilot.boardPath(g, goals).equals(List.of(g.cellAt(200, 0), first, corner, second));
+        g.y = -60; // Only 40 mm to unknown space.
+        assert Pilot.boardPath(g, goals).isEmpty();
+        g.y = -30;
+        g.evidence[g.cellAt(600, 0)] = 8;
+        assert Pilot.boardPath(g, goals).isEmpty();
+        g.evidence[g.cellAt(600, 0)] = 0;
+        assert Pilot.boardPath(g, goals).isEmpty();
+        int here = g.cellAt(g.x, g.y);
+        assert Pilot.boardPath(g, new ArrayList<>(List.of(here, here))).equals(List.of(here));
+    }
+
     static void manualMapping() {
         boolean[] blocked = new boolean[8 * 4];
         blocked[2 * 4] = true;
@@ -737,6 +758,7 @@ public final class NavigationTest {
         assert !Frame.continuesUptime(-1, 560, 2000);
         paths();
         manualMapping();
+        boardRouteClearance();
         narrowCorridor();
         exploreEchoRecovery();
         straightEchoRecovery();

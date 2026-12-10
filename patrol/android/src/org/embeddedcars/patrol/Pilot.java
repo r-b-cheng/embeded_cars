@@ -9,6 +9,7 @@ final class Pilot {
     private static final int FRONT_DETOUR_MM = 480, DETOUR_SIDE_GAP_MM = 75, DETOUR_FORWARD_MARGIN_MM = 125;
     private static final int STRAIGHT_LOOKAHEAD_MM = 800;
     private static final int MANUAL_ARRIVAL_MM = 55, MANUAL_DRIVE_RADIUS_MM = 100;
+    private static final int BOARD_DRIVE_RADIUS_MM = 50, BOARD_PREFERRED_TURN_MM = 125;
     private static final int[] DIRECTIONS = {Grid.N, 1, -Grid.N, -1};
     enum Mode { IDLE, ROUTE, SURVEY, EXPLORE }
     Mode mode = Mode.IDLE;
@@ -142,7 +143,7 @@ final class Pilot {
         double desired = Math.toDegrees(Math.atan2(g.worldY(aim) - g.y, g.worldX(aim) - g.x));
         double error = Grid.wrap(desired - g.heading);
         char cmd = Math.abs(error) > 17 ? (error > 0 ? 'L' : 'R') : 'F';
-        if (g.manual() && !manualApproach(g, g.x, g.y, aim)) {
+        if (g.manual() && !clearApproach(g, g.x, g.y, aim, MANUAL_DRIVE_RADIUS_MM)) {
             stop("车身离障碍或地图边界太近，已停车");
             return 'S';
         }
@@ -395,7 +396,7 @@ final class Pilot {
     }
 
     static ArrayList<Integer> manualPath(Grid g, int target) {
-        return clearancePath(g, target, TURN_CLEAR_RADIUS_MM);
+        return clearancePath(g, target, TURN_CLEAR_RADIUS_MM, MANUAL_DRIVE_RADIUS_MM);
     }
 
     static ArrayList<Integer> boardPath(Grid grid, ArrayList<Integer> goals) {
@@ -406,25 +407,38 @@ final class Pilot {
         pose.y = grid.y;
         pose.heading = grid.heading;
         for (int goal : goals) {
-            ArrayList<Integer> leg = clearancePath(pose, goal, TURN_CLEAR_RADIUS_MM + 50);
+            if (!pose.passable(goal)) return new ArrayList<>();
+            if (Math.hypot(pose.worldX(goal) - pose.x, pose.worldY(goal) - pose.y) < 50) continue;
+            ArrayList<Integer> leg = clearancePath(pose, goal, BOARD_PREFERRED_TURN_MM, BOARD_DRIVE_RADIUS_MM);
+            if (leg.isEmpty())
+                leg = clearancePath(pose, goal, BOARD_DRIVE_RADIUS_MM, BOARD_DRIVE_RADIUS_MM);
             if (leg.isEmpty()) return leg;
-            for (int id : leg) {
+            for (int i = 0; i < leg.size(); i++) {
+                int id = leg.get(i);
                 double x = pose.worldX(id), y = pose.worldY(id);
-                if (Math.hypot(x - pose.x, y - pose.y) < 50) continue;
-                pose.heading = Math.toDegrees(Math.atan2(y - pose.y, x - pose.x));
+                double heading = Math.toDegrees(Math.atan2(y - pose.y, x - pose.x));
                 pose.x = x;
                 pose.y = y;
+                pose.heading = heading;
+                // Keep corners and each requested stop. The board tracks straight legs itself.
+                if (i + 1 < leg.size()) {
+                    int next = leg.get(i + 1);
+                    double nextHeading = Math.toDegrees(Math.atan2(pose.worldY(next) - y, pose.worldX(next) - x));
+                    if (Math.abs(Grid.wrap(nextHeading - heading)) < 1e-6) continue;
+                }
                 route.add(id);
             }
         }
+        // The board acknowledges an already reached destination using its own 5 cm tolerance.
+        if (route.isEmpty() && !goals.isEmpty()) route.add(goals.get(goals.size() - 1));
         return route;
     }
 
-    private static ArrayList<Integer> clearancePath(Grid g, int target, int turnRadius) {
+    private static ArrayList<Integer> clearancePath(Grid g, int target, int turnRadius, int driveRadius) {
         ArrayList<Integer> route = new ArrayList<>();
         int start = g.cellAt(g.x, g.y);
         if (!g.passable(start) || !g.passable(target)) return route;
-        if (start == target && manualApproach(g, g.x, g.y, target)) {
+        if (start == target && clearApproach(g, g.x, g.y, target, driveRadius)) {
             double angle = Math.toDegrees(Math.atan2(g.worldY(target) - g.y, g.worldX(target) - g.x));
             if (Math.abs(Grid.wrap(angle - g.heading)) <= 17 || g.clearTurn(turnRadius))
                 route.add(target);
@@ -454,7 +468,7 @@ final class Pilot {
                 double angle = Math.toDegrees(Math.atan2(g.worldY(next) - y, g.worldX(next) - x));
                 boolean turn = initial ? Math.abs(Grid.wrap(angle - g.heading)) > 17 : state % DIRECTIONS.length != dir;
                 if (turn && !g.clearFootprint(x, y, turnRadius)) continue;
-                if (!manualApproach(g, x, y, next)) continue;
+                if (!clearApproach(g, x, y, next, driveRadius)) continue;
                 queue[tail++] = candidate;
                 parent[candidate] = state;
             }
@@ -462,11 +476,11 @@ final class Pilot {
         return route;
     }
 
-    private static boolean manualApproach(Grid g, double x, double y, int target) {
+    private static boolean clearApproach(Grid g, double x, double y, int target, int radius) {
         double dx = g.worldX(target) - x, dy = g.worldY(target) - y;
         int steps = Math.max(1, (int)Math.ceil(Math.hypot(dx, dy) / 25));
         for (int i = 0; i <= steps; i++)
-            if (!g.clearFootprint(x + dx * i / steps, y + dy * i / steps, MANUAL_DRIVE_RADIUS_MM)) return false;
+            if (!g.clearFootprint(x + dx * i / steps, y + dy * i / steps, radius)) return false;
         return true;
     }
 

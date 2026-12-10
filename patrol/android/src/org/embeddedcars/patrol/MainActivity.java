@@ -125,7 +125,13 @@ public final class MainActivity extends Activity {
                 pilot.goals.add(id);
                 pilot.status = grid.manual() ? "目标 " + grid.rowOf(id) + " 行 " + grid.columnOf(id) + " 列 · 已选 " + pilot.goals.size() + " 点"
                     : "已选 " + pilot.goals.size() + " 个途经点";
-                if (grid.manual() && pilot.goals.size() == 1) {
+                if (stopOnly()) {
+                    pilot.path.clear();
+                    pilot.path.addAll(Pilot.boardPath(grid, pilot.goals));
+                    if (pilot.path.isEmpty()) pilot.status += " · 暂无可行路线";
+                    else if (pilot.path.size() > 48) pilot.status += " · 路线太长，请分段选择目标";
+                    else pilot.status += " · 路线可行";
+                } else if (grid.manual() && pilot.goals.size() == 1) {
                     pilot.path.clear();
                     pilot.path.addAll(Pilot.manualPath(grid, id));
                     if (pilot.path.isEmpty() && id != grid.cellAt(grid.x, grid.y)) pilot.status += " · 暂无可行路线";
@@ -875,7 +881,7 @@ public final class MainActivity extends Activity {
         if (pilot.goals.isEmpty()) { halt("先点地图添加途经点"); return; }
         java.util.ArrayList<Integer> path = Pilot.boardPath(grid, pilot.goals);
         if (path.isEmpty() || path.size() > 48) {
-            halt(path.isEmpty() ? "没有净空足够的路线" : "路线太长，请分段选择目标");
+            halt(path.isEmpty() ? "车位与所选点之间没有满足 5 cm 净空的连续白格" : "路线太长，请分段选择目标");
             return;
         }
         halt("正在上传整条路线");
