@@ -58,9 +58,10 @@ static const char *const setup[] = {
 #endif
     "AT+CIPMODE=0\r\n",  "AT+CIPMUX=1\r\n",
     "AT+CIPDINFO=0\r\n", "AT+CIPSERVER=1,7070\r\n"};
-enum { SETUP, LISTEN, PROMPT, SENDING, RETRY, DIAL };
+enum { SETUP, LISTEN, PROMPT, SENDING, RETRY, DIAL, CLOSING };
+enum { OWNER_IDLE_MS = 10000 };
 static int phase, step, owner, source;
-static uint32_t started, remaining;
+static uint32_t started, remaining, owner_active_at;
 static Car *vehicle;
 static Journal *journal;
 static uint32_t cursor, trace_cursor;
@@ -156,6 +157,15 @@ void radio_tick(uint32_t now) {
     if (stream_active() && now - voice_at > 550)
         radio_reset(now, RADIO_BAD_INPUT, 4);
 #endif
+    if (phase == LISTEN && owner >= 0 && now - owner_active_at >= OWNER_IDLE_MS) {
+        char close[32];
+        snprintf(close, sizeof close, "AT+CIPCLOSE=%d\r\n", owner);
+        record_link_fault(now, RADIO_OWNER_IDLE, (unsigned)owner);
+        release();
+        phase = CLOSING;
+        started = now;
+        radio_write(close);
+    }
 #ifdef PATROL_PERSONAL
     if (phase == LISTEN && owner < 0 && gateway[0] && now - last_dial >= 3000) {
         char command[64];
@@ -174,7 +184,7 @@ void radio_tick(uint32_t now) {
 #endif
         step = 0;
         configure(now);
-    } else if ((phase == SETUP || phase == PROMPT || phase == SENDING) &&
+    } else if ((phase == SETUP || phase == PROMPT || phase == SENDING || phase == CLOSING) &&
                now - started > (phase == SETUP ? 30000u : 1000u)) {
         radio_reset(now, RADIO_AT_TIMEOUT, 0);
     }
@@ -242,7 +252,7 @@ static void command_byte(char c, uint32_t now) {
         return;
 #ifdef PATROL_AUDIO
     if (stream_active()) {
-        voice_at = now;
+        owner_active_at = voice_at = now;
         int result = stream_byte((uint8_t)c);
         if (result >= 0 && recognize_only && phase == SENDING) pending_label = result;
         else if (result == -2 || (result >= 0 && phase != LISTEN)) radio_reset(now, RADIO_BAD_INPUT, 6);
@@ -264,6 +274,7 @@ static void command_byte(char c, uint32_t now) {
         (phase == LISTEN || phase == SENDING)) {
         size = 0;
         car_command(vehicle, 'S', now);
+        owner_active_at = now;
         active_decoder = selected;
         recognize_only = strcmp(request, "!K1") != 0;
         if (recognize_only) {
@@ -291,6 +302,7 @@ static void command_byte(char c, uint32_t now) {
     if (phase == SENDING && valid && handshaken) {
         if (has_deferred) { radio_reset(now, RADIO_DEFERRED_REQUEST, 1); return; }
         if (r.action == 'S') apply_request(vehicle, &r, now);
+        owner_active_at = now;
         deferred = r;
         deferred_at = now;
         has_deferred = true;
@@ -303,8 +315,10 @@ static void command_byte(char c, uint32_t now) {
     if (valid && handshake)
         handshaken = true;
     apply_request(vehicle, &r, now);
-    if (phase == LISTEN && valid)
+    if (phase == LISTEN && valid) {
+        owner_active_at = now;
         respond(&r, now);
+    }
 }
 
 static void event(uint32_t now) {
@@ -337,6 +351,8 @@ static void event(uint32_t now) {
         release();
         step = 1;
         configure(now);
+    } else if (phase == CLOSING && !strcmp(line, "OK")) {
+        phase = LISTEN;
     } else if (phase == SETUP && step && !strcmp(line, "OK")) {
         if (++step == (int)(sizeof setup / sizeof *setup))
             phase = LISTEN;
@@ -345,6 +361,7 @@ static void event(uint32_t now) {
     } else if (strlen(line) == 9 && !strcmp(line + 1, ",CONNECT") && line[0] >= '0' &&
                line[0] <= '4' && (phase == LISTEN || phase == DIAL) && owner < 0) {
         owner = line[0] - '0';
+        owner_active_at = now;
         car_trace(vehicle, now, TR_LINK, owner, 1);
         phase = LISTEN;
     } else if (strlen(line) == 8 && !strcmp(line + 1, ",CLOSED") && line[0] - '0' == owner) {

@@ -35,6 +35,12 @@ with TemporaryDirectory() as temp:
     for _ in range(4): receive("OK\r\n")
     run("3.0")
     receive("4,CONNECT\r\nOK\r\n")
+    ipd(0,"S"); receive("> "); receive("SEND OK\r\n")
+    receive("0,CONNECT\r\n+IPD,0,6:9 K Q\n")
+    run("10.1")  # the hotspot stays up; the old socket sends no CLOSED
+    receive("4,CLOSED\r\nOK\r\n")  # ESP completes the requested CIPCLOSE
+    run("3.1")
+    receive("4,CONNECT\r\nOK\r\n")
     ipd(1,"S"); receive("> ")
     ipd(2,"F")  # arrives before preceding SEND OK
     receive("SEND OK\r\n"); receive("> "); run("0.16")
@@ -61,9 +67,13 @@ with TemporaryDirectory() as temp:
         delay,interval,ticks,stopped,refusals=values
         assert 'AT+CWJAP="example","test-only"' in wire and 'AT+CIPSTART=4,"TCP","192.168.43.1",7071' in wire
         frames=[line.split() for line in wire.splitlines() if line.startswith("T ")]
-        assert [int(f[1]) for f in frames]==list(range(1,20)) and all(len(f)==64 for f in frames)
+        dial='AT+CIPSTART=4,"TCP","192.168.43.1",7071'
+        assert wire.count(dial)==2 and wire.count("AT+RST")==1
+        assert wire.index(dial)<wire.index('AT+CIPCLOSE=4')<wire.rindex(dial)
+        assert 'AT+CIPSEND=0,' not in wire
+        assert [int(f[1]) for f in frames]==list(range(20)) and all(len(f)==64 for f in frames)
         assert frames[-2][2]=="1" and int(frames[-1][22])>0 and int(frames[-1][37])>0
-        assert [int(f[33]) for f in frames]==list(range(1,20))
+        assert [int(f[33]) for f in frames[1:]]==list(range(1,20))
         assert int(frames[0][63])>=50 and all(int(f[58]) for f in frames)
         assert wire.count("AT+CIPSEND=4,")==len(frames)
         for advertised,f in zip(re.findall(r"AT\+CIPSEND=4,(\d+)",wire),frames):
@@ -71,5 +81,5 @@ with TemporaryDirectory() as temp:
         assert 650<delay<=670 and interval<=15 and ticks>5 and stopped==1 and 0<refusals<=1000
     except (ValueError,AssertionError):
         print(output[-4000:],wire,values); raise
-    print(f"Renode Cortex-M4 / UART1: 19 full telemetry + journal replies, control max {interval} ms, "
+    print(f"Renode Cortex-M4 / UART1: stale socket closed and redialed, 20 telemetry replies, control max {interval} ms, "
           f"lease stop {delay} ms, wheels zero; {ticks} moving ticks, {refusals} FIFO refusals.")

@@ -752,9 +752,8 @@ static void encoder_diagnostics(void) {
     assert(link_len > (int)strlen(link_tail) && strcmp(line + link_len - strlen(link_tail), link_tail) == 0);
 }
 
-static void at_server(void) {
-    Car c = {.command = 'S'};
-    radio_init(&c, NULL);
+static void start_at_server(Car *c) {
+    radio_init(c, NULL);
     radio_tick(1000);
     assert(strstr(out, "AT+RST"));
     bytes("OK\r\nready\r\n", 1400);
@@ -770,6 +769,44 @@ static void at_server(void) {
     assert(strstr(out, "AT+CIPSTA?"));
     bytes("+CIPSTA:gateway:\"192.168.43.1\"\r\n", 1440);
     for (int i = 0; i < 5; i++) bytes("OK\r\n", 1450);
+#else
+    for (int i = 0; i < 7; i++) bytes("OK\r\n", 1500);
+#endif
+}
+
+static void stale_owner(void) {
+    Car c = {.command = 'S'};
+    start_at_server(&c);
+    uint32_t now = UINT32_MAX - 12000u;
+    bytes("0,CONNECT\r\n+IPD,0,6:1 K Q\n> SEND OK\r\n", now);
+    assert(strstr(out, "T 1 "));
+    now += 9000;
+    bytes("+IPD,0,6:2 K Q\n> SEND OK\r\n", now);
+    c.feedback = c.imu_ready = c.sonar_stop_only = true;
+    car_route_begin(&c, 1, 1, 60);
+    car_route_waypoint(&c, 1, 0, 600, 0);
+    car_route_start(&c, 1, now);
+    bytes("1,CONNECT\r\n+IPD,1,6:3 K Q\n", now + 9999);
+    radio_tick(now + 9999);
+    assert(strstr(out, "T 2 "));
+    radio_tick(now + 10000);
+    assert(!strcmp(out, "AT+CIPCLOSE=0\r\n") && c.link_fault_reason == RADIO_OWNER_IDLE);
+    bytes("+IPD,0,6:4 K S\n0,CLOSED\r\nOK\r\n", now + 10001);
+    assert(c.command == 'G' && c.route_status == ROUTE_ACTIVE && c.disconnects == 1);
+    bytes("2,CONNECT\r\n+IPD,2,6:5 K Q\n> SEND OK\r\n", now + 10010);
+    assert(strstr(out, "T 5 ") && c.route_status == ROUTE_ACTIVE);
+    bytes("2,CLOSED\r\n3,CONNECT\r\n", now + 10011);
+    radio_tick(now + 20011);
+    assert(!strcmp(out, "AT+CIPCLOSE=3\r\n")); // also evict a peer that never handshook
+    radio_tick(now + 21012);
+    radio_tick(now + 22012);
+    assert(!strcmp(out, "AT+RST\r\n") && c.route_status == ROUTE_ACTIVE);
+}
+
+static void at_server(void) {
+    Car c = {.command = 'S'};
+    start_at_server(&c);
+#ifdef PATROL_PERSONAL
     radio_tick(4500);
     assert(strstr(out, "AT+CIPSTART=4,\"TCP\",\"192.168.43.1\",7071"));
     bytes("4,CLOSED\r\nERROR\r\n", 4510);
@@ -789,8 +826,6 @@ static void at_server(void) {
     assert(c.link_fault_id == 1 && c.link_fault_reason == RADIO_WIFI_DISCONNECTED && c.link_fault_ms == 7540);
     return;
 #endif
-    for (int i = 0; i < 7; i++)
-        bytes("OK\r\n", 1500);
     bytes("0,CONNECT\r\n+IPD,0,4:1 F\n", 1600);
     assert(c.command == 'S');
     bytes("+IPD,0,6:1 K Q\n", 1600);
@@ -1151,6 +1186,7 @@ int main(void) {
     encoder_diagnostics();
     peripherals();
     at_server();
+    stale_owner();
     persistence();
     measured_motion();
     parked_encoder_chatter();
