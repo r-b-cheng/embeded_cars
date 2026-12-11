@@ -399,22 +399,14 @@ final class Pilot {
 
     static ArrayList<Integer> boardPath(Grid grid, ArrayList<Integer> goals) {
         ArrayList<Integer> route = new ArrayList<>();
-        Grid pose = grid.restarted();
-        pose.routeOnKnownGround = true;
-        pose.x = grid.x;
-        pose.y = grid.y;
+        BoardPlanner planner = new BoardPlanner(grid);
+        double x = grid.x, y = grid.y;
         for (int goal : goals) {
-            if (pose.clearBoardLeg(pose.x, pose.y, goal)) {
-                route.add(goal);
-            } else {
-                int start = pose.cellAt(pose.x, pose.y);
-                if (!pose.passable(start) || !pose.passable(goal)) return new ArrayList<>();
-                ArrayList<Integer> leg = pose.plan(start, goal, false, false, false);
-                if (leg.isEmpty()) return leg;
-                route.addAll(leg);
-            }
-            pose.x = pose.worldX(goal);
-            pose.y = pose.worldY(goal);
+            ArrayList<Integer> leg = planner.leg(x, y, goal);
+            if (leg.isEmpty()) return leg;
+            route.addAll(leg);
+            x = grid.worldX(goal);
+            y = grid.worldY(goal);
         }
         return route;
     }

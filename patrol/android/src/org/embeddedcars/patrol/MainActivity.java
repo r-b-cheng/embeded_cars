@@ -58,6 +58,7 @@ public final class MainActivity extends Activity {
     boolean preparingExploreScan;
     String restoreScanCommand, scanPreferenceKey;
     final java.util.ArrayList<Integer> boardRoute = new java.util.ArrayList<>();
+    final java.util.ArrayList<Integer> routeGoals = new java.util.ArrayList<>(), avoidedCells = new java.util.ArrayList<>();
     final BoardRouteRecovery recovery = new BoardRouteRecovery();
     int boardRouteId, uploadedWaypoints, observedRouteId, routePwm;
     long nextRecoveryPlan;
@@ -135,7 +136,7 @@ public final class MainActivity extends Activity {
                 pilot.goals.add(id);
                 pilot.status = grid.manual() ? "目标 " + grid.rowOf(id) + " 行 " + grid.columnOf(id) + " 列 · 已选 " + pilot.goals.size() + " 点"
                     : "已选 " + pilot.goals.size() + " 个途经点";
-                if (grid.manual() && pilot.goals.size() == 1) {
+                if (stopOnly() || (grid.manual() && pilot.goals.size() == 1)) {
                     pilot.path.clear();
                     pilot.path.addAll(stopOnly() ? Pilot.boardPath(grid, pilot.goals) : Pilot.manualPath(grid, id));
                     if (pilot.path.isEmpty() && id != grid.cellAt(grid.x, grid.y)) pilot.status += " · 暂无可行路线";
@@ -975,13 +976,16 @@ public final class MainActivity extends Activity {
             halt(path.isEmpty() ? "未找到有 5 厘米净空的连续白格路线" : "路线太长，请分段选择目标");
             return;
         }
-        uploadRoute(path, activePwm());
+        avoidedCells.clear();
+        uploadRoute(path, pilot.goals, activePwm());
     }
 
-    void uploadRoute(java.util.ArrayList<Integer> path, int pwm) {
+    void uploadRoute(java.util.ArrayList<Integer> path, java.util.ArrayList<Integer> goals, int pwm) {
         halt(ROUTE_UPLOAD_STATUS);
         routePwm = pwm;
         boardRoute.addAll(path);
+        routeGoals.clear();
+        routeGoals.addAll(goals);
         boardRouteId = last.routeId % 65535 + 1;
         uploadedWaypoints = -1;
         boardRouteStop = false;
@@ -1004,30 +1008,47 @@ public final class MainActivity extends Activity {
             boardRouteStop = true;
             halt("车端未确认完整路线，已请求停车");
         } else if (type == 'T') {
-            recovery.track(frame, boardRoute, routePwm, now);
+            recovery.track(frame, boardRoute, routeGoals, routePwm, now);
             boardRoute.clear();
         } else {
             uploadedWaypoints = expected;
         }
     }
-    boolean handleRouteRecovery(Frame f, long now, boolean closeStopsReleased) {
+    boolean handleRouteRecovery(Frame f, long now, Frame sonar) {
         boolean wasWaiting = recovery.waiting;
-        BoardRouteRecovery.Action action = recovery.observe(f, now, closeStopsReleased);
+        boolean movingBack = recovery.retreat.command != null;
+        boolean released = sonar != null && sonar.parked() && (sonar.sonarFlags & 0x38) == 0;
+        BoardRouteRecovery.Action action = recovery.observe(f, now, released);
         if (action == BoardRouteRecovery.Action.NONE) return false;
         if (action == BoardRouteRecovery.Action.CANCEL || needsMapOrigin) {
+            if (movingBack && !f.parked()) boardRouteStop = true;
             halt("导航恢复已取消 · 请检查车端状态和定位");
+        } else if (movingBack) {
+            if (!f.imuFresh() || f.imuFeedbackFault()) {
+                recovery.retreat.clear();
+                boardRouteStop = true;
+                pilot.status = "退让已暂停 · 等待 IMU 和近障恢复";
+            } else if (!recovery.retreat.acknowledge(f, now)) {
+                boardRouteStop = true;
+                halt("原路退让已停止 · 请检查车位");
+            }
         } else if (action == BoardRouteRecovery.Action.RESUME) {
             if (now < nextRecoveryPlan) return true;
-            java.util.ArrayList<Integer> remaining = recovery.remaining();
-            java.util.ArrayList<Integer> path = Pilot.boardPath(grid, remaining);
+            java.util.ArrayList<Integer> remaining = recovery.remainingGoals();
+            java.util.ArrayList<Integer> path = RouteRetreat.plan(grid, grid.x, grid.y, remaining, avoidedCells);
             if (path.isEmpty() || path.size() > 48) {
                 pilot.status = "导航暂停 · 等待剩余路线可通行";
                 nextRecoveryPlan = now + 1000;
             } else {
                 note("ROUTE_RESUME", "从未完成航点继续 · 剩余 " + remaining.size());
-                uploadRoute(path, recovery.pwm);
+                uploadRoute(path, remaining, recovery.pwm);
             }
+        } else if (recovery.canRetreat && now >= nextRecoveryPlan && sonar != null &&
+                recovery.retreat.prepare(grid, f, sonar, now, recovery.pwm, recovery.remainingGoals(), avoidedCells)) {
+            pilot.status = "近障停车 · 沿刚走过的直线退让";
+            note("ROUTE_RETREAT", pilot.status + " · " + recovery.retreat.command);
         } else {
+            if (recovery.canRetreat && now >= nextRecoveryPlan) nextRecoveryPlan = now + 400;
             pilot.status = recovery.obstacle ? "导航暂停 · 等待近障解除并自动续走" : "导航暂停 · 等待 IMU 稳定后自动续走";
             if (!wasWaiting) note("ROUTE_PAUSE", pilot.status + " · 航点 " + (f.routeIndex + 1) + "/" + f.routeCount);
         }
@@ -1170,6 +1191,7 @@ public final class MainActivity extends Activity {
     }
     String nextCommand() {
         if (boardRouteStop) return "S";
+        if (recovery.retreat.command != null) return recovery.retreat.command;
         if (recovery.waiting) return last.imuFeedbackFault() ? "S" : "Q";
         if (boardRouteRunning()) return "Q";
         if (!boardRoute.isEmpty()) {
@@ -1321,15 +1343,15 @@ public final class MainActivity extends Activity {
                     }
                 }
                 // P O reports the actual three latched near-stop bits. Only query it at rest.
-                boolean released = false;
+                Frame obstacleScan = null;
                 if (checkObstacle && f.routeStatus == Frame.ROUTE_BLOCKED && f.parked()) {
                     int probeId = (id + 32768) & 65535;
                     String raw = request(in, out, probeId, "P O");
                     Frame sonar = Frame.parse(raw, probeId, "P O");
                     log.append(probeId, "P O", raw);
-                    released = sonar.parked() && (sonar.sonarFlags & 0x38) == 0;
+                    obstacleScan = sonar;
                 }
-                final boolean closeStopsReleased = released;
+                final Frame obstacleFrame = obstacleScan;
                 final boolean warningAvailable = supported;
                 ui.post(() -> {
                     if (generation != session)
@@ -1421,7 +1443,7 @@ public final class MainActivity extends Activity {
                         ui.postDelayed(() -> exchange(generation, in, out, false), 100);
                         return;
                     }
-                    if (!boardRouteStop && handleRouteRecovery(f, now, closeStopsReleased)) {
+                    if (!boardRouteStop && handleRouteRecovery(f, now, obstacleFrame)) {
                         reportRouteAfterReconnect = false;
                         render();
                         ui.postDelayed(() -> exchange(generation, in, out, false), 100);

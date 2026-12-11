@@ -1001,6 +1001,60 @@ public final class NavigationTest {
         assert r.observe(f, 3800, true) == BoardRouteRecovery.Action.NONE;
     }
 
+    static void obstacleRetreat() {
+        Grid g = new Grid();
+        for (int row=-4; row<=12; row++)
+            for (int col=-5; col<=5; col++) g.evidence[g.cellAt(row*100,col*100)] = -8;
+        g.lockSurvey();
+        byte[] original = g.evidence.clone();
+        g.x = 240;
+        int goal = g.cellAt(800,0), hit = g.cellAt(276,0);
+        List<Integer> goals = List.of(goal);
+        Frame f = parkedFront(2000,36);
+        f.x = 240; f.imuReady = true; f.imuMs = f.boardMs;
+        BoardRouteRecovery recovery = new BoardRouteRecovery();
+        f.routeId = 8; f.routeCount = 3; f.routeIndex = 1; f.routeStatus = Frame.ROUTE_ACTIVE;
+        recovery.track(f, List.of(123,456,goal), List.of(123,goal), 55, 2000);
+        recovery.observe(f, 2000, false);
+        assert recovery.remainingGoals().equals(goals);
+        Frame sonar = parkedFront(2000,36);
+        sonar.rawSonar = sonar.imuReady = true;
+        sonar.x = sonar.rays[0].x = 240; sonar.imuMs = sonar.boardMs; sonar.sonarFlags = 8;
+        for (boolean turned : new boolean[]{true,false}) {
+            RouteRetreat retreat = new RouteRetreat();
+            for (int x=0; x<240; x+=20) {
+                Frame approach = parkedFront(800+x*5,1000);
+                approach.x = x; approach.angle = turned && x<180 ? 40 : 0;
+                approach.routeIndex = 1; approach.pwmL = approach.pwmR = 55; approach.applied = "G";
+                approach.imuReady = true; approach.imuMs = approach.boardMs;
+                retreat.remember(approach);
+            }
+            f.x = 240; f.state = f.taskId = 0; f.applied = "S"; f.routeIndex = 1;
+            retreat.blocked(f, 2000);
+            ArrayList<Integer> avoided = new ArrayList<>();
+            assert !retreat.prepare(g, f, sonar, 3000, 55, List.of(hit), avoided); // Destination occupied.
+            sonar.rays[0].stamp = 1400;
+            assert !retreat.prepare(g, f, sonar, 3000, 55, goals, avoided);
+            sonar.rays[0].stamp = 2000;
+            assert !retreat.prepare(g, f, sonar, 3000, 55, goals, new ArrayList<>(List.of(hit)));
+            assert retreat.prepare(g, f, sonar, 3000, 55, goals, avoided) == !turned;
+            if (turned) { assert avoided.isEmpty(); continue; }
+            assert avoided.equals(List.of(hit)) && "D 1 -120 45 1".equals(retreat.command);
+            Frame ack = parkedFront(3200,200);
+            ack.imuReady = true; ack.imuMs = ack.boardMs; ack.x = 180;
+            ack.taskId = 1; ack.applied = "D"; ack.state = 1; ack.target = -120;
+            assert retreat.acknowledge(ack,3200);
+            ack.y = 50; assert !retreat.acknowledge(ack,3300);
+            ack.y = 0; ack.x = 120; ack.state = 6;
+            assert retreat.acknowledge(ack,3400) && "S".equals(retreat.command);
+            ack.state = 0; ack.applied = "S";
+            assert retreat.acknowledge(ack,3500) && retreat.command == null;
+            ArrayList<Integer> detour = RouteRetreat.plan(g,120,0,goals,avoided);
+            assert detour.size()>1 && detour.get(detour.size()-1)==goal;
+            assert Arrays.equals(original,g.evidence);
+        }
+    }
+
     static void lockedSurvey() throws IOException {
         EnumMap<MapRules.Option,Integer> settings = new EnumMap<>(MapRules.Option.class);
         settings.put(MapRules.Option.FREE, 3);
@@ -1036,6 +1090,54 @@ public final class NavigationTest {
                 assert Pilot.boardPath(g, new ArrayList<>(List.of(goal))).equals(List.of(goal));
             }
         }
+    }
+
+    static void boardRouteGeometry() {
+        for (int cm : new int[]{5, 10, 20}) {
+            Grid g = Grid.patrol(MapRules.DEFAULT.withCellCm(cm));
+            int cell = g.cellMm;
+            // Known room with a long wall and open space to one side.
+            for (int x = -2; x <= 24; x++)
+                for (int y = 0; y <= 12; y++)
+                    g.evidence[g.cellAt(x*cell, y*cell)] = y == 0 ? (byte)8 : (byte)-8;
+            int lane = cm == 5 ? 2 : 1;
+            g.y = lane*cell;
+            int goal = g.cellAt(20*cell, g.y);
+            assert g.clearBoardLeg(g.x, g.y, goal);
+            ArrayList<Integer> route = Pilot.boardPath(g, new ArrayList<>(List.of(goal)));
+            assert route.size() >= 3 && route.get(route.size()-1) == goal;
+            assert route.stream().anyMatch(id -> g.worldY(id) > g.y);
+            double x = g.x, y = g.y;
+            for (int id : route) {
+                assert g.clearBoardLeg(x, y, id);
+                x = g.worldX(id);
+                y = g.worldY(id);
+            }
+        }
+        Grid g = new Grid();
+        for (int x = -5; x <= 12; x++)
+            for (int y = -6; y <= 16; y++)
+                g.evidence[g.cellAt(x*100, y*100)] = -8;
+        int via = g.cellAt(500, 0), end = g.cellAt(500, 1400);
+        g.evidence[g.cellAt(500, 600)] = 8;
+        assert !g.clearBoardLeg(500, 0, end);
+        ArrayList<Integer> route = Pilot.boardPath(g, new ArrayList<>(List.of(via, end)));
+        assert route.get(0) == via && route.get(route.size()-1) == end;
+        assert route.size() <= 5;
+        boolean diagonal = false;
+        double x = g.x, y = g.y;
+        for (int id : route) {
+            assert g.clearBoardLeg(x, y, id);
+            diagonal |= g.worldX(id) != x && g.worldY(id) != y;
+            x = g.worldX(id);
+            y = g.worldY(id);
+        }
+        assert diagonal;
+        Grid pinch = new Grid();
+        int corner = pinch.cellAt(100, 100);
+        pinch.evidence[pinch.cellAt(0, 0)] = pinch.evidence[corner] = -8;
+        assert Pilot.boardPath(pinch, new ArrayList<>(List.of(corner))).isEmpty();
+        assert Pilot.boardPath(g, new ArrayList<>(List.of(via, g.cellAt(-900, 0)))).isEmpty();
     }
 
     static void manualMapping() {
@@ -1111,8 +1213,10 @@ public final class NavigationTest {
         assert !Frame.continuesUptime(-1, 560, 2000);
         paths();
         manualMapping();
+        boardRouteGeometry();
         lockedSurvey();
         boardRouteRecovery();
+        obstacleRetreat();
         narrowCorridor();
         exploreEchoRecovery();
         straightEchoRecovery();

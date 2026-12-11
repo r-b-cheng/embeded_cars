@@ -45,7 +45,7 @@ final class Grid {
     private double keyX, keyY;
     private boolean anchored;
     private final SonarWalls walls = new SonarWalls(this);
-    boolean visionReference, lockedSurvey, routeOnKnownGround;
+    boolean visionReference, lockedSurvey;
     final int cellMm, centerX, centerY;
     final int manualRows, manualColumns, startRow, startColumn;
     private final boolean[] manualBlocks;
@@ -293,10 +293,10 @@ final class Grid {
         return Math.IEEEremainder(d, 360);
     }
 
-    private double tx(double a, double b) {
+    double tx(double a, double b) {
         return dx + a * Math.cos(rotation) - b * Math.sin(rotation);
     }
-    private double ty(double a, double b) {
+    double ty(double a, double b) {
         return dy + a * Math.sin(rotation) + b * Math.cos(rotation);
     }
 
@@ -517,6 +517,10 @@ final class Grid {
     }
 
     boolean clearFootprint(double x, double y, int radius) {
+        return clearFootprint(x, y, radius, false);
+    }
+
+    private boolean clearFootprint(double x, double y, int radius, boolean boardRoute) {
         int rings = (int)Math.ceil(radius / (double)cellMm + 0.5);
         int here = cellAt(x, y);
         if (here < 0) return false;
@@ -527,19 +531,31 @@ final class Grid {
                 double dy = Math.max(0, Math.abs(y - cy) - cellMm / 2.0);
                 if (Math.hypot(dx, dy) >= radius) continue;
                 int id = cellAt(cx, cy);
-                if (id < 0 || occupied(id) || ((fixed() || routeOnKnownGround) && !free(id))
+                if (boardRoute ? !boardFree(id) : id < 0 || occupied(id) || (fixed() && !free(id))
                     || (manual() && id == temporaryBlock)) return false;
             }
         return true;
     }
 
+    boolean boardFree(int id) {
+        return id >= 0 && id < evidence.length && id != temporaryBlock && free(id);
+    }
+
+    private static final int BOARD_CLEARANCE_MM = 50;
+
+    boolean clearBoardPoint(double x, double y) {
+        return clearFootprint(x, y, BOARD_CLEARANCE_MM, true);
+    }
+
     // Exact swept disk for a board route. Its two ends are disks; the middle is
     // a rectangle aligned with the segment. A cell touching the margin is allowed.
     boolean clearBoardLeg(double x, double y, int target) {
-        final int radius = 50;
-        if (!passable(target)) return false;
-        double tx = worldX(target), ty = worldY(target);
-        if (!clearFootprint(x, y, radius) || !clearFootprint(tx, ty, radius)) return false;
+        return boardFree(target) && clearBoardSegment(x, y, worldX(target), worldY(target));
+    }
+
+    boolean clearBoardSegment(double x, double y, double tx, double ty) {
+        final int radius = BOARD_CLEARANCE_MM;
+        if (!clearBoardPoint(x, y) || !clearBoardPoint(tx, ty)) return false;
         double length = Math.hypot(tx - x, ty - y);
         if (length == 0) return true;
         double ux = (tx - x) / length, uy = (ty - y) / length;
@@ -556,7 +572,7 @@ final class Grid {
         for (int row = firstRow; row <= lastRow; row++) {
             for (int col = firstCol; col <= lastCol; col++) {
                 int id = row * size + col;
-                if (passable(id)) continue;
+                if (boardFree(id)) continue;
                 double dx = worldX(id) - mx, dy = worldY(id) - my;
                 if (Math.abs(dx * ux + dy * uy) < length / 2 + projectedHalf &&
                     Math.abs(dy * ux - dx * uy) < radius + projectedHalf) return false;
@@ -693,8 +709,6 @@ final class Grid {
                 if (next < 0 || next >= parent.length || Math.abs(next % size - cur % size) > 1
                     || parent[next] >= 0 || (!survey && !free(next)) || !(wide ? clear(next) : passable(next)))
                     continue;
-                if (routeOnKnownGround && !clearBoardLeg(cur == start ? x : worldX(cur),
-                        cur == start ? y : worldY(cur), next)) continue;
                 parent[next] = cur;
                 if (frontier) depth[next] = depth[cur] + 1;
                 queue[tail++] = next;
@@ -720,7 +734,7 @@ final class Grid {
     int temporaryBlock = -1;
     boolean passable(int id) {
         return id >= 0 && id < evidence.length && id != temporaryBlock
-            && ((fixed() || routeOnKnownGround) ? free(id) : !occupied(id));
+            && (fixed() ? free(id) : !occupied(id));
     }
 
     boolean clear(int id) {
