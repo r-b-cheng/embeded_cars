@@ -1,0 +1,29 @@
+{
+  "scene": 1,
+  "method": "B",
+  "phase": "pilot",
+  "status": "all_planned_commands_acquired_across_two_sessions",
+  "forward_commands": 3,
+  "turn_commands": 9,
+  "normal_turn_completions": 8,
+  "P2_final_turn_status": "fault 3, achieved +14 deg, IMU ready",
+  "P3_turns_deg": [
+    15,
+    -30,
+    15
+  ],
+  "supplement_seen_cells": 303,
+  "reconstruction": {
+    "keyframes": 10,
+    "matching_cells_per_original_export": 25600,
+    "alignment": "same physical P3 and starting orientation across the controller restart, no external survey",
+    "first_frame_in_supplement": "0,0,0",
+    "anchor_in_original_m_deg": [
+      2.779,
+      0.076,
+      -2
+    ],
+    "seen_cells": 764
+  },
+  "exclude_interruption_from_single_run_timing": true
+}

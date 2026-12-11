@@ -25,6 +25,8 @@ typedef struct {
 enum { WHEEL_LEFT, WHEEL_RIGHT, WHEELS };
 typedef struct {
     uint32_t pulses, window_pulses, silent_ms, driven_at;
+    uint32_t last_edge_at;
+    bool recent_edge;
     double mm;
     int speed_mm_s, rpm10, sign;
 } WheelReading;
@@ -54,6 +56,8 @@ typedef struct {
     int motion_pwm;
     bool sonar_bypass, manual_warn_only;
     double motion_heading;
+    bool forward_line;
+    double line_x, line_y, line_angle;
     uint32_t scan_epoch;
     int servo_mode;
     bool sonar_disabled, sonar_stop_only;
@@ -62,6 +66,9 @@ typedef struct {
     uint32_t turn_quiet_since;
     bool turn_quiet;
     uint32_t last_encoder_motion, distance_cut_at;
+    uint32_t odometry_quiet_since;
+    double odometry_quiet_yaw;
+    bool odometry_quiet, odometry_parked;
     bool distance_cut;
     double heading_integral_trim;
     uint32_t encoder_rises[WHEELS], encoder_same_level_irqs[WHEELS];

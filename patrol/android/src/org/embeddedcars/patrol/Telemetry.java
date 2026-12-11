@@ -43,8 +43,7 @@ final class Telemetry {
             StringBuilder row = new StringBuilder();
             for (int y = cy-5; y <= cy+5; y++) {
                 int id = g.cellAt(g.centerX + x*g.cellMm, g.centerY + y*g.cellMm);
-                int e = id < 0 ? 0 : g.evidence[id];
-                row.append(x == cx && y == cy ? '@' : e >= 3 ? '#' : e < 0 ? '.' : '?');
+                row.append(x == cx && y == cy ? '@' : id>=0 && g.occupied(id) ? '#' : id>=0 && g.free(id) ? '.' : '?');
             }
             rows.put(row.toString());
         }

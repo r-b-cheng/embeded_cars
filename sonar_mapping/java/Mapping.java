@@ -93,11 +93,27 @@ public final class Mapping {
     public static final class Live {
         private final Grid grid;
         private final List<double[]> track = new ArrayList<>();
-        public Live(double[] origin) { grid = new Grid(vector(origin,2)); }
+        public Live(double[] origin) { this(origin,false); }
+        public Live(double[] origin, boolean independentViews) {
+            grid = new Grid(vector(origin,2),independentViews);
+        }
+        /** Only the inner 7 cm of the measured chassis footprint is certain free space. */
+        public void markBody(double[] pose) {
+            if (grid.votes == null) return;
+            int cx=(int)Math.floor((pose[0]-grid.origin[0])/CELL);
+            int cy=(int)Math.floor((pose[1]-grid.origin[1])/CELL);
+            for (int y=Math.max(0,cy-2);y<=Math.min(SIZE-1,cy+2);y++) {
+                for (int x=Math.max(0,cx-2);x<=Math.min(SIZE-1,cx+2);x++) {
+                    int i=y*SIZE+x;
+                    if (Math.hypot(grid.x(i)-pose[0],grid.y(i)-pose[1])>.07) continue;
+                    grid.log[i]=-4; grid.seen[i]=true; grid.votes[i]=0;
+                }
+            }
+        }
         public void accept(double[] fusedPose, Beam... scan) {
             double[] p = vector(fusedPose,3); p[2]=wrap(p[2]);
             for(Beam b:scan) Objects.requireNonNull(b);
-            grid.update(p,scan,Mode.C,null); track.add(p);
+            grid.update(p,scan,Mode.C,null); markBody(p); track.add(p);
         }
         public Result snapshot() { return new Result(grid,track,0,false); }
         public int views() { return track.size(); }
@@ -105,7 +121,20 @@ public final class Mapping {
     private static final class Grid {
         final double[] origin,log=new double[SIZE*SIZE],lastX=new double[SIZE*SIZE],lastY=new double[SIZE*SIZE];
         final boolean[] seen=new boolean[SIZE*SIZE]; final int[] nfree=new int[SIZE*SIZE];
-        Grid(double[] origin){this.origin=origin.clone();Arrays.fill(lastX,Double.NaN);}
+        final byte[] votes;
+        Grid(double[] origin){this(origin,false);}
+        Grid(double[] origin,boolean independentViews){
+            this.origin=origin.clone();Arrays.fill(lastX,Double.NaN);
+            votes=independentViews?new byte[SIZE*SIZE]:null;
+        }
+        boolean freshVote(int i,double x,double y,byte sign) {
+            // Repeated pings and stationary rotations share a physical viewpoint.
+            // A strong prior needs the same contrary sign from two separated locations.
+            boolean changed = votes[i]!=sign;
+            if (!changed && Math.hypot(lastX[i]-x,lastY[i]-y)<.12) return false;
+            votes[i]=sign;lastX[i]=x;lastY[i]=y;
+            return !(changed && sign*log[i]<=-0.62);
+        }
         double x(int i){return origin[0]+(i%SIZE+.5)*CELL;} double y(int i){return origin[1]+(i/SIZE+.5)*CELL;}
         void update(double[] p,Beam[] scan,Mode mode,double[][] P) {
             double sx=p[0]+.06*Math.cos(p[2]),sy=p[1]+.06*Math.sin(p[2]);
@@ -123,6 +152,10 @@ public final class Mapping {
                     if(r<d-thick&&r>.03&&phi<Math.max(HALF*.22,HALF*.65-yaw))f=Math.max(f,.95*quality*w);
                 }
                 boolean clear=f>.12&&o<.12,hit=o>f;
+                if(votes!=null) {
+                    if(!clear && !(hit && o>.08))continue;
+                    if(!freshVote(i,p[0],p[1],(byte)(hit?1:-1)))continue;
+                }
                 if(carve&&clear&&(Double.isNaN(lastX[i])||Math.hypot(sx-lastX[i],sy-lastY[i])>=.15)) {nfree[i]=Math.min(255,nfree[i]+1);lastX[i]=sx;lastY[i]=sy;if(nfree[i]>=2&&log[i]>0)log[i]-=Math.min(log[i]+.35,1.5);}
                 log[i]=Math.max(-4,Math.min(4,log[i]+(hit?o:0)-(clear?f:0)));seen[i]|=(hit&&o>.08)||clear;
             }

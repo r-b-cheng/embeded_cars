@@ -54,6 +54,8 @@
 | RES / RST | PE5 | J1.06 |
 | BL / LED | 同款带背光限流的模块接 3.3 V；其他模块按背光额定值限流 | J1.01 |
 
+使用车上的降压模块给同款屏单独供电时，先测量固定 3V3 输出对 GND 为 3.3 V，然后断电，将 VCC 和带限流的 BL 接该 3V3，屏幕 GND、降压模块 GND 与 LaunchPad GND 共地。此接法请将 J1.01 留空，避免把两个稳压输出并联。若经常只给 LaunchPad 接 USB 调试，可按上表从 J1.01 给屏供电，使屏与控制信号同时上电。
+
 车上请把屏幕时钟接 **PD2**。原实验的 PD0（J3.03）经板载 R9 接到 PB6，PB6 在小车上控制左电机。屏幕电源和背光可从 J1.01 分线；保留其他外设原来的供电，避免把独立稳压器的输出与 J1.01 并联。[课程屏幕接线](https://github.com/LumiaBlack51/tm4c123-st7735-clock/blob/ae86a755656d927aca760798c51f0d47a98e8df3/README.md) · [TI 排针与 R9，表 2-4、2-5](https://www.ti.com/lit/ug/spmu296/spmu296.pdf)
 
 ### 双轮码盘和 IMU

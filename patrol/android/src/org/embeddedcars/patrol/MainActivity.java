@@ -21,6 +21,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
+    MapRules mapRules=MapRules.DEFAULT;
     Grid grid = new Grid();
     Pilot pilot = new Pilot();
     ActiveSonar localSonar;
@@ -34,11 +35,15 @@ public final class MainActivity extends Activity {
     VoiceInput voiceInput;
     AlertDialog voiceDialog;
     private static final int MAX_REVERSE_PWM = 60;
+    private static final String ROUTE_UPLOAD_STATUS = "正在上传整条路线";
     int voicePwm;
     boolean warningProbeDone, manualWarningSupported;
     long proximityUntil;
     int proximityMask;
 
+    private static final String ACTIVE_LOCKED_MAP = "active_locked_map";
+    File lockedMapsDir;
+    Button lockMap, explore, localMapping, hybridMapping;
     Button link, pwmControl, reverseHold, reverseDistance, peripheralControl;
     final Handler ui = new Handler(Looper.getMainLooper());
     final Runnable reconnect = this::openConnection;
@@ -53,7 +58,10 @@ public final class MainActivity extends Activity {
     boolean preparingExploreScan;
     String restoreScanCommand, scanPreferenceKey;
     final java.util.ArrayList<Integer> boardRoute = new java.util.ArrayList<>();
-    int boardRouteId, uploadedWaypoints, observedRouteId;
+    final java.util.ArrayList<Integer> routeGoals = new java.util.ArrayList<>(), avoidedCells = new java.util.ArrayList<>();
+    final BoardRouteRecovery recovery = new BoardRouteRecovery();
+    int boardRouteId, uploadedWaypoints, observedRouteId, routePwm;
+    long nextRecoveryPlan;
     boolean boardRouteStop, needsMapOrigin, reportRouteAfterReconnect;
     Integer diagnosticAngle;
     DriveLog log;
@@ -84,6 +92,9 @@ public final class MainActivity extends Activity {
         motionPwm = getPreferences(0).getInt("motion_pwm", 60);
         log = new DriveLog(getFilesDir());
         smart = new SmartPilot(this);
+        mapRules=MapSettingsDialog.load(getPreferences(0));
+        grid=Grid.patrol(mapRules);
+        lockedMapsDir = getDir("locked-maps", MODE_PRIVATE);
         load();
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(1);
@@ -102,7 +113,7 @@ public final class MainActivity extends Activity {
         link = button(head, "连接", () -> {
             if (online) {
                 autoConnect = false;
-                disconnect("已断开");
+                disconnect("已断开",false,true);
             } else connectDialog();
         });
         button(head, "遥测", this::detailsDialog);
@@ -117,7 +128,7 @@ public final class MainActivity extends Activity {
         page.addView(map, new LinearLayout.LayoutParams(-1, 0, 1));
         map.tap = id -> {
             if (!mappingBusy() && !boardRouteRunning() && boardRoute.isEmpty() && pilot.mode == Pilot.Mode.IDLE && pilot.goals.size() < 48) {
-                if (grid.manual() && grid.evidence[id] >= 0) {
+                if ((grid.manual() || grid.lockedSurvey) && !grid.free(id)) {
                     pilot.status = "请选择白色通行格";
                     render();
                     return;
@@ -133,7 +144,7 @@ public final class MainActivity extends Activity {
                     else pilot.status += " · 路线可行";
                 } else if (grid.manual() && pilot.goals.size() == 1) {
                     pilot.path.clear();
-                    pilot.path.addAll(Pilot.manualPath(grid, id));
+                    pilot.path.addAll(stopOnly() ? Pilot.boardPath(grid, pilot.goals) : Pilot.manualPath(grid, id));
                     if (pilot.path.isEmpty() && id != grid.cellAt(grid.x, grid.y)) pilot.status += " · 暂无可行路线";
                 }
                 render();
@@ -144,11 +155,16 @@ public final class MainActivity extends Activity {
         LinearLayout routes = row(page);
         button(routes, "走路线", () -> start(Pilot.Mode.SURVEY));
         button(routes, "图上导航", () -> start(Pilot.Mode.ROUTE));
-        button(routes, "自主探索", () -> start(Pilot.Mode.EXPLORE));
-        button(routes, "地图", this::mapDialog);
-        button(routes, "建图", this::localSonarDialog);
+        explore = button(routes, "自主探索", () -> {
+            if (hybrid!=null && hybrid.open) HybridPanel.startAutoDialog(this);
+            else start(Pilot.Mode.EXPLORE);
+        });
+        LinearLayout maps = row(page);
+        button(maps, "地图", this::mapDialog);
+        localMapping = button(maps, "建图", this::localSonarDialog);
+        hybridMapping = button(maps, "混合图", () -> HybridPanel.dialog(this));
+        lockMap = button(maps, "保存并锁定", this::saveLockedMap);
         button(row(page), "板端地图", this::compactDialog);
-        button(routes, "混合图", () -> HybridPanel.dialog(this));
         LinearLayout drive = row(page);
         hold(drive, "左转", 'L');
         hold(drive, "前进", 'F');
@@ -251,7 +267,7 @@ public final class MainActivity extends Activity {
         return "K ".equals(wirePrefix) && manualDrive() && diagnosticAngle == null;
     }
     boolean boardRouteRunning() {
-        return last != null && last.routeStatus == Frame.ROUTE_ACTIVE;
+        return recovery.waiting || (last != null && last.routeStatus == Frame.ROUTE_ACTIVE);
     }
     boolean angleSupported() {
         return !stopOnly() && ("K ".equals(wirePrefix) || "I ".equals(wirePrefix));
@@ -400,12 +416,13 @@ public final class MainActivity extends Activity {
     }
 
     void resetMap(boolean reuse) {
+        taskId = taskId % 65535 + 1; // A new survey starts a fresh straight-line reference.
         if (hybrid != null && hybrid.open) hybrid.end();
         if (!reuse) {
             pilot.goals.clear();
-            getPreferences(0).edit().remove("manual_map_active").apply();
+            getPreferences(0).edit().remove(ACTIVE_LOCKED_MAP).remove("manual_map_active").apply();
         }
-        grid = reuse ? grid.restarted() : new Grid();
+        grid = reuse ? grid.restarted() : Grid.patrol(mapRules);
         needsMapOrigin = false;
         anchorBoardMs = -1;
         observedRouteId = 0;
@@ -673,12 +690,93 @@ public final class MainActivity extends Activity {
             .setPositiveButton("关闭",null).show();
     }
 
+    boolean applyMapRules(MapRules next) {
+        boolean resizing=!grid.fixed() && grid.cellMm!=next.cellMm();
+        if (resizing && (pilot.mode!=Pilot.Mode.IDLE || boardRouteRunning() || !boardRoute.isEmpty() || mappingBusy())) {
+            Toast.makeText(this,"请结束当前导航或自主任务后再切换格距",Toast.LENGTH_LONG).show();
+            return false;
+        }
+        Grid previous=grid;
+        grid=grid.configured(next);
+        if (resizing) {
+            for (int i=0;i<pilot.goals.size();i++) {
+                int id=pilot.goals.get(i);
+                pilot.goals.set(i,grid.cellAt(previous.worldX(id),previous.worldY(id)));
+            }
+            pilot.path.clear();
+            map.grid=grid;
+        }
+        mapRules=next;
+        MapSettingsDialog.store(getPreferences(0),next);
+        save();
+        note("MAP_SETTINGS","cell_mm="+next.cellMm()+" "+next.valuesForLog());
+        render();
+        return true;
+    }
+
+    void cellSizeDialog() {
+        int[] sizes={5,10,20};
+        int current=mapRules.get(MapRules.Option.CELL);
+        new AlertDialog.Builder(this).setTitle("巡逻图格子大小")
+            .setSingleChoiceItems(new String[]{"5 厘米","10 厘米","20 厘米"},
+                current==5 ? 0 : current==10 ? 1 : 2,null)
+            .setNegativeButton("取消",null).setPositiveButton("应用",(d,w)->{
+                int selected=sizes[((AlertDialog)d).getListView().getCheckedItemPosition()];
+                if (selected==current) return;
+                MapRules next=mapRules.withCellCm(selected);
+                MapSettingsDialog.confirmResize(this,next,()->applyMapRules(next));
+            }).show();
+    }
+
+    void saveLockedMap() {
+        if (grid.fixed() || boardRouteRunning() || !boardRoute.isEmpty()) return;
+        long stamp = System.currentTimeMillis();
+        while (new File(lockedMapsDir, Long.toString(stamp)).exists()) stamp++;
+        String name = Long.toString(stamp);
+        byte[] cells = grid.snapshotCells();
+        if (!saveMap(new AtomicFile(new File(lockedMapsDir, name)), grid.x, grid.y, grid.heading,
+                cells, java.util.Collections.emptyMap(), grid.centerX, grid.centerY, grid.cellMm)) {
+            Toast.makeText(this, "保存失败，请重试", Toast.LENGTH_LONG).show();
+            return;
+        }
+        save(); // Keep the last editable survey separate from the navigation snapshot.
+        halt("已保存并锁定地图");
+        if (hybrid != null && hybrid.open) hybrid.end();
+        System.arraycopy(cells, 0, grid.evidence, 0, cells.length);
+        grid.lockSurvey();
+        getPreferences(0).edit().putString(ACTIVE_LOCKED_MAP, name).apply();
+        render();
+    }
+
+    void chooseLockedMap(String[] names) {
+        java.util.Arrays.sort(names, java.util.Collections.reverseOrder());
+        String[] labels = new String[names.length];
+        java.text.DateFormat format = java.text.DateFormat.getDateTimeInstance();
+        for (int i = 0; i < names.length; i++)
+            labels[i] = format.format(new java.util.Date(Long.parseLong(names[i])));
+        new AlertDialog.Builder(this).setTitle("已锁定地图").setItems(labels, (dialog, i) -> {
+            disconnect("切换已锁定地图");
+            boolean ok = loadMap(new AtomicFile(new File(lockedMapsDir, names[i])), false);
+            halt(ok ? "已打开锁定地图" : "读取锁定地图失败");
+            scheduleReconnect(0);
+        }).setNegativeButton("取消", null).show();
+    }
+
     void mapDialog() {
         if (mappingBusy() || boardRouteRunning()) return;
         java.util.ArrayList<String> names = new java.util.ArrayList<>();
         java.util.ArrayList<Runnable> actions = new java.util.ArrayList<>();
         names.add("校正车头方向 / 车位");
         actions.add(this::alignMapDialog);
+        String[] locked = lockedMapsDir.list((dir, name) -> name.matches("[0-9]{13}"));
+        if (locked != null && locked.length > 0) {
+            names.add("打开已锁定地图");
+            actions.add(() -> chooseLockedMap(locked));
+        }
+        names.add("巡逻图格子大小 · "+mapRules.get(MapRules.Option.CELL)+" 厘米");
+        actions.add(this::cellSizeDialog);
+        names.add("建图设置");
+        actions.add(() -> MapSettingsDialog.show(this));
         names.add("局部超声地图");
         actions.add(this::showLocalSonar);
         if (online) {
@@ -750,7 +848,7 @@ public final class MainActivity extends Activity {
         needsMapOrigin = true;
         anchorBoardMs = -1;
         reportRouteAfterReconnect = false;
-        getPreferences(0).edit().putBoolean("manual_map_active", true).apply();
+        getPreferences(0).edit().remove(ACTIVE_LOCKED_MAP).putBoolean("manual_map_active", true).apply();
         if (map != null) {
             map.grid = grid;
             map.panX = map.panY = 0;
@@ -868,6 +966,11 @@ public final class MainActivity extends Activity {
     }
 
     void halt(String why) {
+        halt(why, false);
+    }
+    private void halt(String why, boolean keepRunningRoute) {
+        if (!keepRunningRoute) recovery.clear();
+        nextRecoveryPlan = 0;
         clearVoice();
         if (hybridActive()) { hybrid.cancel(why); note("HYBRID", hybrid.summary().replace('\n', ' ')); }
         if (localActive()) {
@@ -928,41 +1031,95 @@ public final class MainActivity extends Activity {
     }
 
     void startBoardRoute() {
-        if (!last.parked() || !last.imuReady) {
-            halt("请先停稳并确认地图起点和 IMU");
+        if (!last.parked()) {
+            halt("请先停稳并确认地图起点");
             return;
         }
         if (pilot.goals.isEmpty()) { halt("先点地图添加途经点"); return; }
         java.util.ArrayList<Integer> path = Pilot.boardPath(grid, pilot.goals);
         if (path.isEmpty() || path.size() > 48) {
-            halt(path.isEmpty() ? "车位与所选点之间没有满足 5 cm 净空的连续白格" : "路线太长，请分段选择目标");
+            halt(path.isEmpty() ? "未找到有 5 厘米净空的连续白格路线" : "路线太长，请分段选择目标");
             return;
         }
-        halt("正在上传整条路线");
+        avoidedCells.clear();
+        uploadRoute(path, pilot.goals, activePwm());
+    }
+
+    void uploadRoute(java.util.ArrayList<Integer> path, java.util.ArrayList<Integer> goals, int pwm) {
+        halt(ROUTE_UPLOAD_STATUS);
+        routePwm = pwm;
         boardRoute.addAll(path);
-        pilot.path.addAll(path);
+        routeGoals.clear();
+        routeGoals.addAll(goals);
         boardRouteId = last.routeId % 65535 + 1;
         uploadedWaypoints = -1;
         boardRouteStop = false;
         render();
     }
 
-    void confirmBoardUpload(String action, Frame frame) {
+    void confirmBoardUpload(String action, Frame frame, long now) {
         if (boardRoute.isEmpty() || "HWT".indexOf(action.charAt(0)) < 0) return;
         char type = action.charAt(0);
         int expected = type == 'H' ? 0 : uploadedWaypoints + 1;
         boolean confirmed = frame.routeId == boardRouteId && frame.routeCount == boardRoute.size() &&
-            (type == 'T' ? frame.routeStatus == Frame.ROUTE_ACTIVE || frame.routeStatus == Frame.ROUTE_DONE
+            (type == 'T' ? frame.routeStatus == Frame.ROUTE_ACTIVE || frame.routeStatus == Frame.ROUTE_DONE ||
+                    frame.routeStatus == Frame.ROUTE_BLOCKED || (frame.routeStatus == Frame.ROUTE_ABORTED && frame.imuFeedbackFault())
                 : frame.routeStatus == Frame.ROUTE_LOADING && frame.routeIndex == expected);
+        // The IMU can drop between our last poll and T. The board still owns the fully loaded route.
+        if (type == 'T' && frame.parked() && !frame.imuFresh() && frame.routeId == boardRouteId &&
+                frame.routeStatus == Frame.ROUTE_LOADING && frame.routeCount == boardRoute.size() &&
+                frame.routeIndex == frame.routeCount) return;
         if (!confirmed) {
             boardRouteStop = true;
             halt("车端未确认完整路线，已请求停车");
         } else if (type == 'T') {
+            recovery.track(frame, boardRoute, routeGoals, routePwm, now);
             boardRoute.clear();
         } else {
             uploadedWaypoints = expected;
         }
     }
+    boolean handleRouteRecovery(Frame f, long now, Frame sonar) {
+        boolean wasWaiting = recovery.waiting;
+        boolean movingBack = recovery.retreat.command != null;
+        boolean released = sonar != null && sonar.parked() && (sonar.sonarFlags & 0x38) == 0;
+        BoardRouteRecovery.Action action = recovery.observe(f, now, released);
+        if (action == BoardRouteRecovery.Action.NONE) return false;
+        if (action == BoardRouteRecovery.Action.CANCEL || needsMapOrigin) {
+            if (movingBack && !f.parked()) boardRouteStop = true;
+            halt("导航恢复已取消 · 请检查车端状态和定位");
+        } else if (movingBack) {
+            if (!f.imuFresh() || f.imuFeedbackFault()) {
+                recovery.retreat.clear();
+                boardRouteStop = true;
+                pilot.status = "退让已暂停 · 等待 IMU 和近障恢复";
+            } else if (!recovery.retreat.acknowledge(f, now)) {
+                boardRouteStop = true;
+                halt("原路退让已停止 · 请检查车位");
+            }
+        } else if (action == BoardRouteRecovery.Action.RESUME) {
+            if (now < nextRecoveryPlan) return true;
+            java.util.ArrayList<Integer> remaining = recovery.remainingGoals();
+            java.util.ArrayList<Integer> path = RouteRetreat.plan(grid, grid.x, grid.y, remaining, avoidedCells);
+            if (path.isEmpty() || path.size() > 48) {
+                pilot.status = "导航暂停 · 等待剩余路线可通行";
+                nextRecoveryPlan = now + 1000;
+            } else {
+                note("ROUTE_RESUME", "从未完成航点继续 · 剩余 " + remaining.size());
+                uploadRoute(path, remaining, recovery.pwm);
+            }
+        } else if (recovery.canRetreat && now >= nextRecoveryPlan && sonar != null &&
+                recovery.retreat.prepare(grid, f, sonar, now, recovery.pwm, recovery.remainingGoals(), avoidedCells)) {
+            pilot.status = "近障停车 · 沿刚走过的直线退让";
+            note("ROUTE_RETREAT", pilot.status + " · " + recovery.retreat.command);
+        } else {
+            if (recovery.canRetreat && now >= nextRecoveryPlan) nextRecoveryPlan = now + 400;
+            pilot.status = recovery.obstacle ? "导航暂停 · 等待近障解除并自动续走" : "导航暂停 · 等待 IMU 稳定后自动续走";
+            if (!wasWaiting) note("ROUTE_PAUSE", pilot.status + " · 航点 " + (f.routeIndex + 1) + "/" + f.routeCount);
+        }
+        return true;
+    }
+
     void connectDialog() {
         EditText field = new EditText(this);
         field.setSingleLine();
@@ -1020,8 +1177,11 @@ public final class MainActivity extends Activity {
                 }
                 double before=grid.heading;
                 grid.align(last,degrees,x,y);
-                if(h!=null)h.refreshAlignment(last,new double[]{xs.isEmpty()?old[0]:x/1000,
-                        ys.isEmpty()?old[1]:y/1000,Math.toRadians(degrees)});
+                if(h!=null) {
+                    double[] target=h.sessionPose(grid.mapPose(last));
+                    if(xs.isEmpty()){target[0]=old[0]; target[1]=old[1];}
+                    h.refreshAlignment(last,target);
+                }
                 note("MAP_ALIGN",String.format(Locale.ROOT,"%.1f -> %.1f deg at %.0f %.0f mm",before,degrees,x,y));
                 pilot.status="已人工校正朝向 · 地图保留";save();render();dialog.dismiss();
             }catch(NumberFormatException ex){angle.setError("请输入有效数字");}
@@ -1142,14 +1302,29 @@ public final class MainActivity extends Activity {
         boolean manualMapping = !mappingBusy() && !boardRouteRunning() && boardRoute.isEmpty() &&
             smart.mode==SmartPilot.Mode.OFF && pilot.mode==Pilot.Mode.IDLE &&
             !(hybrid!=null && hybrid.open && hybrid.calibrating());
-        grid.accept(frame, !mappingBusy() && !imuUnavailable, exploring || manualNearStop(), manualMapping);
+        boolean routeImuUnavailable = recovery.owns(frame) && (!frame.imuFresh() || frame.imuFeedbackFault());
+        grid.accept(frame, !mappingBusy() && !imuUnavailable && !routeImuUnavailable, exploring || manualNearStop(), manualMapping);
         anchorBoardMs = frame.extended ? frame.boardMs : -1;
         anchorHost = connectHost;
         anchorReceived = now;
     }
     String nextCommand() {
         if (boardRouteStop) return "S";
+        if (recovery.retreat.command != null) return recovery.retreat.command;
+        if (recovery.waiting) return last.imuFeedbackFault() ? "S" : "Q";
         if (boardRouteRunning()) return "Q";
+        if (!boardRoute.isEmpty()) {
+            if (uploadedWaypoints < 0) return "H " + boardRouteId + " " + boardRoute.size() + " " + routePwm;
+            if (uploadedWaypoints == boardRoute.size()) {
+                if (!last.imuFresh()) {
+                    pilot.status = "导航等待 IMU 恢复";
+                    return "Q";
+                }
+                return "T " + boardRouteId;
+            }
+            return "W " + boardRouteId + " " + uploadedWaypoints + " " +
+                grid.waypoint(boardRoute.get(uploadedWaypoints)).substring(2);
+        }
         if (hybridActive()) {
             if (last == null) return "S";
             if (!last.sonarStopOnly) {
@@ -1183,12 +1358,6 @@ public final class MainActivity extends Activity {
             if (last.sonarStopOnly) return last.parked() ? restoreScanCommand : "S";
             getPreferences(0).edit().remove(scanPreferenceKey).apply();
             restoreScanCommand = null;
-        }
-        if (!boardRoute.isEmpty()) {
-            if (uploadedWaypoints < 0) return "H " + boardRouteId + " " + boardRoute.size() + " " + activePwm();
-            if (uploadedWaypoints == boardRoute.size()) return "T " + boardRouteId;
-            return "W " + boardRouteId + " " + uploadedWaypoints + " " +
-                grid.waypoint(boardRoute.get(uploadedWaypoints)).substring(2);
         }
         if (localActive()) return localSonar.command;
         if (pendingPeripheral != null) {
@@ -1246,6 +1415,7 @@ public final class MainActivity extends Activity {
         final boolean negotiate = first && initialStopSince == 0;
         final Frame before = last;
         final String action = negotiate ? "Q" : first ? "S" : nextCommand();
+        final boolean checkObstacle = recovery.waiting && recovery.obstacle && "Q".equals(action);
         final boolean canProbe = !warningProbeDone;
         final boolean settingAngle = action.startsWith("M ");
         final String prefix = negotiate ? "K " : localActive() ? "P " : settingAngle || "O".equals(action) ? "P " : wirePrefix;
@@ -1291,6 +1461,16 @@ public final class MainActivity extends Activity {
                         // Continue with the original protected commands on legacy firmware.
                     }
                 }
+                // P O reports the actual three latched near-stop bits. Only query it at rest.
+                Frame obstacleScan = null;
+                if (checkObstacle && f.routeStatus == Frame.ROUTE_BLOCKED && f.parked()) {
+                    int probeId = (id + 32768) & 65535;
+                    String raw = request(in, out, probeId, "P O");
+                    Frame sonar = Frame.parse(raw, probeId, "P O");
+                    log.append(probeId, "P O", raw);
+                    obstacleScan = sonar;
+                }
+                final Frame obstacleFrame = obstacleScan;
                 final boolean warningAvailable = supported;
                 ui.post(() -> {
                     if (generation != session)
@@ -1322,8 +1502,10 @@ public final class MainActivity extends Activity {
                             Frame.continuesUptime(anchorBoardMs, f.boardMs, now - anchorReceived);
                         if ((grid.hasAnchor() && !sameClock) || (f.routeStatus == Frame.ROUTE_ACTIVE && !grid.hasAnchor()))
                             needsMapOrigin = true;
+                        if (!sameClock || f.routeStatus != Frame.ROUTE_ACTIVE) recovery.clear();
                         if (!sameClock && f.routeStatus != Frame.ROUTE_ACTIVE) reportRouteAfterReconnect = false;
                         String host = socket.getInetAddress().getHostAddress();
+                        if (hybrid!=null) hybrid.reconnect(host,f,now);
                         scanPreferenceKey = "restore_scan_command_" + host;
                         String oldKey = "restore_full_scan_" + host;
                         if (getPreferences(0).getBoolean(oldKey, false))
@@ -1341,7 +1523,7 @@ public final class MainActivity extends Activity {
                     if (f.eventId != 0 && (event == 8 || event == 9)) latestImuEvent = f;
                     sent = accepted;
                     received = now;
-                    confirmBoardUpload(action, f);
+                    confirmBoardUpload(action, f, now);
                     if (boardRouteStop && "S".equals(action) && f.parked()) boardRouteStop = false;
                     if (action.equals("C 0 2") && (preparingExploreScan || manualNearStop())) {
                         preparingExploreScan = false;
@@ -1355,8 +1537,8 @@ public final class MainActivity extends Activity {
                         confirmPeripheral(action, before, f);
                     acceptPose(f, now);
                     if (hybrid != null && hybrid.open) {
-                        if (needsMapOrigin) hybrid.end();
-                        else if (accepted.startsWith("K ") && !localActive() &&
+                        // Hybrid sessions anchor to the board pose at creation, independently of the patrol map.
+                        if (accepted.startsWith("K ") && !localActive() &&
                                  pilot.mode == Pilot.Mode.IDLE && smart.mode == SmartPilot.Mode.OFF &&
                                  !boardRouteRunning() && boardRoute.isEmpty()) hybrid.observe(f, now);
                     }
@@ -1377,6 +1559,12 @@ public final class MainActivity extends Activity {
                             saveLocalSonar();
                             note("LOCAL_SONAR", localSonar.summary().replace('\n', ' '));
                         }
+                        render();
+                        ui.postDelayed(() -> exchange(generation, in, out, false), 100);
+                        return;
+                    }
+                    if (!boardRouteStop && handleRouteRecovery(f, now, obstacleFrame)) {
+                        reportRouteAfterReconnect = false;
                         render();
                         ui.postDelayed(() -> exchange(generation, in, out, false), 100);
                         return;
@@ -1454,7 +1642,9 @@ public final class MainActivity extends Activity {
     }
 
     void retryAfterDrop(String why) {
-        disconnect(why + (foreground && autoConnect ? " · 将自动重连" : ""));
+        boolean keepRunningRoute = !recovery.waiting && (last == null ||
+            (last.routeStatus == Frame.ROUTE_ACTIVE && recovery.owns(last)));
+        disconnect(why + (foreground && autoConnect ? " · 将自动重连" : ""), keepRunningRoute, true);
         scheduleReconnect(1500);
     }
     static void close(Socket s) {
@@ -1465,11 +1655,19 @@ public final class MainActivity extends Activity {
             }
     }
     void disconnect(String why) {
+        disconnect(why, false, false);
+    }
+    private void disconnect(String why, boolean keepRunningRoute, boolean keepHybrid) {
         ui.removeCallbacks(reconnect);
         if (boardRouteRunning()) reportRouteAfterReconnect = true;
         if (!boardRoute.isEmpty() && uploadedWaypoints == boardRoute.size()) {
             reportRouteAfterReconnect = true;
             observedRouteId = boardRouteId;
+        }
+        if (hybrid!=null && hybrid.open) {
+            if (!keepHybrid) hybrid.end();
+            else if (online && last!=null && socket!=null && socket.getInetAddress()!=null)
+                hybrid.suspend(socket.getInetAddress().getHostAddress(),last,received);
         }
         synchronized (this) {
             ++session;
@@ -1477,9 +1675,9 @@ public final class MainActivity extends Activity {
             socket = null;
         }
         online = connecting = false;
+        java.util.Arrays.fill(grid.nearReturns, null);
         warningProbeDone = manualWarningSupported = false;
         proximityUntil = 0;
-        if (hybrid != null && hybrid.open) hybrid.end();
         if (listener != null) try { listener.close(); } catch (IOException ignored) {}
         listener = null;
         if (last != null)
@@ -1489,11 +1687,17 @@ public final class MainActivity extends Activity {
         diagnosticAngle = null;
         initialStopSince = 0;
         boardRouteStop = false;
-        halt(why);
+        halt(why, keepRunningRoute);
     }
     void render() {
-        if (info == null)
+        if (lockMap == null)
             return;
+        lockMap.setText(grid.lockedSurvey ? "地图已锁定" : "保存并锁定");
+        lockMap.setEnabled(!grid.fixed() && !boardRouteRunning() && boardRoute.isEmpty());
+        explore.setText(hybrid!=null && hybrid.open ? "自主补图" : "自主探索");
+        explore.setEnabled(!grid.fixed() || (hybrid!=null && hybrid.open));
+        localMapping.setEnabled(!grid.lockedSurvey);
+        hybridMapping.setEnabled(!grid.lockedSurvey);
         map.setKeepScreenOn(pilot.mode == Pilot.Mode.EXPLORE || hybridActive());
         link.setText(online ? "断开" : connecting ? "连接设置" : "连接");
         pwmControl.setEnabled(online && last != null && motionProfiles());
@@ -1502,8 +1706,9 @@ public final class MainActivity extends Activity {
         reverseHold.setEnabled(allowReverse);
         reverseDistance.setEnabled(allowReverse);
         peripheralControl.setEnabled(online && last != null && last.peripherals);
-        info.setText((online ? "在线" : "离线") + "  ·  " + pilot.status + "  ·  " + grid.fix
-            + (online && needsMapOrigin && !boardRouteRunning() ? "  ·  待确认地图起点" : ""));
+        String headerStatus = ROUTE_UPLOAD_STATUS.equals(pilot.status) ? "" : "  ·  " + pilot.status;
+        info.setText((online ? "在线" : "离线") + headerStatus + "  ·  " + grid.fix
+            + (online && needsMapOrigin && !boardRouteRunning() ? "  ·  待确认巡逻图起点" : ""));
         String text = grid.manual() ? "白格 可选　深色 障碍　箭头 小车朝向"
             : grid.visionReference ? "白色 已确认　浅黄 预览　灰色 未知　深色 障碍"
             : "灰色 未知　白色 可通行　深色 障碍";
@@ -1551,6 +1756,9 @@ public final class MainActivity extends Activity {
             }
                 catch (org.json.JSONException e) { details.setText("遥测字段无效"); }
         }
+        if (!boardRoute.isEmpty()) map.routeLine = boardRoute;
+        else if (last != null && recovery.owns(last)) map.routeLine = recovery.remaining();
+        else map.routeLine = pilot.path;
         map.invalidate();
     }
     String distance(int i) {
@@ -1562,18 +1770,20 @@ public final class MainActivity extends Activity {
         final byte[] evidence = grid.evidence.clone();
         final double x = grid.x, y = grid.y, heading = grid.heading;
         final AtomicFile destination = file;
-        mapWrites.execute(() -> saveMap(destination,x,y,heading,evidence));
+        java.util.Map<Integer,Grid.Witness> views = new java.util.HashMap<>(grid.obstacleViews);
+        final int cx=grid.centerX, cy=grid.centerY, mm=grid.cellMm;
+        mapWrites.execute(() -> saveMap(destination,x,y,heading,evidence,views,cx,cy,mm));
     }
     static boolean saveMap(AtomicFile file,double x,double y,double heading,byte[] evidence) {
+        return saveMap(file,x,y,heading,evidence,null,0,0,Grid.REFERENCE_CELL);
+    }
+    private static boolean saveMap(AtomicFile file,double x,double y,double heading,byte[] evidence,
+                                   java.util.Map<Integer,Grid.Witness> views,int cx,int cy,int mm) {
         FileOutputStream fos = null;
         try {
             fos = file.startWrite();
             DataOutputStream out = new DataOutputStream(fos);
-            out.writeInt(Grid.N);
-            out.writeDouble(x);
-            out.writeDouble(y);
-            out.writeDouble(heading);
-            out.write(evidence);
+            Grid.writeSaved(out,x,y,heading,evidence,views,cx,cy,mm);
             out.flush();
             file.finishWrite(fos);
             return true;
@@ -1584,6 +1794,12 @@ public final class MainActivity extends Activity {
         }
     }
     void load() {
+        String locked = getPreferences(0).getString(ACTIVE_LOCKED_MAP, null);
+        if (locked != null) {
+            if (loadMap(new AtomicFile(new File(lockedMapsDir, locked)), false)) return;
+            Toast.makeText(this, "无法读取上次锁定的地图", Toast.LENGTH_LONG).show();
+            getPreferences(0).edit().remove(ACTIVE_LOCKED_MAP).apply();
+        }
         if (getPreferences(0).getBoolean("manual_map_active", false)) {
             try (InputStream in = manualFile.openRead()) {
                 grid = ManualMap.parse(ManualMap.read(in));
@@ -1597,28 +1813,29 @@ public final class MainActivity extends Activity {
     }
 
     static Grid readMap(AtomicFile source) throws IOException {
+        return readMap(source,true);
+    }
+
+    private static Grid readMap(AtomicFile source,boolean vision) throws IOException {
         try (DataInputStream in = new DataInputStream(source.openRead())) {
-            if (in.readInt() != Grid.N) throw new IOException("Map grid size mismatch");
-            Grid loaded = new Grid();
-            loaded.x = in.readDouble();
-            loaded.y = in.readDouble();
-            loaded.heading = in.readDouble();
-            in.readFully(loaded.evidence);
-            return loaded;
+            return Grid.readSaved(in,vision);
         }
     }
 
     boolean loadMap(AtomicFile source, boolean vision) {
         try {
-            Grid loaded = readMap(source);
+            Grid loaded = readMap(source,vision);
             loaded.visionReference = vision;
             if (vision) loaded.fix = "视觉地图 · 里程定位";
-            grid = loaded;
+            boolean locked = lockedMapsDir.equals(source.getBaseFile().getParentFile());
+            if (locked) loaded.lockSurvey();
+            grid = loaded.fixed() ? loaded : loaded.configured(mapRules);
             needsMapOrigin = true;
             anchorBoardMs = -1;
             observedRouteId = 0;
             reportRouteAfterReconnect = false;
-            getPreferences(0).edit().remove("manual_map_active").apply();
+            getPreferences(0).edit().remove("manual_map_active")
+                .putString(ACTIVE_LOCKED_MAP, locked ? source.getBaseFile().getName() : null).apply();
             if (map != null) {
                 map.grid = grid;
                 map.panX = map.panY = 0;
@@ -1636,7 +1853,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onPause() {
         foreground = false;
-        disconnect("已停止控制");
+        disconnect("已停止控制",false,true);
         super.onPause();
     }
     @Override protected void onDestroy() {

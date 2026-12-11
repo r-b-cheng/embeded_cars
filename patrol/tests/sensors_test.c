@@ -356,6 +356,39 @@ static void sample(Car *car, uint32_t now, bool ready) {
     sensors_sample(car, now);
 }
 
+static void sample_z(Car *car, uint32_t *now, int16_t z) {
+    registers[FRAME + 12] = (uint16_t)z >> 8;
+    registers[FRAME + 13] = (uint8_t)z;
+    *now += 10;
+    sample(car, *now, true);
+}
+
+static void parked_spikes_and_turns(Car *car, uint32_t now) {
+    const int bias = 76;
+    car->command = 'S';
+    for (int i = 0; i < 220; ++i) sample_z(car, &now, bias);
+    const double start = car->yaw_deg;
+    for (int turn = 0; turn < 4; ++turn) {
+        car->command = 'A';
+        int direction = turn % 2 ? -1 : 1;
+        for (int i = 0; i < 100; ++i) sample_z(car, &now, bias + direction * 90 * 131);
+        car->command = 'S';
+        for (int i = 0; i < 100; ++i) sample_z(car, &now, bias);
+        const double before = car->yaw_deg;
+        const int16_t spike = turn == 3 ? INT16_MIN : INT16_MAX;
+        sample_z(car, &now, spike);
+        assert(car->imu[5] == spike && car->imu_ready && car->imu_stamp == now);
+        sample_z(car, &now, bias);
+        assert(car->yaw_deg == before);
+        assert(fabs(car->yaw_deg - start - (direction > 0 ? 90 : 0)) < .01);
+    }
+    // Turning a settled, unpowered chassis by hand still integrates both intervals.
+    sample_z(car, &now, bias - 100 * 131);
+    assert(fabs(car->yaw_deg - start) < .01);
+    sample_z(car, &now, bias - 100 * 131);
+    assert(fabs(car->yaw_deg - start + 2.0) < .01);
+}
+
 int main(void) {
     Car car = {.command = 'S'};
     sample(&car, 0, false);
@@ -566,5 +599,6 @@ int main(void) {
     assert(resets == resets_before_residual + 1 && car.imu_ready && car.imu_stamp == 11680);
     sample(&car, 11730, true);
     assert(car.imu_ready && car.imu_stamp == 11730 && (car.imu_diag & 0xff) == IMU_ISSUE_BUS_BUSY);
+    parked_spikes_and_turns(&car, 11730);
     puts("IMU bus clear, reconfiguration, parked bias refresh, stale-feedback stop, and encoder filtering passed");
 }

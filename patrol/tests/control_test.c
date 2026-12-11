@@ -1,3 +1,4 @@
+#include <stdlib.h>
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -153,7 +154,7 @@ static void motion_profiles(void) {
     assert(parse_request("1 Y F 55 0", &r) && r.full);
     apply_request(&car, &r, 100);
     car_tick(&car, 110, false);
-    assert(car.state == DRIVING && car.left == 51 && car.right == 55);
+    assert(car.state == DRIVING && car.left == 53 && car.right == 55);
     assert(parse_request("2 Y Z", &r));
     car.x = 50;
     apply_request(&car, &r, 115);
@@ -165,7 +166,7 @@ static void motion_profiles(void) {
     assert(parse_request("3 Y D 7 100 55 1", &r) && r.sonar_bypass);
     apply_request(&car, &r, 130);
     car_tick(&car, 130, false);
-    assert(car.state == DRIVING && car.left == 51 && car.right == 55);
+    assert(car.state == DRIVING && car.left == 53 && car.right == 55);
     car.imu_ready = false;
     car_tick(&car, 140, false);
     assert(car.state == FEEDBACK_FAULT && car.fault == 1 && !car.left && !car.right);
@@ -281,11 +282,11 @@ static void heading_and_reverse(void) {
     assert(parse_request("2 U D 1 300 55 1", &r));
     apply_request(&c, &r, 100);
     car_tick(&c, 100, false);
-    assert(c.left == 51 && c.right == 55);
+    assert(c.left == 53 && c.right == 55);
     car_feedback(&c, 1, 1, 8, 110);
     apply_request(&c, &r, 110);
     car_tick(&c, 110, false);
-    assert(car_degrees(&c) == -173 && c.left == 55 && c.right == 49);
+    assert(car_degrees(&c) == -173 && c.left == 55 && c.right == 47);
     car_feedback(&c, 2, 2, -30, 120);
     car_tick(&c, 120, false);
     assert(c.left == 43 && c.right == 55);
@@ -408,13 +409,13 @@ static void heading_integral(void) {
     apply_request(&c, &r, 100);
     ranges(&c, 100, 900, 900, 900);
     car_tick(&c, 100, false);
-    assert(c.left == 51 && c.right == 55 && c.heading_integral_trim == 0);
+    assert(c.left == 53 && c.right == 55 && c.heading_integral_trim == 0);
     c.imu_yaw_rate = -14;
     car_tick(&c, 110, false);
-    assert(c.left == 48 && c.right == 55 && c.yaw_deg == c.motion_heading);
+    assert(c.left == 50 && c.right == 55 && c.yaw_deg == c.motion_heading);
     c.imu_yaw_rate = -60;
     car_tick(&c, 120, false);
-    assert(c.left == 47 && c.right == 55 && c.heading_integral_trim == 0);
+    assert(c.left == 49 && c.right == 55 && c.heading_integral_trim == 0);
     c.imu_yaw_rate = 0;
 
     for (unsigned i = 1; i <= 150; ++i) {
@@ -425,9 +426,9 @@ static void heading_integral(void) {
         car_tick(&c, now, false);
         assert(c.state == DRIVING && c.right == 55 && c.left >= 43);
         if (i == 1)
-            assert(c.left == 47);
+            assert(c.left == 49);
     }
-    assert(c.left == 43 && c.heading_integral_trim == -4);
+    assert(c.left == 45 && c.heading_integral_trim == -4);
     car_feedback(&c, 15, 15, -17, 1630);
     ranges(&c, 1630, 900, 900, 900);
     car_tick(&c, 1630, false);
@@ -649,7 +650,45 @@ static void sonar_confirmation(void) {
     assert(c.rays[FRONT].mm == 1370);
 }
 
+static void forward_line_tracking(void) {
+    Car c = {.command='S', .feedback=true, .imu_ready=true, .sonar_stop_only=true};
+    Request r;
+    c.y=100;
+    assert(parse_request("1 K D 10 300 50 2", &r));
+    apply_request(&c,&r,10);
+    c.y += 50;
+    car_tick(&c,20,false);
+    assert(c.forward_line && c.left > c.right);
+    c.center_mm=300;
+    car_tick(&c,310,false);
+    car_tick(&c,440,false);
+    assert(c.task_ended);
+    car_command(&c,'S',450);
+    assert(parse_request("2 K D 11 300 50 2",&r));
+    apply_request(&c,&r,510);
+    apply_request(&c,&r,520);
+    assert(c.line_y == 100);
+    car_tick(&c,530,false);
+    assert(c.left > c.right);
+    c.y=50;
+    car_tick(&c,540,false);
+    assert(c.left < c.right);
+    car_command(&c,'S',550); // interrupted segment breaks continuity
+    apply_request(&c,&r,560);
+    assert(c.line_y == 50);
+}
+
 static void distance_stop_lead(void) {
+    const int targets[] = {249,250,300,-249,-250,-300};
+    for (unsigned i=0;i<sizeof targets/sizeof targets[0];i++) {
+        Car short_leg = {.command='S', .feedback=true, .imu_ready=true, .sonar_stop_only=true};
+        assert(car_task(&short_leg,'D',1,targets[i],100));
+        short_leg.center_speed=160;
+        short_leg.motion_pwm=50;
+        short_leg.center_mm=abs(targets[i])-5;
+        car_tick(&short_leg,400,false);
+        assert(short_leg.distance_cut == (abs(targets[i]) >= 250));
+    }
     Car c = {.command='S', .imu_ready=true, .feedback=true};
     assert(car_task(&c, 'D', 1, 2400, 100));
     c.motion_pwm = 60;
@@ -713,9 +752,8 @@ static void encoder_diagnostics(void) {
     assert(link_len > (int)strlen(link_tail) && strcmp(line + link_len - strlen(link_tail), link_tail) == 0);
 }
 
-static void at_server(void) {
-    Car c = {.command = 'S'};
-    radio_init(&c, NULL);
+static void start_at_server(Car *c) {
+    radio_init(c, NULL);
     radio_tick(1000);
     assert(strstr(out, "AT+RST"));
     bytes("OK\r\nready\r\n", 1400);
@@ -731,6 +769,44 @@ static void at_server(void) {
     assert(strstr(out, "AT+CIPSTA?"));
     bytes("+CIPSTA:gateway:\"192.168.43.1\"\r\n", 1440);
     for (int i = 0; i < 5; i++) bytes("OK\r\n", 1450);
+#else
+    for (int i = 0; i < 7; i++) bytes("OK\r\n", 1500);
+#endif
+}
+
+static void stale_owner(void) {
+    Car c = {.command = 'S'};
+    start_at_server(&c);
+    uint32_t now = UINT32_MAX - 12000u;
+    bytes("0,CONNECT\r\n+IPD,0,6:1 K Q\n> SEND OK\r\n", now);
+    assert(strstr(out, "T 1 "));
+    now += 9000;
+    bytes("+IPD,0,6:2 K Q\n> SEND OK\r\n", now);
+    c.feedback = c.imu_ready = c.sonar_stop_only = true;
+    car_route_begin(&c, 1, 1, 60);
+    car_route_waypoint(&c, 1, 0, 600, 0);
+    car_route_start(&c, 1, now);
+    bytes("1,CONNECT\r\n+IPD,1,6:3 K Q\n", now + 9999);
+    radio_tick(now + 9999);
+    assert(strstr(out, "T 2 "));
+    radio_tick(now + 10000);
+    assert(!strcmp(out, "AT+CIPCLOSE=0\r\n") && c.link_fault_reason == RADIO_OWNER_IDLE);
+    bytes("+IPD,0,6:4 K S\n0,CLOSED\r\nOK\r\n", now + 10001);
+    assert(c.command == 'G' && c.route_status == ROUTE_ACTIVE && c.disconnects == 1);
+    bytes("2,CONNECT\r\n+IPD,2,6:5 K Q\n> SEND OK\r\n", now + 10010);
+    assert(strstr(out, "T 5 ") && c.route_status == ROUTE_ACTIVE);
+    bytes("2,CLOSED\r\n3,CONNECT\r\n", now + 10011);
+    radio_tick(now + 20011);
+    assert(!strcmp(out, "AT+CIPCLOSE=3\r\n")); // also evict a peer that never handshook
+    radio_tick(now + 21012);
+    radio_tick(now + 22012);
+    assert(!strcmp(out, "AT+RST\r\n") && c.route_status == ROUTE_ACTIVE);
+}
+
+static void at_server(void) {
+    Car c = {.command = 'S'};
+    start_at_server(&c);
+#ifdef PATROL_PERSONAL
     radio_tick(4500);
     assert(strstr(out, "AT+CIPSTART=4,\"TCP\",\"192.168.43.1\",7071"));
     bytes("4,CLOSED\r\nERROR\r\n", 4510);
@@ -750,8 +826,6 @@ static void at_server(void) {
     assert(c.link_fault_id == 1 && c.link_fault_reason == RADIO_WIFI_DISCONNECTED && c.link_fault_ms == 7540);
     return;
 #endif
-    for (int i = 0; i < 7; i++)
-        bytes("OK\r\n", 1500);
     bytes("0,CONNECT\r\n+IPD,0,4:1 F\n", 1600);
     assert(c.command == 'S');
     bytes("+IPD,0,6:1 K Q\n", 1600);
@@ -877,6 +951,52 @@ static void measured_motion(void) {
     car_task(&c, 'A', 1, 45, 4020);
     car_tick(&c, 4030, true);
     assert(c.state == OUTPUT_FAULT && !c.left && !c.right);
+}
+
+static void parked_encoder_chatter(void) {
+    Car c = {.command='D', .imu_ready=true, .left=53, .right=55};
+    c.imu_stamp=100;
+    car_feedback(&c,1,1,0,100);
+    c.left=c.right=0;
+    c.imu_stamp=300;
+    car_feedback(&c,3,3,0,300);
+    assert(c.center_mm > 30); // both wheels coasted after power cut
+    uint32_t right=3;
+    for (uint32_t t=400;t<=1600;t+=100) {
+        c.imu_stamp=t;
+        car_feedback(&c,3,++right,0,t);
+    }
+    assert(c.odometry_parked);
+    double mm=c.center_mm, wheel_mm=c.wheels[1].mm;
+    uint32_t last_motion=c.last_encoder_motion;
+    for (uint32_t t=1700;t<=6000;t+=100) {
+        c.imu_stamp=t;
+        car_feedback(&c,3,++right,0,t);
+    }
+    assert(c.center_mm==mm && c.wheels[1].mm==wheel_mm && c.center_speed==0);
+    assert(c.last_encoder_motion==last_motion && c.wheels[1].pulses==right);
+    assert(c.wheels[1].rpm10>0); // preserve raw channel diagnostics
+    c.imu_stamp=6100;
+    car_feedback(&c,4,++right,0,6100);
+    assert(!c.odometry_parked && c.center_mm > mm); // unpowered bilateral movement
+    for (uint32_t t=6200;t<=7500;t+=100) {
+        c.imu_stamp=t;
+        car_feedback(&c,4,right,0,t);
+    }
+    assert(c.odometry_parked);
+    c.imu_stamp=7510;
+    car_feedback(&c,4,++right,2.0,7510);
+    assert(!c.odometry_parked); // measured body rotation clears the hold
+    for (uint32_t t=7600;t<=8500;t+=100) {
+        c.imu_stamp=t;
+        car_feedback(&c,4,right,0,t);
+    }
+    assert(c.odometry_parked);
+    c.left=c.right=55;
+    c.imu_stamp=8510;
+    mm=c.center_mm;
+    car_feedback(&c,4,++right,0,8510);
+    assert(!c.odometry_parked && c.center_mm > mm); // no lost first powered edge
 }
 
 static void dual_wheels(void) {
@@ -1061,12 +1181,15 @@ int main(void) {
     sonar_escape();
     manual_proximity_mode();
     diagnostic_sonar_angle();
+    forward_line_tracking();
     distance_stop_lead();
     encoder_diagnostics();
     peripherals();
     at_server();
+    stale_owner();
     persistence();
     measured_motion();
+    parked_encoder_chatter();
     dual_wheels();
     puts("C motion interlocks and ESP-AT transcript passed");
 }

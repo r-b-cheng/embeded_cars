@@ -13,7 +13,7 @@ final class VisionGrid {
     static final int CLEAR_VIEWS = 3;
     private static final int REQUIRED_VOTES = 4, WEAK_SAMPLES = 3;
     private static final float CLEAR_VIEW_SPACING_M = .10f;
-    private final byte[] floor = new byte[Grid.N * Grid.N], obstacle = new byte[floor.length];
+    private final byte[] floor = new byte[Grid.REFERENCE_N * Grid.REFERENCE_N], obstacle = new byte[floor.length];
     private final byte[] observed = new byte[floor.length];
     private final byte[] weakFloor = new byte[floor.length], weakObstacle = new byte[floor.length];
     private final byte[] previews = new byte[floor.length], previewSamples = new byte[floor.length];
@@ -61,7 +61,7 @@ final class VisionGrid {
         }
 
         int cell(float worldX, float worldZ) {
-            return Grid.cell(1000 * forward(worldX, worldZ), 1000 * left(worldX, worldZ));
+            return Grid.referenceCell(1000 * forward(worldX, worldZ), 1000 * left(worldX, worldZ));
         }
 
         float forward(float worldX, float worldZ) {

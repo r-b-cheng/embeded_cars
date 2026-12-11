@@ -1,0 +1,46 @@
+{
+  "method": "C",
+  "scene": 1,
+  "run": 1,
+  "point": "P1",
+  "app": "V7 d74342f",
+  "approach_command_cm": 29,
+  "pwm_limit_percent": 60,
+  "map_keyframes_before": 2,
+  "map_keyframes_after": 8,
+  "observation_positions_reported": 2,
+  "app_terminal_status": "转向空间不足 · 地图保留",
+  "returned_autonomously": false,
+  "app_estimated_distance_to_start_cm": 11.0,
+  "app_estimated_absolute_heading_difference_deg": 100.0,
+  "external_pose_observation": {
+    "heading_relative_to_route": "略超过向右90°，操作者确认周围空旷",
+    "heading_approx_deg_left_positive": -90,
+    "axle_offset_cm": null
+  },
+  "route_rejoined": true,
+  "map_keyframes_at_termination": 7,
+  "map_keyframes_after_parked_sampling": 8,
+  "session_note": "P1人工接回前App短暂切到后台，P1地图已单独导出。",
+  "manual_takeover": {
+    "reverse_command_cm": 10,
+    "turn_commands_deg": [
+      96,
+      4
+    ],
+    "terminal_ack_for_last_turn": false,
+    "last_heading_change_observed_deg": 4,
+    "home_pose_mm_deg": [
+      331,
+      32,
+      8
+    ],
+    "rejoined_board_pose_mm_deg": [
+      334,
+      40,
+      5
+    ],
+    "estimated_position_difference_mm": 8.5,
+    "P2_first_attempt": "IMU fault 1 before translation"
+  }
+}

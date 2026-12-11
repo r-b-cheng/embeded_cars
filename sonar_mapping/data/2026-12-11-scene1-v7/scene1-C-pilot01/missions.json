@@ -1,0 +1,21 @@
+[
+  {
+    "point": 1,
+    "board_elapsed_s": 23.86,
+    "phone_elapsed_s": 23.959,
+    "app_summary": "转向空间不足 · 地图保留 有效关键帧 7 · 自主观测位置 2 · 无有效回波扫描 0 估计距任务起点 11.0 cm / 100.0°",
+    "estimated_displacement_cm": 11.0,
+    "estimated_heading_delta_deg": -100,
+    "board_fault_codes": [],
+    "drive_commands": [
+      "K A 5 60 60 0",
+      "K A 6 60 60 0",
+      "K A 7 -90 60 0",
+      "K A 8 -89 60 0",
+      "K A 9 -60 60 0",
+      "K A 10 -60 60 0",
+      "K A 11 76 60 0",
+      "K D 12 88 60 0"
+    ]
+  }
+]

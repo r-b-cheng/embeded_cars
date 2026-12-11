@@ -36,10 +36,16 @@
 #define TURN_MOVING_DUTY 50
 #define TURN_QUIET_RATE 4.0
 #define TURN_QUIET_MS 120u
+#define PARKED_CONFIRM_MS 750u
+#define ROLLING_EDGE_WINDOW_MS 250u
+#define PARKED_YAW_BAND_DEG 1.5
 #define DISTANCE_QUIET_MS 120u
 #define DISTANCE_STOP_LEAD_SECONDS 0.065
 #define DISTANCE_STOP_MAX_LEAD_MM 18.0
-#define DISTANCE_STOP_MIN_TRIAL_MM 500
+#define DISTANCE_SHORT_LEAD_FRACTION 0.025
+#define DISTANCE_STOP_MIN_MM 250
+#define LINE_LOOKAHEAD_MM 250.0
+#define LINE_MAX_CORRECTION_DEG 12.0
 #define LEGACY_SIDE_STOP_MM 160
 #define BODY_HALF_WIDTH_MM 75
 #define SIDE_STOP_MM 50
@@ -163,6 +169,35 @@ void car_measure(Car *car, int sector, int mm, uint32_t now) {
     car_measure_echo(car, sector, mm, 0, now);
 }
 
+/* Independent of the raw encoder speed: a single optical channel can oscillate
+   at a slot boundary while the servo scans. Both wheels rolling together still
+   count as coast or a push, even with motor power removed. */
+static bool parked_odometry(Car *car, const uint32_t counts[WHEELS], double yaw, uint32_t now) {
+    for (unsigned i = 0; i < WHEELS; ++i) {
+        WheelReading *wheel = &car->wheels[i];
+        if (counts[i] != wheel->pulses) {
+            wheel->last_edge_at = now;
+            wheel->recent_edge = true;
+        } else if (now - wheel->last_edge_at > ROLLING_EDGE_WINDOW_MS) {
+            wheel->recent_edge = false;
+        }
+    }
+    if (car->left || car->right || !car->imu_ready || now - car->imu_stamp > 100u ||
+        (car->wheels[0].recent_edge && car->wheels[1].recent_edge)) {
+        car->odometry_quiet = car->odometry_parked = false;
+    } else if (!car->odometry_quiet || fabs(yaw - car->odometry_quiet_yaw) > PARKED_YAW_BAND_DEG) {
+        car->odometry_quiet_since = now;
+        car->odometry_quiet_yaw = yaw;
+        car->odometry_quiet = true;
+        car->odometry_parked = false;
+    } else if (now - car->odometry_quiet_since >= PARKED_CONFIRM_MS) {
+        car->odometry_parked = true;
+        car->odometry_quiet_since = now;
+        car->odometry_quiet_yaw = yaw;
+    }
+    return car->odometry_parked;
+}
+
 void car_feedback(Car *car, uint32_t left_edges, uint32_t right_edges,
                   double delta_yaw_deg, uint32_t now) {
     const uint32_t counts[] = {left_edges, right_edges};
@@ -176,15 +211,16 @@ void car_feedback(Car *car, uint32_t left_edges, uint32_t right_edges,
     double delta[WHEELS];
     int observed_sign[WHEELS];
     car->feedback = true;
+    const bool parked = parked_odometry(car, counts, car->yaw_deg + delta_yaw_deg, now);
     for (unsigned i = 0; i < WHEELS; ++i) {
         WheelReading *w = &car->wheels[i];
         uint32_t edges = counts[i] - w->pulses;
-        delta[i] = edges * rolling_mm_per_rev[i] / ppr[i];
+        delta[i] = parked ? 0.0 : edges * rolling_mm_per_rev[i] / ppr[i];
         w->mm += delta[i];
         w->pulses = counts[i];
         if (edges) {
             w->silent_ms = 0;
-            car->last_encoder_motion = now;
+            if (!parked) car->last_encoder_motion = now;
         }
         observed_sign[i] = w->sign;
         if (duty[i]) {
@@ -303,6 +339,7 @@ static void discard_scan(Car *car) {
 void car_zero_pose(Car *car) {
     if (!parked(car))
         return;
+    car->forward_line = false;
     car->x = car->y = car->angle = car->yaw_deg = 0;
     discard_scan(car);
 }
@@ -342,6 +379,9 @@ bool car_command(Car *car, char command, uint32_t now) {
         (command != 'S' && (car->servo_diagnostic || car->state == BUTTON ||
                             car->state == LINK_LOST || car->state == FEEDBACK_FAULT)))
         return false;
+    if ((command != 'S' && command != 'D') ||
+        (command == 'S' && car->command == 'D' && !car->task_ended))
+        car->forward_line = false;
     if (command == 'S') {
         if (car->route_status == ROUTE_ACTIVE || car->route_status == ROUTE_LOADING)
             car->route_status = ROUTE_ABORTED;
@@ -493,12 +533,16 @@ static int turn_duty(int limit, double remaining, double rate_toward_target) {
     return (int)lround(fmin(limit, fmax(minimum, requested)));
 }
 
-static bool settle_distance(Car *car, double remaining, uint32_t now, bool forward) {
+static bool settle_distance(Car *car, double remaining, uint32_t now) {
     if (!car->distance_cut) {
         double lead = 0;
-        if (forward && car->target >= DISTANCE_STOP_MIN_TRIAL_MM &&
-            now - car->task_start >= 250 && car->center_speed > 0)
+        if (car->command == 'D' && abs(car->target) >= DISTANCE_STOP_MIN_MM &&
+            now - car->task_start >= 250 && car->center_speed > 0) {
             lead = fmin(DISTANCE_STOP_MAX_LEAD_MM, car->center_speed * DISTANCE_STOP_LEAD_SECONDS);
+            // Bound undershoot on short segments on surfaces with little coast.
+            if (abs(car->target) < 500)
+                lead = fmin(lead, abs(car->target) * DISTANCE_SHORT_LEAD_FRACTION);
+        }
         if (remaining > lead)
             return false;
         car->distance_cut = true;
@@ -560,6 +604,14 @@ static void control_tick(Car *car, uint32_t now, bool button) {
     char motion = car->command;
     double turn_remaining = 0, forward_remaining = INFINITY;
     double heading = car->motion_heading;
+    if (motion == 'D' && car->forward_line && car->target > 0) {
+        // Signed leftward error relative to the original forward ray (millimetres).
+        const double lateral = (car->y - car->line_y) * cos(car->line_angle)
+                             - (car->x - car->line_x) * sin(car->line_angle);
+        const double correction = atan2(lateral, LINE_LOOKAHEAD_MM) * 180.0 / PI;
+        heading = car->line_angle * 180.0 / PI -
+            fmax(-LINE_MAX_CORRECTION_DEG, fmin(LINE_MAX_CORRECTION_DEG, correction));
+    }
     bool testing = motion == 'J';
     const bool reverse = motion == 'B' || (motion == 'D' && car->target < 0);
     if (motion != 'S' && (car->feedback || testing || reverse || car->sonar_bypass)) {
@@ -600,7 +652,7 @@ static void control_tick(Car *car, uint32_t now, bool button) {
                 return;
             turn_remaining = remaining;
         } else {
-            if (settle_distance(car, remaining, now, !reverse))
+            if (settle_distance(car, remaining, now))
                 return;
             forward_remaining = remaining;
         }

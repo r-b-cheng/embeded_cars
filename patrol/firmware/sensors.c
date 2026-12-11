@@ -311,6 +311,24 @@ static enum ImuSample imu_read_frame(uint8_t *bytes, unsigned length, uint32_t s
     return read_registers(MPU_DATA_START, bytes, length, started) ? IMU_FRAME : IMU_ERROR;
 }
 
+/* A parked gyro can report a single large impulse even while both encoders
+   are still. Hold that interval for one frame. A comparable following rate
+   in the same direction confirms rotation and restores its original area. */
+static bool defer_parked_yaw(bool parked, bool stopped, double rate, uint32_t age, double *yaw) {
+    static double previous_rate, pending_yaw;
+    const bool consistent = age <= 2 * IMU_POLL_MS && rate * previous_rate > 0 &&
+        fabs(rate) >= .5 * fabs(previous_rate) && fabs(previous_rate) >= .5 * fabs(rate);
+    if (consistent && stopped)
+        *yaw = pending_yaw;
+    pending_yaw = 0;
+    previous_rate = rate;
+    if (parked && stopped && !consistent && fabs(rate) >= 5.0) {
+        pending_yaw = rate * age / 1000;
+        return true;
+    }
+    return false;
+}
+
 void sensors_sample(Car *car, uint32_t now) {
     static bool configured, calibrated;
     static uint32_t next, calibration_edges, configured_at, idle_ms;
@@ -366,9 +384,12 @@ void sensors_sample(Car *car, uint32_t now) {
             const bool wheels_still = !car->left && !car->right && counts == calibration_edges;
             const bool quiet_boot = wheels_still && abs(car->imu[3]) < 655 &&
                 abs(car->imu[4]) < 655 && abs(car->imu[5]) < 655;
-            // Servo vibration produces alternating gyro peaks. Gate the parked bias
-            // update on the signed mean, but include both peaks in the bias estimate.
-            // The driving/turn integration continues to consume the original samples.
+            const bool stopped = car->command == 'S' && !car->left && !car->right;
+            const double raw_rate = GYRO_Z_SIGN * (car->imu[5] - bias) / IMU_GYRO_LSB_PER_DEG_S;
+            const bool settled = calibrated && age <= IMU_MAX_AGE_MS &&
+                (idle_ms >= IMU_IDLE_CONFIRM_MS || car->odometry_parked);
+            const bool deferred = defer_parked_yaw(settled, stopped, raw_rate, age, &yaw);
+            // Use the signed mean when estimating bias across servo vibration peaks.
             const bool parked_sample = calibrated && wheels_still && car->command == 'S' &&
                 age <= IMU_MAX_AGE_MS && abs(car->imu[3]) < 1310 && abs(car->imu[4]) < 1310 &&
                 fabs(car->imu[5] - bias) < 5 * IMU_GYRO_LSB_PER_DEG_S;
@@ -376,14 +397,14 @@ void sensors_sample(Car *car, uint32_t now) {
                 if (!parked_mean_valid) parked_mean_z = car->imu[5];
                 else parked_mean_z += (car->imu[5] - parked_mean_z) * age / (age + IMU_IDLE_MEAN_MS);
             }
-            parked_mean_valid = parked_sample;
+            if (!deferred) parked_mean_valid = parked_sample;
             const bool update_bias = calibrated ?
                 (parked_sample && fabs(parked_mean_z-bias) <= IMU_IDLE_MAX_RESIDUAL) : quiet_boot;
             // Keep coasting and commanded turns measurable. Suppress slow residual yaw
             // only after a continuous stationary interval with fresh samples.
             if (calibrated && update_bias && car->command == 'S' && age <= IMU_MAX_AGE_MS) {
                 if (idle_ms < IMU_IDLE_CONFIRM_MS) idle_ms += age;
-            } else {
+            } else if (!deferred) {
                 idle_ms = 0;
             }
             if (update_bias) {
@@ -398,8 +419,8 @@ void sensors_sample(Car *car, uint32_t now) {
             }
             calibration_edges = counts;
             if (calibrated && age <= IMU_MAX_AGE_MS) {
-                const double rate = idle_ms >= IMU_IDLE_CONFIRM_MS ? 0.0 : GYRO_Z_SIGN * (car->imu[5] - bias) / IMU_GYRO_LSB_PER_DEG_S;
-                yaw = rate * age / 1000;
+                const double rate = deferred || idle_ms >= IMU_IDLE_CONFIRM_MS ? 0.0 : GYRO_Z_SIGN * (car->imu[5] - bias) / IMU_GYRO_LSB_PER_DEG_S;
+                yaw += rate * age / 1000;
                 car->imu_yaw_rate += (rate - car->imu_yaw_rate) * age / (age + IMU_RATE_FILTER_MS);
             }
             car->imu_ready = calibrated;
