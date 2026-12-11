@@ -110,6 +110,12 @@ final class SonarWalls {
         }
     }
 
+    void clearTraversedTile(int id) {
+        tiles.remove(id);
+        recent.removeIf(p -> Grid.cell(p.x,p.y)==id);
+        farCandidates.remove(id);
+    }
+
     private Segment intersectionInTile(Tile tile, int id, Hit h) {
         Segment nearest=null;
         double best=Double.POSITIVE_INFINITY;

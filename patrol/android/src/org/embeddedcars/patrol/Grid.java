@@ -9,6 +9,8 @@ final class Grid {
     static final int N = 201, CELL = 200, MID = N / 2;
     static final byte VISUAL_PREVIEW = 1;
     final byte[] evidence = new byte[N * N];
+    private final byte[] contrarySign = new byte[N * N];
+    private final float[] contraryX = new float[N * N], contraryY = new float[N * N];
     final boolean[] visited = new boolean[N * N];
     final long[] seen = {-1, -1, -1};
     private final long[] matched = {-1, -1, -1};
@@ -111,10 +113,12 @@ final class Grid {
         x = tx(f.x, f.y);
         y = ty(f.x, f.y);
         if (!mapping) {
+            markCarCell();
             for (int i=0;i<3;i++) { seen[i]=f.rays[i].stamp; matched[i]=f.rays[i].stamp; }
             return;
         }
         if (fixed() || (f.sonarStopOnly && !mapNearStop)) {
+            markCarCell();
             if (visionReference) fix = "视觉地图 · 里程定位";
             else if (!manual()) fix = "轮速推算";
             return;
@@ -143,11 +147,6 @@ final class Grid {
             keyX=x;keyY=y;
         }
         if(complete)for(int i=0;i<3;i++)matched[i]=f.rays[i].stamp;
-        int here = cell(x, y);
-        if (here >= 0) {
-            visited[here] = true;
-            if (evidence[here] <= 0) evidence[here] = -8;
-        }
         for(int i=0;i<hits.length;i++){
             if(hits[i]==null)continue;
             Frame.Ray r=f.rays[i];
@@ -158,13 +157,42 @@ final class Grid {
             ray(h.ox,h.oy,a,r.mm);
             walls.observe(h);
         }
+        markCarCell();
+    }
+
+    private void markCarCell() {
+        if (fixed()) return;
+        int here = cellAt(x, y);
+        if (here < 0) return;
+        visited[here] = true;
+        walls.clearTraversedTile(here);
+        evidence[here] = -8;
+        contrarySign[here] = 0;
+    }
+
+    private void vote(int id, int change, double ox, double oy) {
+        int old = evidence[id];
+        boolean conflicts = (change < 0 && old >= 2) || (change > 0 && old <= -4);
+        if (conflicts) {
+            byte sign = (byte)Integer.signum(change);
+            boolean first = contrarySign[id] != sign;
+            if (!first && Math.hypot(ox - contraryX[id], oy - contraryY[id]) < 120) return;
+            contrarySign[id] = sign;
+            contraryX[id] = (float)ox;
+            contraryY[id] = (float)oy;
+            if (first) return;
+        } else {
+            contrarySign[id] = 0;
+        }
+        evidence[id] = (byte)Math.max(-8, Math.min(9, old + change));
     }
 
     void confirmedObstacle(Frame.Ray r) {
-        if (manual()) return;
+        if (fixed()) return;
         double a = Math.toRadians(r.angle) + rotation;
         int hit = cell(tx(r.x, r.y) + r.mm * Math.cos(a), ty(r.x, r.y) + r.mm * Math.sin(a));
-        if (hit >= 0) evidence[hit] = (byte)Math.max(evidence[hit], 5);
+        if (hit >= 0 && hit != cellAt(x,y) && evidence[hit] < 5)
+            vote(hit, 5, tx(r.x,r.y), ty(r.x,r.y));
     }
 
     boolean clearTurn(int radius) {
@@ -203,7 +231,7 @@ final class Grid {
         int hit = cell(ox + c * mm, oy + s * mm);
         clearRay(ox,oy,c,s,mm,hit,false);
         if (hit >= 0)
-            evidence[hit] = (byte) Math.min(9, evidence[hit] + 3);
+            vote(hit, 3, ox, oy);
     }
 
     private void clearRay(double ox,double oy,double c,double s,int mm,int hit,boolean provisional) {
@@ -212,7 +240,7 @@ final class Grid {
             int id=cell(ox+c*d,oy+s*d);
             if(id<0 || id==last || id==hit)continue;
             if(provisional && evidence[id]>0)break;
-            evidence[id]=(byte)Math.max(-8,evidence[id]-1);
+            vote(id, -1, ox, oy);
             last=id;
         }
     }
@@ -256,14 +284,16 @@ final class Grid {
         int head = 0, tail = 1, found = -1;
         queue[0] = start;
         parent[start] = start;
+        int[] depth = frontier ? new int[N * N] : null;
+        double bestGain = 0;
         int[] offsets = {N, 1, -1, -N};
         while (head < tail) {
             int cur = queue[head++];
-            if ((!frontier && cur == goal)
-                || (frontier && cur != start && !visited[cur]
-                    && Math.hypot(worldX(cur) - x, worldY(cur) - y) >= 600 && nearUnknown(cur))) {
-                found = cur;
-                break;
+            if (!frontier && cur == goal) { found = cur; break; }
+            if (frontier && cur != start && !visited[cur] && evidence[cur] < 0) {
+                int gain = frontierGain(cur);
+                double score = gain / (1.0 + 0.35 * depth[cur]);
+                if (score > bestGain) { bestGain = score; found = cur; }
             }
             for (int off : offsets) {
                 int next = cur + off;
@@ -271,6 +301,7 @@ final class Grid {
                     || parent[next] >= 0 || (!survey && evidence[next] >= 0) || !(wide ? clear(next) : passable(next)))
                     continue;
                 parent[next] = cur;
+                if (frontier) depth[next] = depth[cur] + 1;
                 queue[tail++] = next;
             }
         }
@@ -309,8 +340,15 @@ final class Grid {
                     return false;
         return true;
     }
-    private boolean nearUnknown(int id) {
-        return evidence[id + 1] == 0 || evidence[id - 1] == 0 || evidence[id + N] == 0
-            || evidence[id - N] == 0;
+    private int frontierGain(int id) {
+        int row=id/N, col=id%N, gain=0;
+        for (int y=Math.max(0,row-1);y<=Math.min(N-1,row+1);y++) {
+            for (int x=Math.max(0,col-1);x<=Math.min(N-1,col+1);x++) {
+                int e=evidence[y*N+x];
+                if (e==0) gain+=2;
+                else if (e==1) gain++;
+            }
+        }
+        return gain;
     }
 }

@@ -44,7 +44,8 @@ public final class HybridSonarTest {
         final double[][] walls;final Random rng;final boolean stress,noEcho;
         final Frame.Ray[] rays=new Frame.Ray[3];
         final ArrayList<double[]> trace=new ArrayList<>();
-        double x=-.25,y=0,a=0,ox=-.25,oy=0,oa=0,maxRadius=0,left;
+        static final double START_X=-.25;
+        double x=START_X,y=0,a=0,ox=START_X,oy=0,oa=0,maxRadius=0,left;
         int activeId=-1,contacts,scan;char kind='S';long now=100;boolean done=false;
         Plant(double[][] walls,int seed,boolean stress,boolean noEcho){
             this.walls=walls;this.rng=new Random(seed);this.stress=stress;this.noEcho=noEcho;
@@ -99,7 +100,7 @@ public final class HybridSonarTest {
         int n=Mapping.SIZE,certain=0,truth=0,pred=0,matchedPred=0,matchedTruth=0,falseFree=0;
         boolean[] trueWall=new boolean[n*n],occ=new boolean[n*n];
         for(int j=0;j<n;j++)for(int i=0;i<n;i++){
-            int k=j*n+i;double x=r.origin[0]+(i+.5)*Mapping.CELL,y=r.origin[1]+(j+.5)*Mapping.CELL;
+            int k=j*n+i;double x=Plant.START_X+r.origin[0]+(i+.5)*Mapping.CELL,y=r.origin[1]+(j+.5)*Mapping.CELL;
             if(Math.hypot(x,y)>1.8)continue;
             trueWall[k]=wallDistance(x,y,walls)<=.045;occ[k]=r.probability[k]>=Mapping.OCC;
             if(trueWall[k]){truth++;if(r.probability[k]<=Mapping.FREE)falseFree++;}
@@ -120,7 +121,7 @@ public final class HybridSonarTest {
     }
     static void grid(Path dir,String name,Mapping.Result r)throws IOException{
         try(PrintWriter w=new PrintWriter(Files.newBufferedWriter(dir.resolve(name),StandardCharsets.UTF_8))){
-            w.printf(Locale.ROOT,"%.6f,%.6f%n",r.origin[0],r.origin[1]);
+            w.printf(Locale.ROOT,"%.6f,%.6f%n",Plant.START_X+r.origin[0],r.origin[1]);
             for(int j=0;j<Mapping.SIZE;j++){
                 for(int i=0;i<Mapping.SIZE;i++){if(i>0)w.print(',');w.printf(Locale.ROOT,"%.5f",r.probability[j*Mapping.SIZE+i]);}
                 w.println();
@@ -213,7 +214,40 @@ public final class HybridSonarTest {
         h.cancel("test user stop");check(!h.running&&"S".equals(h.command),"user stop");
         System.out.println("Feedback regression: no-range continuation, IMU pause/resume, user stop PASS");
     }
+    static void stableLiveMap() {
+        Mapping.Live m=new Mapping.Live(new double[]{-4,-4},true);
+        for(double x:new double[]{-.4,-.2,0})
+            m.accept(new double[]{x,0,0},new Mapping.Beam(0,1-x,1));
+        HybridSonar.Planner plan=new HybridSonar.Planner(m.snapshot(),new double[3],8);
+        int wall=plan.cell(1.075,.025);
+        double confirmed=m.snapshot().probability[wall];
+        check(confirmed>=Mapping.OCC,"three wall views");
+        for(int i=0;i<20;i++)
+            m.accept(new double[]{.2,0,0},new Mapping.Beam(0,1.6,1));
+        check(m.snapshot().probability[wall]==confirmed,"one conflicting viewpoint must not erase wall");
+        for(double x:new double[]{.4,0,-.2,-.4,.2,.4})
+            m.accept(new double[]{x,0,0},new Mapping.Beam(0,1.85-x,1));
+        check(m.snapshot().probability[wall]<Mapping.FREE,"independent clear observations can reopen a wall");
+        for(double x:new double[]{0,.2,.4,0,.2,.4,0,.2,.4})
+            m.accept(new double[]{x,0,0},new Mapping.Beam(0,1-x,1));
+        check(m.snapshot().probability[wall]>=Mapping.OCC,"wall occupied before physical traversal");
+        m.markBody(new double[]{1.075,.025,0});
+        check(m.snapshot().probability[wall]<.03,"occupied footprint is free");
+        Mapping.Live blank=new Mapping.Live(new double[]{-4,-4},true);
+        HybridSonar.Planner unknown=new HybridSonar.Planner(blank.snapshot(),new double[3],8);
+        check(!unknown.safe(.45,0),"travel beyond seed requires an observed free centre");
+        Mapping.Result scene=blank.snapshot();
+        Arrays.fill(scene.seen,true); Arrays.fill(scene.probability,.1);
+        int ahead=unknown.cell(.275,.025);
+        scene.probability[ahead]=.72;
+        HybridSonar.Planner inspect=new HybridSonar.Planner(scene,new double[3],8);
+        check(inspect.frontierGain(0,0,0)>inspect.frontierGain(0,0,Math.PI),"inspect uncertain obstacle");
+        check(!inspect.safe(.20,0),"obstacle clearance enforced");
+        scene.seen[ahead]=false; scene.probability[ahead]=.5;
+        check(inspect.frontierGain(0,0,0)>inspect.frontierGain(0,0,Math.PI),"prefer visible unknown cells");
+    }
     public static void main(String[] args)throws Exception{
+        stableLiveMap();
         wallReferenceRegression();
         feedbackRegression();
         Path dir=Paths.get(args.length==0?"hybrid-results":args[0]);Files.createDirectories(dir);

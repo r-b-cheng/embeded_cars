@@ -107,7 +107,7 @@ final class HybridPanel {
                     message(a,"先开启人工建图会话并停稳");return;
                 }
                 new AlertDialog.Builder(a).setTitle("局部自主补图")
-                    .setMessage("确认当前车身中心周围 40 cm 净空（包括车尾），平整地面、保持目视监护。中心活动半径 50 cm，120 秒总预算、最多 5 个观测位置，沿用主分支 5 cm 近障保护。缺失回波跳过，不单独终止任务。返程受阻时可能需人工取回。")
+                    .setMessage("确认当前车身中心周围 40 cm 净空（包括车尾），平整地面、保持目视监护。中心活动半径 50 cm，120 秒总预算，优先观测未知区域和待核实障碍，沿用主分支 5 cm 近障保护。缺失回波跳过，不单独终止任务。返程受阻时可能需人工取回。")
                     .setNegativeButton("取消",null).setPositiveButton("确认并开始",(x,y)->{
                         if(!ready(a)||a.mappingBusy()||a.hybrid==null||!a.hybrid.open)return;
                         a.halt("准备局部补图");a.hybrid.start(a.last,SystemClock.elapsedRealtime(),a.taskId,a.activePwm());
@@ -126,27 +126,46 @@ final class HybridPanel {
     }
     static void show(MainActivity a){
         if(a.hybrid==null){message(a,"暂无混合地图");return;}
-        Mapping.Result r=a.hybrid.map.snapshot();int n=Mapping.SIZE;
+        HybridSonar session = a.hybrid;
+        ImageView image = new ImageView(a);
+        image.setAdjustViewBounds(true);
+        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        AlertDialog dialog = new AlertDialog.Builder(a).setView(image)
+            .setPositiveButton("关闭",null).create();
+        Runnable redraw = new Runnable() {
+            public void run() {
+                if (!dialog.isShowing()) return;
+                image.setImageBitmap(bitmap(session));
+                dialog.setTitle(session.summary()+"\n5 cm/格 · 红障碍 · 白空闲 · 灰未知 · 绿关键帧轨迹");
+                if (session.open) image.postDelayed(this,1000);
+            }
+        };
+        dialog.setOnDismissListener(d -> image.removeCallbacks(redraw));
+        dialog.show();
+        redraw.run();
+    }
+
+    private static Bitmap bitmap(HybridSonar session) {
+        Mapping.Result r=session.map.snapshot();int n=Mapping.SIZE;
+        int[] colors = new int[n*n];
         Bitmap b=Bitmap.createBitmap(n,n,Bitmap.Config.ARGB_8888);
         for(int j=0;j<n;j++)for(int i=0;i<n;i++){
             double p=r.probability[j*n+i];
-            b.setPixel(i,n-1-j,p>=Mapping.OCC?0xffb64235:p<=Mapping.FREE?0xfff6f8f5:
-                p>.5?0xffe4bb77:0xffa7adb2);
+            colors[(n-1-j)*n+i] = p>=Mapping.OCC?0xffb64235:p<=Mapping.FREE?0xfff6f8f5:
+                p>.5?0xffe4bb77:0xffa7adb2;
         }
+        b.setPixels(colors,0,n,0,0,n,n);
         Canvas canvas=new Canvas(b);Paint paint=new Paint();paint.setColor(0xff167c4a);paint.setStrokeWidth(1.2f);
         for(int i=1;i<r.track.length;i++){
             double[] p=r.track[i-1],q=r.track[i];
             canvas.drawLine((float)((p[0]-r.origin[0])/Mapping.CELL),(float)(n-1-(p[1]-r.origin[1])/Mapping.CELL),
                 (float)((q[0]-r.origin[0])/Mapping.CELL),(float)(n-1-(q[1]-r.origin[1])/Mapping.CELL),paint);
         }
-        if(a.hybrid.home!=null){
-            double[] p=a.hybrid.home;paint.setColor(0xff1e4a96);
+        if(session.home!=null){
+            double[] p=session.home;paint.setColor(0xff1e4a96);
             canvas.drawCircle((float)((p[0]-r.origin[0])/Mapping.CELL),(float)(n-1-(p[1]-r.origin[1])/Mapping.CELL),2,paint);
         }
-        ImageView image=new ImageView(a);image.setImageBitmap(b);image.setAdjustViewBounds(true);
-        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        new AlertDialog.Builder(a).setTitle(a.hybrid.summary()+"\n5 cm/格 · 红障碍 · 白空闲 · 灰未知 · 绿关键帧轨迹")
-            .setView(image).setPositiveButton("关闭",null).show();
+        return b;
     }
     static void write(MainActivity a,Uri uri){
         if(a.hybrid==null){message(a,"会话已丢失，无法导出");return;}

@@ -101,6 +101,20 @@ public final class NavigationTest {
         distant.accept(frame(120,0,0,3,2280,-1,-1));
         assert distant.evidence[Grid.cell(2400,0)]>0;
     }
+    static void stableWallAndTraversedCell() {
+        Grid g=new Grid();
+        int wall=Grid.cell(1000,0);
+        g.evidence[wall]=8;
+        for (int i=0;i<30;i++) g.ray(0,0,0,1800);
+        assert g.evidence[wall]==8;
+        g.ray(250,0,0,1550);
+        assert g.evidence[wall]==7;
+        g.accept(frame(0,0,0,10,-1,-1,-1));
+        g.accept(frame(1000,0,0,20,-1,-1,-1),false);
+        assert g.visited[wall] && g.evidence[wall]==-8;
+        for (int i=0;i<30;i++) g.ray(0,0,0,1000);
+        assert g.evidence[wall]==-8;
+    }
     static void paths() {
         Grid g = new Grid();
         int origin = Grid.cell(0, 0), goal = Grid.cell(2000, 0);
@@ -259,7 +273,7 @@ public final class NavigationTest {
         p.start(Pilot.Mode.EXPLORE, g, 1);
         assert p.step(g, f, 10) == 'S'; // Unknown ground.
         g.accept(f);
-        assert g.plan(Grid.cell(0,0), -1, true, false).isEmpty();
+        assert g.plan(Grid.cell(0,0), -1, true, false).equals(Collections.singletonList(Grid.cell(200,0)));
         assert p.step(g, f, 20) == 'F';
         assert p.wireCommand(g, 'F').equals("G 200 0");
         p.path.clear();
@@ -655,6 +669,7 @@ public final class NavigationTest {
             return;
         }
         mapping();
+        stableWallAndTraversedCell();
         assert Frame.continuesUptime(13500, 15560, 2000);
         assert Frame.continuesUptime(0xffffff00L, 244, 500);
         assert !Frame.continuesUptime(13500, 560, 2000);
