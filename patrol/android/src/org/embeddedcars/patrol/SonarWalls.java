@@ -38,16 +38,17 @@ final class SonarWalls {
         }
         Segment(Segment wall) {
             x=wall.x; y=wall.y; length=wall.length; tx=wall.tx; ty=wall.ty;
-            high=length;
+            low=wall.low; high=wall.high;
         }
         void extendIfAligned(Segment other) {
             double cos=tx*other.tx+ty*other.ty;
             if(Math.abs(cos)<.99)return;
             double ox=other.x-x, oy=other.y-y;
             double normal=-ty*ox+tx*oy;
-            double endNormal=normal+other.length*(tx*other.ty-ty*other.tx);
-            if(Math.max(Math.abs(normal),Math.abs(endNormal))>35)return;
-            double first=tx*ox+ty*oy, last=first+other.length*cos;
+            double skew=tx*other.ty-ty*other.tx;
+            if(Math.max(Math.abs(normal+other.low*skew),Math.abs(normal+other.high*skew))>35)return;
+            double base=tx*ox+ty*oy;
+            double first=base+other.low*cos, last=base+other.high*cos;
             if(Math.max(first,last)<low-1 || Math.min(first,last)>high+1)return;
             low=Math.min(low,Math.min(first,last));
             high=Math.max(high,Math.max(first,last));
@@ -111,6 +112,32 @@ final class SonarWalls {
         }
     }
 
+    void copyReferencesTo(SonarWalls next) {
+        // Copy only the parts still present in their original tiles, including gaps in a wall.
+        tiles.forEach((id,tile)->{
+            for(int dir=0;dir<tile.byDirection.length;dir++) {
+                Segment wall=tile.byDirection[dir];
+                if(wall==null) continue;
+                double center=(grid.worldX(id)-wall.x)*wall.tx+(grid.worldY(id)-wall.y)*wall.ty;
+                double span=grid.cellMm*(Math.abs(wall.tx)+Math.abs(wall.ty))/2;
+                double lo=Math.max(wall.low,center-span), hi=Math.min(wall.high,center+span);
+                if(lo>hi) continue;
+                double step=Math.min(grid.cellMm,next.grid.cellMm)/3.0;
+                int count=Math.max(1,(int)Math.ceil((hi-lo)/step));
+                for(int n=0;n<=count;n++) {
+                    double u=lo+(hi-lo)*n/count;
+                    double x=wall.x+wall.tx*u, y=wall.y+wall.ty*u;
+                    if(grid.cellAt(x,y)!=id) continue;
+                    int dest=next.grid.cellAt(x,y);
+                    if(dest<0) continue;
+                    Tile t=next.tiles.computeIfAbsent(dest,k->new Tile());
+                    if(t.byDirection[dir]==null)t.byDirection[dir]=new Segment(wall);
+                    else t.byDirection[dir].extendIfAligned(wall);
+                }
+            }
+        });
+    }
+
     void clearTraversedTile(int id) {
         tiles.remove(id);
         recent.removeIf(p -> grid.cellAt(p.x,p.y)==id);
@@ -122,7 +149,9 @@ final class SonarWalls {
         double best=Double.POSITIVE_INFINITY;
         for(Segment seg:tile.byDirection) if(seg!=null) {
             double d=seg.intersection(h);
-            if(d>0 && d<best && grid.cellAt(h.ox+d*h.c,h.oy+d*h.s)==id) {
+            double half=grid.cellMm/2.0+1e-6;
+            if(d>0 && d<best && Math.abs(h.ox+d*h.c-grid.worldX(id))<=half &&
+                Math.abs(h.oy+d*h.s-grid.worldY(id))<=half) {
                 nearest=seg; best=d;
             }
         }
@@ -182,20 +211,30 @@ final class SonarWalls {
         return Treatment.HIT;
     }
 
-    Segment landmark(Hit h) {
+    Segment landmark(Hit h) { return landmark(h,false); }
+
+    Segment landmark(Hit h,boolean revisit) {
         if(h.range<180 || h.range>2000)return null;
         Segment best=null;
-        double bestError=100; // Sub-cell correction only.
+        double bestError=revisit ? 180 : 100;
+        double alternateError=Double.POSITIVE_INFINITY;
         int radius=(int)Math.ceil(200.0/grid.cellMm);
         for(int i=-radius;i<=radius;i++)for(int j=-radius;j<=radius;j++){
             int id=grid.cellAt(h.x+i*grid.cellMm,h.y+j*grid.cellMm);
             Tile t=tiles.get(id);
-            if(t==null || t.firstThrough!=null)continue;
+            if(t==null || (!revisit && t.firstThrough!=null))continue;
             Segment seg=intersectionInTile(t,id,h);
             if(seg==null)continue;
             double err=Math.abs(seg.residual(h));
+            if (revisit && best!=null) {
+                // Copies of one finite wall occur in several tiles. A competing parallel
+                // surface or corner with a similar residual makes association ambiguous.
+                boolean same=Math.abs(best.tx*seg.tx+best.ty*seg.ty)>.98 &&
+                    Math.abs(-best.ty*(seg.x-best.x)+best.tx*(seg.y-best.y))<35;
+                if (!same) alternateError=Math.min(alternateError,Math.max(err,bestError));
+            }
             if(err<bestError){best=seg;bestError=err;}
         }
-        return best;
+        return revisit && alternateError-bestError<35 ? null : best;
     }
 }

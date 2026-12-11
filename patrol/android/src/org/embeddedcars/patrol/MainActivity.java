@@ -641,10 +641,26 @@ public final class MainActivity extends Activity {
         return true;
     }
 
+    void cellSizeDialog() {
+        int[] sizes={5,10,20};
+        int current=mapRules.get(MapRules.Option.CELL);
+        new AlertDialog.Builder(this).setTitle("巡逻图格子大小")
+            .setSingleChoiceItems(new String[]{"5 厘米","10 厘米","20 厘米"},
+                current==5 ? 0 : current==10 ? 1 : 2,null)
+            .setNegativeButton("取消",null).setPositiveButton("应用",(d,w)->{
+                int selected=sizes[((AlertDialog)d).getListView().getCheckedItemPosition()];
+                if (selected==current) return;
+                MapRules next=mapRules.withCellCm(selected);
+                MapSettingsDialog.confirmResize(this,next,()->applyMapRules(next));
+            }).show();
+    }
+
     void mapDialog() {
         if (mappingBusy() || boardRouteRunning()) return;
         java.util.ArrayList<String> names = new java.util.ArrayList<>();
         java.util.ArrayList<Runnable> actions = new java.util.ArrayList<>();
+        names.add("巡逻图格子大小 · "+mapRules.get(MapRules.Option.CELL)+" 厘米");
+        actions.add(this::cellSizeDialog);
         names.add("建图设置");
         actions.add(() -> MapSettingsDialog.show(this));
         names.add("局部超声地图");

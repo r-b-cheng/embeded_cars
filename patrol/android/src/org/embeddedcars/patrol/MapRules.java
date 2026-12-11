@@ -14,7 +14,7 @@ final class MapRules {
         BASELINE("不同车位最小间隔", 120, 10, 1000, "mm"),
         COUNT("连续有效回波", 3, 1, 10, "次"),
         SPREAD("稳定回波允许距离差", 50, 0, 200, "mm"),
-        EDGE("格线防抖余量", 10, 0, 25, "mm"),
+        EDGE("格线防抖余量", 0, 0, 25, "mm"),
         NEAR("近距上限", 1000, 50, 3999, "mm"),
         MID("中距上限", 1545, 51, 4000, "mm"),
         HIT_NEAR("近距命中", 3, 1, 9, "分"),
@@ -53,6 +53,12 @@ final class MapRules {
         if (get(Option.HIT_NEAR)<get(Option.HIT_MID) || get(Option.HIT_MID)<get(Option.HIT_FAR) ||
             get(Option.PASS_NEAR)<get(Option.PASS_MID) || get(Option.PASS_MID)<get(Option.PASS_FAR))
             throw new IllegalArgumentException("近距权重应大于或等于中距，中距应大于或等于远距");
+    }
+
+    MapRules withCellCm(int cm) {
+        EnumMap<Option,Integer> next=new EnumMap<>(values);
+        next.put(Option.CELL,cm);
+        return new MapRules(next);
     }
 
     int get(Option o) { return values.get(o); }

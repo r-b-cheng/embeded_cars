@@ -136,13 +136,17 @@ final class MapSettingsDialog {
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             try {
                 MapRules next=read();
-                if(!activity.grid.fixed() && next.cellMm()>activity.grid.cellMm) {
-                    new AlertDialog.Builder(activity).setTitle("合并当前地图的小格？")
-                        .setMessage("合并时优先保留障碍。再调回小格会沿用合并后的结果，需要重新扫描才能恢复细节。")
-                        .setNegativeButton("取消",null).setPositiveButton("合并并应用",(d,w)->apply(dialog,next)).show();
-                } else apply(dialog,next);
+                confirmResize(activity,next,()->apply(dialog,next));
             } catch(IllegalArgumentException ex) { error.setText(ex.getMessage()); }
         });
+    }
+
+    static void confirmResize(MainActivity activity,MapRules next,Runnable apply) {
+        if (!activity.grid.fixed() && next.cellMm()>activity.grid.cellMm) {
+            new AlertDialog.Builder(activity).setTitle("合并当前地图的小格？")
+                .setMessage("合并时优先保留障碍。再调回小格会沿用合并后的结果，需要重新扫描才能恢复细节。")
+                .setNegativeButton("取消",null).setPositiveButton("合并并应用",(d,w)->apply.run()).show();
+        } else apply.run();
     }
 
     private void apply(AlertDialog dialog,MapRules next) {

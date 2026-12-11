@@ -36,6 +36,9 @@ final class Grid {
     final SonarWalls.Hit[] nearReturns = new SonarWalls.Hit[3];
     private int previousCarCell = -1;
     final long[] seen = {-1, -1, -1};
+    private final long[] acceptedStamp = {-1,-1,-1};
+    private boolean alignedAtStop;
+    private long stopSince=-1;
     private final long[] matched = {-1, -1, -1};
     double x, y, heading, dx, dy, rotation;
     String fix = "轮速推算";
@@ -210,6 +213,7 @@ final class Grid {
         }
         for(int id=0;id<visited.length;id++) if(visited[id])
             result.visited[result.cellAt(worldX(id),worldY(id))]=true;
+        walls.copyReferencesTo(result.walls);
         return result;
     }
 
@@ -303,12 +307,16 @@ final class Grid {
         boolean stopped=f.parked() || (f.state==2 && f.pwmL==0 && f.pwmR==0);
         boolean stationaryScan=mapping && !fixed() && f.full && stopped &&
             f.sonarEnabled && f.servoMode==0 && f.centerSpeed==0 && f.leftRpm10==0 && f.rightRpm10==0;
+        if (stationaryScan && stopSince<0) stopSince=f.boardMs;
         if (!stationaryScan) {
+            stopSince=-1;
+            alignedAtStop=false;
             Arrays.fill(seriesLength,0);
             Arrays.fill(liveCloseCells,-1);
             Arrays.fill(endpointCells,-1);
         }
         if (!mapping) {
+            Arrays.fill(acceptedStamp,-1);
             Arrays.fill(nearReturns, null);
             markCarCell();
             for (int i=0;i<3;i++) { seen[i]=f.rays[i].stamp; matched[i]=f.rays[i].stamp; }
@@ -317,6 +325,7 @@ final class Grid {
         // Near-stop telemetry also carries normal timestamped automatic scans, including at an obstacle stop.
         boolean scanning = f.sonarEnabled && f.servoMode == 0;
         if (fixed() || (f.sonarStopOnly && !mapNearStop && !scanning)) {
+            Arrays.fill(acceptedStamp,-1);
             Arrays.fill(nearReturns, null);
             markCarCell();
             if (visionReference) fix = "视觉地图 · 里程定位";
@@ -329,6 +338,7 @@ final class Grid {
                 complete = false;
         SonarWalls.Hit[] hits = new SonarWalls.Hit[3];
         boolean[] stablePass = new boolean[3];
+        int[] prefixLength = new int[3];
         for(int i=0;i<hits.length;i++){
             Frame.Ray r=f.rays[i];
             if (r.mm<20 || r.mm>4000 ||
@@ -342,6 +352,7 @@ final class Grid {
             if(r.stamp==seen[i])continue;
             long interval=(r.stamp-seen[i]) & 0xffffffffL;
             seen[i]=r.stamp;
+            acceptedStamp[i]=-1;
             nearReturns[i]=null;
             liveCloseCells[i]=-1;
             SonarWalls.Hit h=new SonarWalls.Hit(tx(r.x,r.y),ty(r.x,r.y),Math.toRadians(r.angle)+rotation,r.mm);
@@ -350,30 +361,53 @@ final class Grid {
             if (stationaryScan) stablePass[i]=repeatScan(i,h,interval,previous!=endpoint);
             SonarWalls.Treatment treatment=walls.classify(h,stablePass[i]);
             if (treatment==SonarWalls.Treatment.HIT) {
+                acceptedStamp[i]=r.stamp;
                 hits[i]=h;
                 endpointCells[i]=endpoint;
                 if (stablePass[i] && h.range<=rules.get(SINGLE)) liveCloseCells[i]=endpoint;
             } else if(treatment==SonarWalls.Treatment.FREE_PREFIX) {
-                clearRay(h.ox,h.oy,h.c,h.s,Math.min(r.mm-200,1000),-1,true,stablePass[i],-rules.passWeight(r.mm));
+                prefixLength[i]=Math.min(r.mm-200,1000);
             } else if (stablePass[i]) {
                 // A disputed distant wall cannot invalidate the verified close prefix.
-                clearRay(h.ox,h.oy,h.c,h.s,rules.get(SINGLE),-1,true,true,-rules.passWeight(r.mm));
+                prefixLength[i]=rules.get(SINGLE);
             }
         }
         double beforeX=dx, beforeY=dy;
-        if(complete && Math.hypot(x-keyX,y-keyY)>=180){
-            correct(hits);
-            x=tx(f.x,f.y);y=ty(f.x,f.y);
-            keyX=x;keyY=y;
+        boolean moved=complete && Math.hypot(x-keyX,y-keyY)>=180;
+        boolean checkStop=stationaryScan && !alignedAtStop &&
+            (hits[0]!=null || hits[1]!=null || hits[2]!=null || stablePass[0] || stablePass[1] || stablePass[2]);
+        int pending=0;
+        if (moved || checkStop) {
+            // A complete servo sweep arrives in several telemetry packets. The last
+            // packet alone often contains only one new hit.
+            SonarWalls.Hit[] sweep=new SonarWalls.Hit[3];
+            for(int i=0;i<sweep.length;i++) {
+                Frame.Ray ray=f.rays[i];
+                if ((ray.stamp!=acceptedStamp[i] && !(checkStop && seriesLength[i]>0)) || ray.mm<20 || ray.mm>4000 ||
+                    (f.full && Integer.compareUnsigned((int)(f.boardMs-ray.stamp+10),1510)>0)) continue;
+                sweep[i]=new SonarWalls.Hit(tx(ray.x,ray.y),ty(ray.x,ray.y),
+                    Math.toRadians(ray.angle)+rotation,ray.mm);
+            }
+            if (checkStop) pending=alignRevisit(f,sweep);
+            if (moved && !alignedAtStop && pending==0) {
+                for(int i=0;i<sweep.length;i++) if(f.rays[i].stamp!=acceptedStamp[i]) sweep[i]=null;
+                correct(sweep);
+            }
+            x=tx(f.x,f.y); y=ty(f.x,f.y);
+            if (moved || alignedAtStop) { keyX=x; keyY=y; }
         }
         if(complete)for(int i=0;i<3;i++)matched[i]=f.rays[i].stamp;
         for(int i=0;i<hits.length;i++){
-            if(hits[i]==null)continue;
             Frame.Ray r=f.rays[i];
             double a=Math.toRadians(r.angle)+rotation;
+            if (prefixLength[i]>0)
+                clearRay(tx(r.x,r.y),ty(r.x,r.y),Math.cos(a),Math.sin(a),prefixLength[i],-1,true,
+                    stablePass[i],-rules.passWeight(r.mm));
+            if(hits[i]==null)continue;
             SonarWalls.Hit h=hits[i];
             if(dx!=beforeX || dy!=beforeY)
                 h=new SonarWalls.Hit(tx(r.x,r.y),ty(r.x,r.y),a,r.mm);
+            if ((pending & (1<<i))!=0) continue;
             int endpoint=endpointFor(h,endpointCells[i]);
             endpointCells[i]=endpoint;
             if (liveCloseCells[i]>=0) liveCloseCells[i]=endpoint;
@@ -386,6 +420,7 @@ final class Grid {
     }
 
     private int endpointFor(SonarWalls.Hit hit,int previous) {
+        if (rules.get(EDGE)==0) return cellAt(hit.x,hit.y);
         double limit=cellMm/2.0+rules.get(EDGE);
         if (previous>=0 && Math.abs(hit.x-worldX(previous))<=limit &&
             Math.abs(hit.y-worldY(previous))<=limit) return previous;
@@ -401,7 +436,7 @@ final class Grid {
             seriesStart[sector]=hit;
             seriesLength[sector]=0;
         }
-        seriesLength[sector]=Math.min(rules.get(COUNT),seriesLength[sector]+1);
+        seriesLength[sector]=Math.min(Math.max(3,rules.get(COUNT)),seriesLength[sector]+1);
         return seriesLength[sector]>=rules.get(COUNT);
     }
 
@@ -517,6 +552,41 @@ final class Grid {
             vote(id, weight, ox, oy, local || suspectPass);
             last=id;
         }
+    }
+
+    // Two different bearings must independently imply the same translation normal
+    // to established, finite walls. One flat wall cannot constrain along-wall drift.
+    private int alignRevisit(Frame f,SonarWalls.Hit[] sweep) {
+        SonarWalls.Segment[] refs=new SonarWalls.Segment[3];
+        for(int i=0;i<refs.length;i++) {
+            Frame.Ray ray=f.rays[i];
+            if (sweep[i]==null || seriesLength[i]==0 || Math.hypot(ray.x-f.x,ray.y-f.y)>20 ||
+                Math.abs(wrap(ray.angle-f.bearing[i]-f.angle))>3) continue;
+            refs[i]=walls.landmark(sweep[i],true);
+        }
+        double bestAgreement=30, shiftX=0, shiftY=0;
+        int pending=0;
+        for(int i=0;i<refs.length;i++) for(int j=i+1;j<refs.length;j++) {
+            SonarWalls.Segment a=refs[i], b=refs[j];
+            if (a==null || b==null || Math.abs(wrap(f.rays[i].angle-f.rays[j].angle))<20 ||
+                Math.hypot(sweep[i].x-sweep[j].x,sweep[i].y-sweep[j].y)<100) continue;
+            double dot=a.tx*b.tx+a.ty*b.ty;
+            if (Math.abs(dot)<.98) continue;
+            double ea=a.residual(sweep[i]), eb=b.residual(sweep[j])*Math.signum(dot);
+            double agreement=Math.abs(ea-eb), error=(ea+eb)/2;
+            if (agreement>=bestAgreement || Math.abs(error)<25) continue;
+            if (seriesLength[i]<3 || seriesLength[j]<3) {
+                if (((f.boardMs-stopSince)&0xffffffffL)<2200) pending|=(1<<i)|(1<<j);
+                continue;
+            }
+            bestAgreement=agreement;
+            shiftX=error*a.ty; shiftY=-error*a.tx;
+        }
+        if (bestAgreement==30) return pending;
+        dx+=shiftX; dy+=shiftY;
+        fix="复访墙面校正";
+        alignedAtStop=true;
+        return 0;
     }
 
     /* Match endpoints to established local wall segments. A straight wall

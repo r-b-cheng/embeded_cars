@@ -101,6 +101,52 @@ public final class NavigationTest {
         distant.accept(frame(120,0,0,3,2280,-1,-1));
         assert distant.evidence[Grid.cell(2400,0)]>0;
     }
+    private static void teachBoundary(Grid g,int heading,int start) {
+        for(int i=0;i<=18;i++) {
+            int t=start+150*i;
+            Frame f=frame(0,-900+i*100,heading,t,1000,-1,-1);
+            f.full=f.sonarEnabled=true; f.state=1; f.boardMs=t;
+            g.accept(f);
+        }
+    }
+
+    private static void revisitStop(Grid g,int rawX,int heading,int start,int sideRange) {
+        long[] stamps={start,start,start};
+        for(int i=0;i<18;i++) {
+            int t=start+150*i;
+            stamps[i%3]=t;
+            Frame f=frame(rawX,0,heading,t,1000,sideRange,-1);
+            f.full=f.sonarEnabled=true; f.applied="S"; f.boardMs=t;
+            for(int j=0;j<3;j++) f.rays[j].stamp=stamps[j];
+            f.bearing[1]=35; f.bearing[2]=-35;
+            g.accept(f);
+        }
+    }
+
+    static void revisitOppositeBoundaries() {
+        Grid g=new Grid();
+        g.accept(parkedFront(100,-1));
+        teachBoundary(g,0,1000);
+        teachBoundary(g,180,5000);
+        revisitStop(g,100,0,10000,1221);
+        assert Math.abs(g.x)<5 && Math.abs(g.y)<1 : "align right boundary without along-wall shift";
+        assert g.evidence[g.cellAt(1100,0)]<2 : "no duplicate right boundary";
+        g=g.configured(MapRules.DEFAULT.withCellCm(5));
+        Frame moving=frame(0,200,180,15000,-1,-1,-1);
+        moving.full=moving.sonarEnabled=true; moving.state=1; moving.boardMs=15000;
+        g.accept(moving);
+        revisitStop(g,-75,180,16000,1221);
+        assert Math.abs(g.x)<5 && Math.abs(g.y)<1 : "retain left boundary reference across grid resize";
+        assert g.evidence[g.cellAt(-1175,0)]<2;
+        assert g.evidence[g.cellAt(-1000,0)]>=2 && g.evidence[g.cellAt(1000,0)]>=2;
+        Grid sparse=new Grid(); sparse.accept(parkedFront(100,-1)); teachBoundary(sparse,0,1000);
+        revisitStop(sparse,120,0,10000,-1);
+        assert Math.abs(sparse.x-120)<1 : "one echo cannot relocate the car";
+        Grid beyond=new Grid(); beyond.accept(parkedFront(100,-1)); teachBoundary(beyond,0,1000);
+        revisitStop(beyond,260,0,10000,1221);
+        assert Math.abs(beyond.x-260)<1 : "do not snap to a distant wall";
+    }
+
     static void parkedNearStopScan() {
         Grid grid = new Grid();
         Frame f = frame(0, 0, 0, 1000, 1000, 800, -1);
@@ -278,7 +324,15 @@ public final class NavigationTest {
         assert vision.size==201 && vision.cellMm==200 && Arrays.equals(old.evidence,vision.evidence);
         for(int x:new int[]{-20000,0,20000}) assert fine.cellAt(x,x)>=0;
 
-        Grid g=new Grid();
+        Grid exact=new Grid();
+        exact.accept(parkedFront(1000,149));
+        exact.accept(parkedFront(1500,151));
+        assert exact.evidence[exact.cellAt(151,0)]>0 : "default endpoint follows measured tile";
+        EnumMap<MapRules.Option,Integer> options=new EnumMap<>(MapRules.Option.class);
+        options.put(MapRules.Option.EDGE,10);
+        MapRules edgeFilter=new MapRules(options);
+        Grid g=new Grid().configured(edgeFilter);
+        fine.configured(edgeFilter);
         int first=g.cellAt(149,0), adjacent=g.cellAt(151,0);
         assert first!=adjacent;
         g.evidence[first]=g.evidence[adjacent]=-8;
@@ -926,6 +980,7 @@ public final class NavigationTest {
             return;
         }
         mapping();
+        revisitOppositeBoundaries();
         parkedNearStopScan();
         closeWallAtStop();
         stationaryCorridor();
