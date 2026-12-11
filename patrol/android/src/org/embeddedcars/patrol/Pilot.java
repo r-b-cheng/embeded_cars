@@ -403,18 +403,18 @@ final class Pilot {
         pose.routeOnKnownGround = true;
         pose.x = grid.x;
         pose.y = grid.y;
-        pose.heading = grid.heading;
         for (int goal : goals) {
-            ArrayList<Integer> leg = clearancePath(pose, goal, TURN_CLEAR_RADIUS_MM + 50);
-            if (leg.isEmpty()) return leg;
-            for (int id : leg) {
-                double x = pose.worldX(id), y = pose.worldY(id);
-                if (Math.hypot(x - pose.x, y - pose.y) < 50) continue;
-                pose.heading = Math.toDegrees(Math.atan2(y - pose.y, x - pose.x));
-                pose.x = x;
-                pose.y = y;
-                route.add(id);
+            if (pose.clearBoardLeg(pose.x, pose.y, goal)) {
+                route.add(goal);
+            } else {
+                int start = pose.cellAt(pose.x, pose.y);
+                if (!pose.passable(start) || !pose.passable(goal)) return new ArrayList<>();
+                ArrayList<Integer> leg = pose.plan(start, goal, false, false, false);
+                if (leg.isEmpty()) return leg;
+                route.addAll(leg);
             }
+            pose.x = pose.worldX(goal);
+            pose.y = pose.worldY(goal);
         }
         return route;
     }

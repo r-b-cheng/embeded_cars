@@ -11,6 +11,7 @@ final class MapView extends View {
     final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     Grid grid;
     Pilot pilot;
+    java.util.List<Integer> routeLine = java.util.Collections.emptyList();
     Tap tap;
     float zoom = 1, panX, panY, lastX, lastY, downX, downY;
     boolean moved;
@@ -77,7 +78,7 @@ final class MapView extends View {
         p.setColor(0xff138975);
         p.setStrokeWidth(3);
         float px = x, py = y;
-        for (int id : pilot.path) {
+        for (int id : routeLine) {
             float nx = sx(grid.worldY(id)), ny = sy(grid.worldX(id));
             c.drawLine(px, py, nx, ny, p);
             px = nx;

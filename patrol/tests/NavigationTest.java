@@ -938,6 +938,106 @@ public final class NavigationTest {
         }
     }
 
+    static void boardRouteRecovery() {
+        Frame f = parkedFront(1000, 1000);
+        f.full = f.imuReady = f.sonarEnabled = f.sonarStopOnly = true;
+        f.applied = "S";
+        f.routeId = 4; f.routeCount = 2; f.routeIndex = 1;
+        f.routeStatus = Frame.ROUTE_ACTIVE;
+        BoardRouteRecovery r = new BoardRouteRecovery();
+        List<Integer> cells = List.of(123, 456);
+        f.routeIndex = 0;
+        r.track(f, cells, 55, 1000);
+        r.observe(f, 1000, false);
+        assert r.remaining().equals(cells);
+        f.routeIndex = 1;
+        r.observe(f, 1000, false);
+        assert r.remaining().equals(List.of(456));
+        f.routeStatus = Frame.ROUTE_DONE;
+        f.routeIndex = 2;
+        r.observe(f, 1000, false);
+        assert r.remaining().isEmpty();
+
+        f.routeIndex = 1;
+        for (boolean blocked : new boolean[]{false, true}) {
+            f.boardMs = f.imuMs = 1000;
+            f.state = f.fault = 0;
+            f.routeStatus = Frame.ROUTE_ACTIVE;
+            r.track(f, cells, 55, 1000);
+            f.routeStatus = blocked ? Frame.ROUTE_BLOCKED : Frame.ROUTE_ABORTED;
+            f.state = blocked ? 2 : 7;
+            f.fault = blocked ? 0 : 1;
+            assert r.observe(f, 1000, false) == BoardRouteRecovery.Action.WAIT;
+            f.state = f.fault = 0;
+            f.imuReady = !blocked;
+            for (int t = 1100; t <= 2500; t += 100) {
+                f.boardMs = t;  // repeated IMU stamp and/or a latched close stop
+                assert r.observe(f, t, false) == BoardRouteRecovery.Action.WAIT;
+            }
+            f.imuReady = true;
+            for (int t = 2600; t <= 3600; t += 100) {
+                f.boardMs = f.imuMs = t;
+                assert r.observe(f, t, true) == (t < 3600 ? BoardRouteRecovery.Action.WAIT :
+                    BoardRouteRecovery.Action.RESUME);
+            }
+            assert r.remaining().equals(List.of(456)) && r.pwm == 55;
+            f.state = 5;
+            assert r.observe(f, 3601, true) == BoardRouteRecovery.Action.CANCEL;
+            assert r.remaining().isEmpty();
+        }
+        for (int fault : new int[]{2, 3, 4, 6}) {
+            r.track(f, cells, 60, 3601);
+            f.routeStatus = Frame.ROUTE_ABORTED; f.state = 7; f.fault = fault;
+            assert r.observe(f, 3601, true) == BoardRouteRecovery.Action.NONE && !r.waiting;
+        }
+        f.fault = 1;
+        r.track(f, cells, 60, 3601);
+        assert r.observe(f, 3601, false) == BoardRouteRecovery.Action.WAIT;
+        f.routeId++;
+        assert r.observe(f, 3700, true) == BoardRouteRecovery.Action.CANCEL;
+        r.track(f, cells, 60, 3700);
+        assert r.observe(f, 3700, false) == BoardRouteRecovery.Action.WAIT;
+        r.clear(); // An operator cancellation invalidates late telemetry.
+        assert r.observe(f, 3800, true) == BoardRouteRecovery.Action.NONE;
+    }
+
+    static void lockedSurvey() throws IOException {
+        EnumMap<MapRules.Option,Integer> settings = new EnumMap<>(MapRules.Option.class);
+        settings.put(MapRules.Option.FREE, 3);
+        settings.put(MapRules.Option.BLOCK, 4);
+        for (int cm : new int[]{5, 10, 20}) {
+            Grid live = Grid.patrol(new MapRules(settings).withCellCm(cm));
+            live.accept(frame(0, 0, 0, 1, -1, -1, -1));
+            for (int row = -2; row <= 8; row++)
+                for (int col = -2; col <= 2; col++)
+                    live.evidence[live.cellAt(row * live.cellMm, col * live.cellMm)] = -3;
+            int uncertain = live.cellAt(0, 800), wall = live.cellAt(0, 1200);
+            live.evidence[uncertain] = -2;
+            live.evidence[wall] = 4;
+            byte[] snapshot = live.snapshotCells();
+            assert snapshot[uncertain] == 0 && snapshot[wall] > 0;
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            Grid.writeSaved(new DataOutputStream(bytes), live.x, live.y, live.heading, snapshot,
+                Collections.emptyMap(), live.centerX, live.centerY, live.cellMm);
+            Grid reopened = Grid.readSaved(new DataInputStream(new ByteArrayInputStream(bytes.toByteArray())), false);
+            assert reopened.cellMm == live.cellMm && reopened.size == live.size;
+            System.arraycopy(snapshot, 0, live.evidence, 0, snapshot.length);
+            for (Grid g : new Grid[]{live, reopened}) {
+                g.lockSurvey();
+                g.accept(frame(0, 0, 0, 2, 400, 400, 400));
+                Frame moved = frame(100, 0, 15, 3, 300, 300, 300);
+                g.accept(moved);
+                g.confirmedObstacle(moved.rays[0]);
+                g.ray(0, 0, 0, 400);
+                assert g.x == 100 && g.heading == 15;
+                assert Arrays.equals(snapshot, g.evidence) && g.restarted().lockedSurvey;
+                assert g.configured(MapRules.DEFAULT) == g;
+                int goal = g.cellAt(300, 0);
+                assert Pilot.boardPath(g, new ArrayList<>(List.of(goal))).equals(List.of(goal));
+            }
+        }
+    }
+
     static void manualMapping() {
         boolean[] blocked = new boolean[8 * 4];
         blocked[2 * 4] = true;
@@ -953,8 +1053,25 @@ public final class NavigationTest {
         assert Pilot.manualPath(g, leftBottle).isEmpty() && Pilot.manualPath(g, rightBottle).isEmpty();
         assert Pilot.manualPath(g, g.tile(1, 1)).isEmpty(); // No immediate turn at the back edge.
         assert Pilot.manualPath(g, forward).equals(Arrays.asList(g.tile(2, 2), forward));
-        assert Pilot.boardPath(g, new ArrayList<>(List.of(forward))).equals(List.of(g.tile(2, 2), forward));
+        assert Pilot.boardPath(g, new ArrayList<>(List.of(forward))).equals(List.of(forward));
         assert Pilot.boardPath(g, new ArrayList<>(List.of(leftBottle))).isEmpty();
+        // A single 10 cm white cell across leaves exactly 5 cm on each side.
+        Grid narrow = new Grid();
+        for (int i = 0; i <= 4; i++) narrow.evidence[narrow.cellAt(i*100, 0)] = -8;
+        narrow.heading = 90;
+        int end = narrow.cellAt(400, 0);
+        assert Pilot.boardPath(narrow, new ArrayList<>(List.of(end))).equals(List.of(end));
+        narrow.y = 1;
+        assert Pilot.boardPath(narrow, new ArrayList<>(List.of(end))).isEmpty();
+        narrow.y = 0;
+        narrow.evidence[narrow.cellAt(200, 0)] = 8;
+        assert Pilot.boardPath(narrow, new ArrayList<>(List.of(end))).isEmpty();
+        for (int i = 0; i <= 4; i++) narrow.evidence[narrow.cellAt(i*100, 100)] = -8;
+        List<Integer> detour = Pilot.boardPath(narrow, new ArrayList<>(List.of(end)));
+        assert detour.size() > 1 && detour.get(detour.size()-1) == end;
+        int via = narrow.cellAt(0, 100);
+        assert Pilot.boardPath(narrow, new ArrayList<>(List.of(via, end))).get(0) == via;
+        assert Pilot.boardPath(narrow, new ArrayList<>(List.of(narrow.cellAt(0, 0)))).size() == 1;
         List<Integer> around = Pilot.manualPath(g, g.tile(7, 4));
         assert !around.isEmpty() && around.get(around.size() - 1) == g.tile(7, 4);
         assert around.stream().allMatch(g::passable);
@@ -994,6 +1111,8 @@ public final class NavigationTest {
         assert !Frame.continuesUptime(-1, 560, 2000);
         paths();
         manualMapping();
+        lockedSurvey();
+        boardRouteRecovery();
         narrowCorridor();
         exploreEchoRecovery();
         straightEchoRecovery();

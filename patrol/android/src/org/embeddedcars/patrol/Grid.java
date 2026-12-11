@@ -45,7 +45,7 @@ final class Grid {
     private double keyX, keyY;
     private boolean anchored;
     private final SonarWalls walls = new SonarWalls(this);
-    boolean visionReference, routeOnKnownGround;
+    boolean visionReference, lockedSurvey, routeOnKnownGround;
     final int cellMm, centerX, centerY;
     final int manualRows, manualColumns, startRow, startColumn;
     private final boolean[] manualBlocks;
@@ -92,8 +92,23 @@ final class Grid {
     boolean free(int id) { return evidence[id]<=(fixed() ? -1 : -rules.get(FREE)); }
 
     boolean manual() { return manualBlocks != null; }
-    boolean fixed() { return manual() || visionReference; }
+    boolean fixed() { return manual() || visionReference || lockedSurvey; }
     boolean hasAnchor() { return anchored; }
+
+    byte[] snapshotCells() {
+        byte[] cells = new byte[evidence.length];
+        for (int i = 0; i < cells.length; i++) {
+            if (occupied(i)) cells[i] = 8;
+            else if (free(i)) cells[i] = -8;
+        }
+        return cells;
+    }
+
+    void lockSurvey() {
+        lockedSurvey = true;
+        fix = "已锁定地图 · 里程定位";
+        Arrays.fill(nearReturns, null);
+    }
 
     Grid restarted() {
         Grid next = new Grid(size,cellMm, manualRows, manualColumns, startRow, startColumn,
@@ -103,6 +118,7 @@ final class Grid {
             System.arraycopy(evidence, 0, next.evidence, 0, evidence.length);
             next.obstacleViews.putAll(obstacleViews);
             next.visionReference = visionReference;
+            if (lockedSurvey) next.lockSurvey();
             if (visionReference) next.fix = "视觉地图 · 里程定位";
         }
         return next;
@@ -329,7 +345,7 @@ final class Grid {
             Arrays.fill(nearReturns, null);
             markCarCell();
             if (visionReference) fix = "视觉地图 · 里程定位";
-            else if (!manual()) fix = "轮速推算";
+            else if (!manual() && !lockedSurvey) fix = "轮速推算";
             return;
         }
         boolean complete = true;
@@ -517,6 +533,38 @@ final class Grid {
         return true;
     }
 
+    // Exact swept disk for a board route. Its two ends are disks; the middle is
+    // a rectangle aligned with the segment. A cell touching the margin is allowed.
+    boolean clearBoardLeg(double x, double y, int target) {
+        final int radius = 50;
+        if (!passable(target)) return false;
+        double tx = worldX(target), ty = worldY(target);
+        if (!clearFootprint(x, y, radius) || !clearFootprint(tx, ty, radius)) return false;
+        double length = Math.hypot(tx - x, ty - y);
+        if (length == 0) return true;
+        double ux = (tx - x) / length, uy = (ty - y) / length;
+        double mx = (x + tx) / 2, my = (y + ty) / 2;
+        double half = cellMm / 2.0;
+        double spanX = Math.abs(tx - x) / 2 + radius * Math.abs(uy) + half;
+        double spanY = Math.abs(ty - y) / 2 + radius * Math.abs(ux) + half;
+        double projectedHalf = half * (Math.abs(ux) + Math.abs(uy));
+        // Bounds on the map axes, then overlap on the two segment axes.
+        int firstRow = Math.max(0, mid + (int)Math.floor((mx - spanX - centerX) / cellMm) + 1);
+        int lastRow = Math.min(size - 1, mid + (int)Math.ceil((mx + spanX - centerX) / cellMm) - 1);
+        int firstCol = Math.max(0, mid + (int)Math.floor((my - spanY - centerY) / cellMm) + 1);
+        int lastCol = Math.min(size - 1, mid + (int)Math.ceil((my + spanY - centerY) / cellMm) - 1);
+        for (int row = firstRow; row <= lastRow; row++) {
+            for (int col = firstCol; col <= lastCol; col++) {
+                int id = row * size + col;
+                if (passable(id)) continue;
+                double dx = worldX(id) - mx, dy = worldY(id) - my;
+                if (Math.abs(dx * ux + dy * uy) < length / 2 + projectedHalf &&
+                    Math.abs(dy * ux - dx * uy) < radius + projectedHalf) return false;
+            }
+        }
+        return true;
+    }
+
     boolean clearApproach(int destination) {
         double dx = worldX(destination) - x, dy = worldY(destination) - y;
         int origin = cellAt(x, y), samples = Math.max(1, (int)Math.ceil(Math.hypot(dx, dy) / (cellMm / 4.0)));
@@ -528,6 +576,7 @@ final class Grid {
     }
 
     void ray(double ox,double oy,double a,int mm) {
+        if (fixed()) return;
         ray(ox,oy,a,mm,false,cellAt(ox+mm*Math.cos(a),oy+mm*Math.sin(a)));
     }
 
@@ -644,6 +693,8 @@ final class Grid {
                 if (next < 0 || next >= parent.length || Math.abs(next % size - cur % size) > 1
                     || parent[next] >= 0 || (!survey && !free(next)) || !(wide ? clear(next) : passable(next)))
                     continue;
+                if (routeOnKnownGround && !clearBoardLeg(cur == start ? x : worldX(cur),
+                        cur == start ? y : worldY(cur), next)) continue;
                 parent[next] = cur;
                 if (frontier) depth[next] = depth[cur] + 1;
                 queue[tail++] = next;
