@@ -91,6 +91,7 @@ static void release(void) {
     voice_ready_pending = false;
     pending_label = -1;
 #endif
+    vehicle->forward_line = false;
     if (handshaken) ++vehicle->disconnects;
     cursor = trace_cursor = 0;
     if (vehicle->route_status != ROUTE_ACTIVE)

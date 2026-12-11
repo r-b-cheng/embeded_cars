@@ -39,7 +39,10 @@
 #define DISTANCE_QUIET_MS 120u
 #define DISTANCE_STOP_LEAD_SECONDS 0.065
 #define DISTANCE_STOP_MAX_LEAD_MM 18.0
-#define DISTANCE_STOP_MIN_TRIAL_MM 500
+#define DISTANCE_SHORT_LEAD_FRACTION 0.025
+#define DISTANCE_STOP_MIN_MM 250
+#define LINE_LOOKAHEAD_MM 250.0
+#define LINE_MAX_CORRECTION_DEG 12.0
 #define LEGACY_SIDE_STOP_MM 160
 #define BODY_HALF_WIDTH_MM 75
 #define SIDE_STOP_MM 50
@@ -303,6 +306,7 @@ static void discard_scan(Car *car) {
 void car_zero_pose(Car *car) {
     if (!parked(car))
         return;
+    car->forward_line = false;
     car->x = car->y = car->angle = car->yaw_deg = 0;
     discard_scan(car);
 }
@@ -342,6 +346,9 @@ bool car_command(Car *car, char command, uint32_t now) {
         (command != 'S' && (car->servo_diagnostic || car->state == BUTTON ||
                             car->state == LINK_LOST || car->state == FEEDBACK_FAULT)))
         return false;
+    if ((command != 'S' && command != 'D') ||
+        (command == 'S' && car->command == 'D' && !car->task_ended))
+        car->forward_line = false;
     if (command == 'S') {
         if (car->route_status == ROUTE_ACTIVE || car->route_status == ROUTE_LOADING)
             car->route_status = ROUTE_ABORTED;
@@ -493,12 +500,16 @@ static int turn_duty(int limit, double remaining, double rate_toward_target) {
     return (int)lround(fmin(limit, fmax(minimum, requested)));
 }
 
-static bool settle_distance(Car *car, double remaining, uint32_t now, bool forward) {
+static bool settle_distance(Car *car, double remaining, uint32_t now) {
     if (!car->distance_cut) {
         double lead = 0;
-        if (forward && car->target >= DISTANCE_STOP_MIN_TRIAL_MM &&
-            now - car->task_start >= 250 && car->center_speed > 0)
+        if (car->command == 'D' && abs(car->target) >= DISTANCE_STOP_MIN_MM &&
+            now - car->task_start >= 250 && car->center_speed > 0) {
             lead = fmin(DISTANCE_STOP_MAX_LEAD_MM, car->center_speed * DISTANCE_STOP_LEAD_SECONDS);
+            // Bound undershoot on short segments on surfaces with little coast.
+            if (abs(car->target) < 500)
+                lead = fmin(lead, abs(car->target) * DISTANCE_SHORT_LEAD_FRACTION);
+        }
         if (remaining > lead)
             return false;
         car->distance_cut = true;
@@ -560,6 +571,14 @@ static void control_tick(Car *car, uint32_t now, bool button) {
     char motion = car->command;
     double turn_remaining = 0, forward_remaining = INFINITY;
     double heading = car->motion_heading;
+    if (motion == 'D' && car->forward_line && car->target > 0) {
+        // Signed leftward error relative to the original forward ray (millimetres).
+        const double lateral = (car->y - car->line_y) * cos(car->line_angle)
+                             - (car->x - car->line_x) * sin(car->line_angle);
+        const double correction = atan2(lateral, LINE_LOOKAHEAD_MM) * 180.0 / PI;
+        heading = car->line_angle * 180.0 / PI -
+            fmax(-LINE_MAX_CORRECTION_DEG, fmin(LINE_MAX_CORRECTION_DEG, correction));
+    }
     bool testing = motion == 'J';
     const bool reverse = motion == 'B' || (motion == 'D' && car->target < 0);
     if (motion != 'S' && (car->feedback || testing || reverse || car->sonar_bypass)) {
@@ -600,7 +619,7 @@ static void control_tick(Car *car, uint32_t now, bool button) {
                 return;
             turn_remaining = remaining;
         } else {
-            if (settle_distance(car, remaining, now, !reverse))
+            if (settle_distance(car, remaining, now))
                 return;
             forward_remaining = remaining;
         }

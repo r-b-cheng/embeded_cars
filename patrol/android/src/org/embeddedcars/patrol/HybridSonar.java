@@ -12,16 +12,25 @@ final class HybridSonar {
     static final long BUDGET=120000, EXPLORE=90000, SCAN_MS=4000;
     static final int MAX_VIEWS=5, STRATEGY=6; // provisional V1 + finer return, pending independent validation
     final Mapping.Live map;
+    private final double[] originPose;
     final double[] bearingOffsets = new double[3];
     WallCalibration wall;
     Runnable onWallSample;
     boolean calibrating() { return wall != null && !wall.complete(); }
     void requestReference(Frame f,double metres) {
-        wall.request(pose(f),metres);
+        wall.request(sessionPose(pose(f)),metres);
         resetScan();
         status="靠墙校准 · 停稳采样第 "+(wall.count+1)+" 点";
     }
-    double[] aligned(double[] p) { return wall == null ? p : wall.aligned(p); }
+    private double[] sessionPose(double[] boardPose) {
+        double dx = boardPose[0] - originPose[0], dy = boardPose[1] - originPose[1];
+        double c = Math.cos(originPose[2]), s = Math.sin(originPose[2]);
+        return new double[]{c*dx + s*dy, -s*dx + c*dy, wrap(boardPose[2] - originPose[2])};
+    }
+    double[] aligned(double[] boardPose) {
+        double[] local = sessionPose(boardPose);
+        return wall == null ? local : wall.aligned(local);
+    }
     Mapping.Beam[] corrected(Mapping.Beam[] beams) {
         Mapping.Beam[] result=beams.clone();
         for (int i=0;i<result.length;i++) {
@@ -53,8 +62,9 @@ final class HybridSonar {
     HybridSonar(Frame f) {this(f,STRATEGY);}
     HybridSonar(Frame f,int variant) {
         if(variant<0||variant>6)throw new IllegalArgumentException("strategy");this.variant=variant;this.explorationVariant=variant==6?1:variant;
-        pose=pose(f);
-        map=new Mapping.Live(new double[]{pose[0]-4,pose[1]-4});
+        originPose=pose(f);
+        pose=new double[3];
+        map=new Mapping.Live(new double[]{-4,-4});
         for(int i=0;i<3;i++)samples.add(new double[0]);
     }
     static double[] pose(Frame f){return new double[]{f.x/1000.0,f.y/1000.0,Math.toRadians(f.headingDegrees())};}
@@ -95,7 +105,7 @@ final class HybridSonar {
         Mapping.Beam[] scan=beams.toArray(new Mapping.Beam[0]);
         if(calibrating()){
             if (now-still<SCAN_MS && samples.get(wall.side).length<3) return;
-            status=wall.record(frozen,scan);
+            status=wall.record(sessionPose(frozen),scan);
             if(wall.complete()){
                 bearingOffsets[wall.side]=wall.offset;
                 for(int i=0;i<wall.count;i++){

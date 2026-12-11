@@ -1,0 +1,5 @@
+point,cutoff_mm,settled_mm,cumulative_encoder_cm,estimated_forward_cm,estimated_left_cm,relative_heading_deg,median_front_cm,median_left_cm,median_right_cm
+0,,,0.0,0.0,0.0,0,117.2,59.1,118.8
+1,297,308,30.8,30.71,0.26,-5,86.7,69.2,89.9
+2,297,308,61.6,61.43,1.23,1,56.7,57.5,57.5
+3,297,313,92.8,92.63,0.68,1,26.1,34.7,29.9

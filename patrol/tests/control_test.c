@@ -1,3 +1,4 @@
+#include <stdlib.h>
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -153,7 +154,7 @@ static void motion_profiles(void) {
     assert(parse_request("1 Y F 55 0", &r) && r.full);
     apply_request(&car, &r, 100);
     car_tick(&car, 110, false);
-    assert(car.state == DRIVING && car.left == 51 && car.right == 55);
+    assert(car.state == DRIVING && car.left == 53 && car.right == 55);
     assert(parse_request("2 Y Z", &r));
     car.x = 50;
     apply_request(&car, &r, 115);
@@ -165,7 +166,7 @@ static void motion_profiles(void) {
     assert(parse_request("3 Y D 7 100 55 1", &r) && r.sonar_bypass);
     apply_request(&car, &r, 130);
     car_tick(&car, 130, false);
-    assert(car.state == DRIVING && car.left == 51 && car.right == 55);
+    assert(car.state == DRIVING && car.left == 53 && car.right == 55);
     car.imu_ready = false;
     car_tick(&car, 140, false);
     assert(car.state == FEEDBACK_FAULT && car.fault == 1 && !car.left && !car.right);
@@ -281,11 +282,11 @@ static void heading_and_reverse(void) {
     assert(parse_request("2 U D 1 300 55 1", &r));
     apply_request(&c, &r, 100);
     car_tick(&c, 100, false);
-    assert(c.left == 51 && c.right == 55);
+    assert(c.left == 53 && c.right == 55);
     car_feedback(&c, 1, 1, 8, 110);
     apply_request(&c, &r, 110);
     car_tick(&c, 110, false);
-    assert(car_degrees(&c) == -173 && c.left == 55 && c.right == 49);
+    assert(car_degrees(&c) == -173 && c.left == 55 && c.right == 47);
     car_feedback(&c, 2, 2, -30, 120);
     car_tick(&c, 120, false);
     assert(c.left == 43 && c.right == 55);
@@ -408,13 +409,13 @@ static void heading_integral(void) {
     apply_request(&c, &r, 100);
     ranges(&c, 100, 900, 900, 900);
     car_tick(&c, 100, false);
-    assert(c.left == 51 && c.right == 55 && c.heading_integral_trim == 0);
+    assert(c.left == 53 && c.right == 55 && c.heading_integral_trim == 0);
     c.imu_yaw_rate = -14;
     car_tick(&c, 110, false);
-    assert(c.left == 48 && c.right == 55 && c.yaw_deg == c.motion_heading);
+    assert(c.left == 50 && c.right == 55 && c.yaw_deg == c.motion_heading);
     c.imu_yaw_rate = -60;
     car_tick(&c, 120, false);
-    assert(c.left == 47 && c.right == 55 && c.heading_integral_trim == 0);
+    assert(c.left == 49 && c.right == 55 && c.heading_integral_trim == 0);
     c.imu_yaw_rate = 0;
 
     for (unsigned i = 1; i <= 150; ++i) {
@@ -425,9 +426,9 @@ static void heading_integral(void) {
         car_tick(&c, now, false);
         assert(c.state == DRIVING && c.right == 55 && c.left >= 43);
         if (i == 1)
-            assert(c.left == 47);
+            assert(c.left == 49);
     }
-    assert(c.left == 43 && c.heading_integral_trim == -4);
+    assert(c.left == 45 && c.heading_integral_trim == -4);
     car_feedback(&c, 15, 15, -17, 1630);
     ranges(&c, 1630, 900, 900, 900);
     car_tick(&c, 1630, false);
@@ -649,7 +650,45 @@ static void sonar_confirmation(void) {
     assert(c.rays[FRONT].mm == 1370);
 }
 
+static void forward_line_tracking(void) {
+    Car c = {.command='S', .feedback=true, .imu_ready=true, .sonar_stop_only=true};
+    Request r;
+    c.y=100;
+    assert(parse_request("1 K D 10 300 50 2", &r));
+    apply_request(&c,&r,10);
+    c.y += 50;
+    car_tick(&c,20,false);
+    assert(c.forward_line && c.left > c.right);
+    c.center_mm=300;
+    car_tick(&c,310,false);
+    car_tick(&c,440,false);
+    assert(c.task_ended);
+    car_command(&c,'S',450);
+    assert(parse_request("2 K D 11 300 50 2",&r));
+    apply_request(&c,&r,510);
+    apply_request(&c,&r,520);
+    assert(c.line_y == 100);
+    car_tick(&c,530,false);
+    assert(c.left > c.right);
+    c.y=50;
+    car_tick(&c,540,false);
+    assert(c.left < c.right);
+    car_command(&c,'S',550); // interrupted segment breaks continuity
+    apply_request(&c,&r,560);
+    assert(c.line_y == 50);
+}
+
 static void distance_stop_lead(void) {
+    const int targets[] = {249,250,300,-249,-250,-300};
+    for (unsigned i=0;i<sizeof targets/sizeof targets[0];i++) {
+        Car short_leg = {.command='S', .feedback=true, .imu_ready=true, .sonar_stop_only=true};
+        assert(car_task(&short_leg,'D',1,targets[i],100));
+        short_leg.center_speed=160;
+        short_leg.motion_pwm=50;
+        short_leg.center_mm=abs(targets[i])-5;
+        car_tick(&short_leg,400,false);
+        assert(short_leg.distance_cut == (abs(targets[i]) >= 250));
+    }
     Car c = {.command='S', .imu_ready=true, .feedback=true};
     assert(car_task(&c, 'D', 1, 2400, 100));
     c.motion_pwm = 60;
@@ -1061,6 +1100,7 @@ int main(void) {
     sonar_escape();
     manual_proximity_mode();
     diagnostic_sonar_angle();
+    forward_line_tracking();
     distance_stop_lead();
     encoder_diagnostics();
     peripherals();

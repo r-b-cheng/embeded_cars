@@ -161,10 +161,11 @@ public final class HybridSonarTest {
             Frame f=new Frame();
             f.full=f.imuReady=f.sonarEnabled=true;
             f.applied="S";
+            f.x=1700; f.y=-200; f.angle=90;
             HybridSonar h=new HybridSonar(f);
             h.wall=new WallCalibration(side);
             for(int j=0;j<3;j++){
-                f.x=300*j; f.y=30*j; f.angle=3*j;
+                f.x=1700-30*j; f.y=-200+300*j; f.angle=90+3*j;
                 double measured=.30+.02*j;
                 h.requestReference(f,measured);
                 for(int t=0;t<55;t++){

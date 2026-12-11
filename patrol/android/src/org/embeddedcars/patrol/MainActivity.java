@@ -361,6 +361,7 @@ public final class MainActivity extends Activity {
     }
 
     void resetMap(boolean reuse) {
+        taskId = taskId % 65535 + 1; // A new survey starts a fresh straight-line reference.
         if (hybrid != null && hybrid.open) hybrid.end();
         if (!reuse) {
             pilot.goals.clear();

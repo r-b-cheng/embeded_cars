@@ -35,6 +35,7 @@ final class HybridPanel {
     }
     static void message(MainActivity a,String text){Toast.makeText(a,text,Toast.LENGTH_LONG).show();}
     private static HybridSonar newSession(MainActivity a) {
+        a.taskId = a.taskId % 65535 + 1; // Break continuity with forward segments in the previous session.
         HybridSonar h=new HybridSonar(a.last);
         SharedPreferences prefs=a.getPreferences(0);
         for(int side=1;side<=2;side++) h.bearingOffsets[side]=prefs.getFloat("hybrid_wall_angle_"+side,0);
@@ -91,7 +92,7 @@ final class HybridPanel {
             if(n==0){
                 if(a.mappingBusy()||!ready(a)){message(a,"请连接、停稳并开启自动扫描，确认 IMU 和地图起点");return;}
                 new AlertDialog.Builder(a).setTitle("开始新会话")
-                    .setMessage("将在当前 MCU 坐标建立 5 cm 概率地图。此前混合会话将被替换。保持现有人工控制方式，停车等待采样。")
+                    .setMessage("以当前车位为原点、车头为正 X 方向建立 5 cm 概率地图。此前混合会话将被替换。保持现有人工控制方式，停车等待采样。")
                     .setNegativeButton("取消",null).setPositiveButton("开始",(x,y)->{
                         if(!ready(a))return;
                         a.hybrid=newSession(a);

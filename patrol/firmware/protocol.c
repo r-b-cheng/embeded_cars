@@ -126,8 +126,18 @@ void apply_request(Car *car, const Request *r, uint32_t now) {
         return;
     }
     if (r->action == 'D' || r->action == 'A') {
+        const bool resume_line = car->forward_line && car->task_ended &&
+            r->x == car->task_id % 65535 + 1;
         if (!car_task(car, r->action, r->x, r->y, now))
             return;
+        if (new_action) {
+            car->forward_line = r->action == 'D' && r->y > 0 && r->manual_warning;
+            if (car->forward_line && !resume_line) {
+                car->line_x = car->x;
+                car->line_y = car->y;
+                car->line_angle = car->angle;
+            }
+        }
     } else {
         if (!car_command(car, r->action, now))
             return;

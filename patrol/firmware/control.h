@@ -54,6 +54,8 @@ typedef struct {
     int motion_pwm;
     bool sonar_bypass, manual_warn_only;
     double motion_heading;
+    bool forward_line;
+    double line_x, line_y, line_angle;
     uint32_t scan_epoch;
     int servo_mode;
     bool sonar_disabled, sonar_stop_only;
