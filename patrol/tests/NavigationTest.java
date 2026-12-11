@@ -131,9 +131,30 @@ public final class NavigationTest {
         assert g.evidence[wall]==7;
         g.accept(frame(0,0,0,10,-1,-1,-1));
         g.accept(frame(1000,0,0,20,-1,-1,-1),false);
-        assert g.visited[wall] && g.evidence[wall]==-8;
+        assert g.visited[wall] && g.evidence[wall]==-1;
         for (int i=0;i<30;i++) g.ray(0,0,0,1000);
-        assert g.evidence[wall]==-8;
+        assert g.evidence[wall]==-1;
+        g.accept(frame(1400,0,0,30,-1,-1,-1),false);
+        g.ray(0,0,0,1000);
+        assert g.evidence[wall]>=2 : "a later sonar hit can revise a traversal-only cell";
+    }
+
+    static void closeWallAtStop() {
+        Grid grid=new Grid();
+        Frame f=frame(0,0,0,3000,50,-1,-1);
+        f.full=f.sonarEnabled=f.sonarStopOnly=true;
+        f.state=2; f.applied="S"; f.boardMs=3000;
+        grid.accept(f,true,false);
+        int here=Grid.cell(0,0);
+        assert grid.nearReturns[0]!=null && grid.nearReturns[0].x==50;
+        assert grid.evidence[here]<0 && grid.evidence[Grid.cell(200,0)]==0;
+        f.rays[1].mm=1000;
+        f.rays[1].stamp=++f.boardMs;
+        grid.accept(f,true,false);
+        assert grid.evidence[Grid.cell(400,200)]<0 && !grid.visited[Grid.cell(400,200)];
+        f.boardMs+=2000;
+        grid.accept(f,true,false);
+        assert grid.nearReturns[0]==null;
     }
     static void paths() {
         Grid g = new Grid();
@@ -690,6 +711,7 @@ public final class NavigationTest {
         }
         mapping();
         parkedNearStopScan();
+        closeWallAtStop();
         stableWallAndTraversedCell();
         assert Frame.continuesUptime(13500, 15560, 2000);
         assert Frame.continuesUptime(0xffffff00L, 244, 500);

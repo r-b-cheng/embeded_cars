@@ -12,6 +12,8 @@ final class Grid {
     private final byte[] contrarySign = new byte[N * N];
     private final float[] contraryX = new float[N * N], contraryY = new float[N * N];
     final boolean[] visited = new boolean[N * N];
+    final SonarWalls.Hit[] nearReturns = new SonarWalls.Hit[3];
+    private int previousCarCell = -1;
     final long[] seen = {-1, -1, -1};
     private final long[] matched = {-1, -1, -1};
     double x, y, heading, dx, dy, rotation;
@@ -113,13 +115,15 @@ final class Grid {
         x = tx(f.x, f.y);
         y = ty(f.x, f.y);
         if (!mapping) {
+            Arrays.fill(nearReturns, null);
             markCarCell();
             for (int i=0;i<3;i++) { seen[i]=f.rays[i].stamp; matched[i]=f.rays[i].stamp; }
             return;
         }
-        // Parked automatic scans contain the same timestamped rays in near-stop mode.
-        boolean parkedScan = f.sonarEnabled && f.servoMode == 0 && f.parked();
-        if (fixed() || (f.sonarStopOnly && !mapNearStop && !parkedScan)) {
+        // Near-stop telemetry also carries normal timestamped automatic scans, including at an obstacle stop.
+        boolean scanning = f.sonarEnabled && f.servoMode == 0;
+        if (fixed() || (f.sonarStopOnly && !mapNearStop && !scanning)) {
+            Arrays.fill(nearReturns, null);
             markCarCell();
             if (visionReference) fix = "视觉地图 · 里程定位";
             else if (!manual()) fix = "轮速推算";
@@ -132,10 +136,14 @@ final class Grid {
         SonarWalls.Hit[] hits = new SonarWalls.Hit[3];
         for(int i=0;i<hits.length;i++){
             Frame.Ray r=f.rays[i];
+            if (r.mm<20 || r.mm>4000 ||
+                (f.full && Integer.compareUnsigned((int)(f.boardMs-r.stamp+10),1510)>0)) {
+                nearReturns[i]=null;
+                continue;
+            }
             if(r.stamp==seen[i])continue;
             seen[i]=r.stamp;
-            if(r.mm<20 || r.mm>4000)continue;
-            if(f.full && Integer.compareUnsigned((int)(f.boardMs-r.stamp+10),1510)>0)continue;
+            nearReturns[i]=null;
             SonarWalls.Hit h=new SonarWalls.Hit(tx(r.x,r.y),ty(r.x,r.y),Math.toRadians(r.angle)+rotation,r.mm);
             SonarWalls.Treatment treatment=walls.classify(h);
             if(treatment==SonarWalls.Treatment.HIT)hits[i]=h;
@@ -157,6 +165,8 @@ final class Grid {
             if(dx!=beforeX || dy!=beforeY)
                 h=new SonarWalls.Hit(tx(r.x,r.y),ty(r.x,r.y),a,r.mm);
             ray(h.ox,h.oy,a,r.mm);
+            if (r.mm<=cellMm && cellAt(h.x,h.y)==cellAt(x,y))
+                nearReturns[i]=h;
             walls.observe(h);
         }
         markCarCell();
@@ -165,10 +175,13 @@ final class Grid {
     private void markCarCell() {
         if (fixed()) return;
         int here = cellAt(x, y);
+        if (here == previousCarCell) return;
+        previousCarCell = here;
         if (here < 0) return;
         visited[here] = true;
         walls.clearTraversedTile(here);
-        evidence[here] = -8;
+        // Traversal supplies one weak free observation. Sonar may already have stronger evidence.
+        evidence[here] = (byte)Math.min(evidence[here], -1);
         contrarySign[here] = 0;
     }
 
@@ -232,7 +245,7 @@ final class Grid {
         double c = Math.cos(a), s = Math.sin(a);
         int hit = cell(ox + c * mm, oy + s * mm);
         clearRay(ox,oy,c,s,mm,hit,false);
-        if (hit >= 0)
+        if (hit >= 0 && hit != cellAt(x,y))
             vote(hit, 3, ox, oy);
     }
 

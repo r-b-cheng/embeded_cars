@@ -1365,6 +1365,7 @@ public final class MainActivity extends Activity {
             socket = null;
         }
         online = connecting = false;
+        java.util.Arrays.fill(grid.nearReturns, null);
         warningProbeDone = manualWarningSupported = false;
         proximityUntil = 0;
         if (hybrid != null && hybrid.open) hybrid.end();

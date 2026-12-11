@@ -104,6 +104,11 @@ final class MapView extends View {
         p.setColor(0xff035d61);
         c.drawPath(arrow, p);
         c.restore();
+        // A nearby reflector and the axle can share one 20 cm tile.
+        p.setColor(0xffba502e);
+        for (SonarWalls.Hit hit : grid.nearReturns)
+            if (hit != null && grid.cellAt(hit.x,hit.y)==grid.cellAt(grid.x,grid.y))
+                c.drawCircle(sx(hit.y),sy(hit.x),Math.max(3, Math.min(7, u/8)),p);
         if (grid.fixed() && showOrigin) drawOrigin(c, h);
         p.setTextAlign(Paint.Align.LEFT);
         p.setColor(0xff294849);
