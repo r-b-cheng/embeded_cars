@@ -8,6 +8,7 @@ import android.graphics.Paint;
 import android.net.Uri;
 import android.os.SystemClock;
 import android.widget.ImageView;
+import android.widget.TextView;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
@@ -60,6 +61,7 @@ final class HybridPanel {
             a.pilot.status="人工建图已开启 · 停稳约 4 秒采样";
             a.render();
             dialog.dismiss();
+            show(a);
         });
     }
     static void message(MainActivity a,String text){Toast.makeText(a,text,Toast.LENGTH_LONG).show();}
@@ -154,13 +156,22 @@ final class HybridPanel {
         ImageView image = new ImageView(a);
         image.setAdjustViewBounds(true);
         image.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        AlertDialog dialog = new AlertDialog.Builder(a).setView(image)
-            .setPositiveButton("关闭",null).create();
+        image.setContentDescription("实时混合概率地图");
+        LinearLayout body = new LinearLayout(a);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(a.dp(16),0,a.dp(16),0);
+        body.addView(image,new LinearLayout.LayoutParams(-1,a.dp(280)));
+        TextView caption = new TextView(a);
+        body.addView(caption);
+        AlertDialog dialog = new AlertDialog.Builder(a).setTitle("混合地图").setView(body)
+            .setPositiveButton("返回主屏",null).create();
         Runnable redraw = new Runnable() {
             public void run() {
                 if (!dialog.isShowing()) return;
                 image.setImageBitmap(bitmap(session));
-                dialog.setTitle(session.summary()+"\n5 cm/格 · 红障碍 · 白空闲 · 灰未知 · 绿关键帧轨迹");
+                String progress = session.map.views()==0 && session.open
+                    ? "等待第一帧有效回波 · 请停稳约 4 秒" : session.summary();
+                caption.setText(progress+"\n5 cm/格 · 蓝圈 起点 · 灰 未知 · 白 空闲 · 红 障碍 · 绿 轨迹");
                 if (session.open) image.postDelayed(this,1000);
             }
         };
@@ -185,6 +196,11 @@ final class HybridPanel {
             canvas.drawLine((float)((p[0]-r.origin[0])/Mapping.CELL),(float)(n-1-(p[1]-r.origin[1])/Mapping.CELL),
                 (float)((q[0]-r.origin[0])/Mapping.CELL),(float)(n-1-(q[1]-r.origin[1])/Mapping.CELL),paint);
         }
+        paint.setColor(0xff1e4a96);
+        paint.setStyle(Paint.Style.STROKE);
+        canvas.drawCircle((float)(-r.origin[0]/Mapping.CELL),
+            (float)(n-1+r.origin[1]/Mapping.CELL),2,paint);
+        paint.setStyle(Paint.Style.FILL);
         if(session.home!=null){
             double[] p=session.home;paint.setColor(0xff1e4a96);
             canvas.drawCircle((float)((p[0]-r.origin[0])/Mapping.CELL),(float)(n-1-(p[1]-r.origin[1])/Mapping.CELL),2,paint);
