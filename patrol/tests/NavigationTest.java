@@ -194,6 +194,60 @@ public final class NavigationTest {
         assert near.evidence[white]>=2;
     }
 
+    static void singleStationNearCells() {
+        for (int mm:new int[]{199,250,251}) {
+            Grid grid=new Grid();
+            int target=Grid.cell(200,0);
+            grid.evidence[target]=-8;
+            Frame first=parkedFront(1000,mm);
+            for(int i=0;i<12;i++) grid.accept(first);
+            grid.accept(parkedFront(1400,mm));
+            assert grid.evidence[target]==-8 : "two pings and repeated telemetry cannot flip white";
+            for(int i=0;i<10;i++) grid.accept(parkedFront(1800+i*400,mm));
+            if (mm<=250) assert grid.evidence[target]>=2 : "one close station marks obstacle";
+            else assert grid.evidence[target]==-8 : "farther hit still needs corroboration";
+        }
+
+        for (int distance:new int[]{199,250,251}) {
+            Grid grid=new Grid();
+            grid.accept(parkedFront(1000,-1)); // Anchor before moving to the test station.
+            grid.ray(200,300,-Math.PI/2,300);
+            grid.ray(200,500,-Math.PI/2,500);
+            int confirmed=Grid.cell(200,0);
+            int old=grid.evidence[confirmed];
+            assert old>=2;
+            for(int i=0;i<12;i++) {
+                Frame f=parkedFront(1400+i*400,730);
+                f.x=200-distance;
+                for(Frame.Ray ray:f.rays)ray.x=f.x;
+                grid.accept(f);
+                if(i<2) assert grid.evidence[confirmed]==old;
+            }
+            if(distance<=250) assert grid.evidence[confirmed]<0 : "same station clears a close corroborated cell";
+            else assert grid.evidence[confirmed]==old : "far corroborated cell is protected";
+        }
+
+        Grid field=new Grid();
+        int front=Grid.cell(200,0);
+        field.evidence[front]=-8;
+        for (int i=0;i<12;i++) {
+            Frame f=parkedFront(1000+500*i,199);
+            f.rays[1].mm=347; f.rays[2].mm=227;
+            field.accept(f);
+        }
+        assert field.evidence[front]>=2 : "oblique side rays must not erase a stable near front hit";
+        for (int i=0;i<12;i++) field.accept(parkedFront(7000+500*i,730));
+        assert field.evidence[front]<0 : "live hit protection expires when the obstacle moves";
+
+        // A confirmed finite wall at 20 cm uses the same gate as the occupancy grid.
+        Grid wall=new Grid(); wall.accept(parkedFront(1000,-1));
+        for(int y=-360;y<=360;y+=120)wall.accept(frame(0,y,0,2000+y,200,-1,-1));
+        int id=Grid.cell(200,0);
+        assert wall.evidence[id]>=2;
+        for(int i=0;i<12;i++)wall.accept(parkedFront(3000+400*i,730));
+        assert wall.evidence[id]<0 : "close stationary scans reopen the landmark tile";
+    }
+
     static void closeWallAtStop() {
         Grid grid=new Grid();
         Frame f=frame(0,0,0,3000,50,-1,-1);
@@ -768,6 +822,7 @@ public final class NavigationTest {
         parkedNearStopScan();
         closeWallAtStop();
         stationaryCorridor();
+        singleStationNearCells();
         stableWallAndTraversedCell();
         assert Frame.continuesUptime(13500, 15560, 2000);
         assert Frame.continuesUptime(0xffffff00L, 244, 500);

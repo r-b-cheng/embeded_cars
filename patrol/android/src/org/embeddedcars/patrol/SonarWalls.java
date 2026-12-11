@@ -131,7 +131,7 @@ final class SonarWalls {
     // Quarantine a ray BEFORE either its free cells or its obstacle endpoint are written.
     enum Treatment { HIT, FREE_PREFIX, HOLD }
 
-    Treatment classify(Hit h) {
+    Treatment classify(Hit h, boolean stablePass) {
         if(h.range<=0)return Treatment.HOLD;
         // Traverse every intersected cell, including short clips at a cell corner.
         double stepX=Grid.CELL/Math.abs(h.c), stepY=Grid.CELL/Math.abs(h.s);
@@ -154,13 +154,15 @@ final class SonarWalls {
             double extra=h.range-seg.intersection(h);
             if(Math.abs(extra)<80) { t.firstThrough=t.secondThrough=null; }
             if(extra<=RANGE_MARGIN)continue;
-            // Reopen only this tile after corroboration from three separate poses.
-            if(t.firstThrough==null || Math.hypot(h.x-t.firstThrough.x,h.y-t.firstThrough.y)>Grid.CELL) {
-                t.firstThrough=h; t.secondThrough=null; return Treatment.HOLD;
+            // Close, repeated through-echoes can reopen this tile at one station.
+            if (!stablePass || !Grid.closeCell(id,h.ox,h.oy)) {
+                if(t.firstThrough==null || Math.hypot(h.x-t.firstThrough.x,h.y-t.firstThrough.y)>Grid.CELL) {
+                    t.firstThrough=h; t.secondThrough=null; return Treatment.HOLD;
+                }
+                if(!h.independent(t.firstThrough))return Treatment.HOLD;
+                if(t.secondThrough==null){t.secondThrough=h;return Treatment.HOLD;}
+                if(!h.independent(t.secondThrough))return Treatment.HOLD;
             }
-            if(!h.independent(t.firstThrough))return Treatment.HOLD;
-            if(t.secondThrough==null){t.secondThrough=h;return Treatment.HOLD;}
-            if(!h.independent(t.secondThrough))return Treatment.HOLD;
             for(int k=0;k<t.byDirection.length;k++) if(t.byDirection[k]==seg)t.byDirection[k]=null;
             t.firstThrough=t.secondThrough=null;
             recent.removeIf(p->Grid.cell(p.x,p.y)==id);

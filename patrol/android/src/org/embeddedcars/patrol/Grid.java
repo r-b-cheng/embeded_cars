@@ -18,6 +18,7 @@ final class Grid {
     private final float[] contraryX = new float[N * N], contraryY = new float[N * N];
     final boolean[] visited = new boolean[N * N];
     private static final int INDEPENDENT_MM = 120;
+    static final int SINGLE_STATION_MM = 250;
     private static final int NEAR_MM = 1000;
     // A sparse record of endpoint witnesses. Only independent vehicle positions corroborate a block.
     static final class Witness {
@@ -28,6 +29,7 @@ final class Grid {
     final HashMap<Integer,Witness> obstacleViews = new HashMap<>();
     private final SonarWalls.Hit[] seriesStart = new SonarWalls.Hit[3];
     private final int[] seriesLength = new int[3];
+    private final int[] liveCloseCells = {-1,-1,-1};
     final SonarWalls.Hit[] nearReturns = new SonarWalls.Hit[3];
     private int previousCarCell = -1;
     final long[] seen = {-1, -1, -1};
@@ -155,9 +157,13 @@ final class Grid {
         heading = wrap(f.angle + Math.toDegrees(rotation));
         x = tx(f.x, f.y);
         y = ty(f.x, f.y);
-        boolean stationaryScan=mapping && !fixed() && f.full && f.parked() &&
+        boolean stopped=f.parked() || (f.state==2 && f.pwmL==0 && f.pwmR==0);
+        boolean stationaryScan=mapping && !fixed() && f.full && stopped &&
             f.sonarEnabled && f.servoMode==0 && f.centerSpeed==0 && f.leftRpm10==0 && f.rightRpm10==0;
-        if (!stationaryScan) Arrays.fill(seriesLength,0);
+        if (!stationaryScan) {
+            Arrays.fill(seriesLength,0);
+            Arrays.fill(liveCloseCells,-1);
+        }
         if (!mapping) {
             Arrays.fill(nearReturns, null);
             markCarCell();
@@ -185,30 +191,25 @@ final class Grid {
                 (f.full && Integer.compareUnsigned((int)(f.boardMs-r.stamp+10),1510)>0)) {
                 nearReturns[i]=null;
                 seriesLength[i]=0;
+                liveCloseCells[i]=-1;
                 continue;
             }
             if(r.stamp==seen[i])continue;
             long interval=(r.stamp-seen[i]) & 0xffffffffL;
             seen[i]=r.stamp;
             nearReturns[i]=null;
+            liveCloseCells[i]=-1;
             SonarWalls.Hit h=new SonarWalls.Hit(tx(r.x,r.y),ty(r.x,r.y),Math.toRadians(r.angle)+rotation,r.mm);
-            SonarWalls.Treatment treatment=walls.classify(h);
+            if (stationaryScan) stablePass[i]=repeatScan(i,h,interval);
+            SonarWalls.Treatment treatment=walls.classify(h,stablePass[i]);
             if (treatment==SonarWalls.Treatment.HIT) {
                 hits[i]=h;
-                if (stationaryScan && h.range<=SonarWalls.WIDE_ECHO_RANGE) {
-                    SonarWalls.Hit start=seriesStart[i];
-                    if (seriesLength[i]==0 || interval>1500 || Math.hypot(h.ox-start.ox,h.oy-start.oy)>20 ||
-                        Math.abs(h.range-start.range)>50 || h.c*start.c+h.s*start.s<Math.cos(Math.toRadians(3))) {
-                        seriesStart[i]=h;
-                        seriesLength[i]=0;
-                    }
-                    seriesLength[i]=Math.min(3,seriesLength[i]+1);
-                    stablePass[i]=seriesLength[i]>=3;
-                } else seriesLength[i]=0;
-            } else {
-                seriesLength[i]=0;
-                if (treatment==SonarWalls.Treatment.FREE_PREFIX)
-                    clearRay(h.ox,h.oy,h.c,h.s,Math.min(r.mm-CELL,5*CELL),-1,true,false,-1);
+                if (stablePass[i] && h.range<=SINGLE_STATION_MM) liveCloseCells[i]=cell(h.x,h.y);
+            } else if(treatment==SonarWalls.Treatment.FREE_PREFIX) {
+                clearRay(h.ox,h.oy,h.c,h.s,Math.min(r.mm-CELL,5*CELL),-1,true,stablePass[i],-1);
+            } else if (stablePass[i]) {
+                // A disputed distant wall cannot invalidate the verified close prefix.
+                clearRay(h.ox,h.oy,h.c,h.s,SINGLE_STATION_MM,-1,true,true,-1);
             }
         }
         double beforeX=dx, beforeY=dy;
@@ -226,11 +227,28 @@ final class Grid {
             if(dx!=beforeX || dy!=beforeY)
                 h=new SonarWalls.Hit(tx(r.x,r.y),ty(r.x,r.y),a,r.mm);
             ray(h.ox,h.oy,a,r.mm,stablePass[i]);
-            if (r.mm<=cellMm && cellAt(h.x,h.y)==cellAt(x,y))
+            if (r.mm<=SINGLE_STATION_MM && cellAt(h.x,h.y)==cellAt(x,y))
                 nearReturns[i]=h;
             walls.observe(h);
         }
         markCarCell();
+    }
+
+    private boolean repeatScan(int sector,SonarWalls.Hit hit,long interval) {
+        SonarWalls.Hit start=seriesStart[sector];
+        if (seriesLength[sector]==0 || interval>1500 || Math.hypot(hit.ox-start.ox,hit.oy-start.oy)>20 ||
+            Math.abs(hit.range-start.range)>50 || hit.c*start.c+hit.s*start.s<Math.cos(Math.toRadians(3)) ||
+            (hit.range<=SINGLE_STATION_MM)!=(start.range<=SINGLE_STATION_MM) ||
+            (hit.range<=SINGLE_STATION_MM && cell(hit.x,hit.y)!=cell(start.x,start.y))) {
+            seriesStart[sector]=hit;
+            seriesLength[sector]=0;
+        }
+        seriesLength[sector]=Math.min(3,seriesLength[sector]+1);
+        return seriesLength[sector]>=3;
+    }
+
+    static boolean closeCell(int id,double ox,double oy) {
+        return id>=0 && Math.hypot(xOf(id)-ox,yOf(id)-oy)<=SINGLE_STATION_MM;
     }
 
     private void markCarCell() {
@@ -254,10 +272,9 @@ final class Grid {
             obstacleViews.put(id,CORROBORATED);
     }
 
-    private void vote(int id, int change, double ox, double oy, boolean stablePass) {
+    private void vote(int id, int change, double ox, double oy, boolean singleStationVote) {
         int old = evidence[id];
-        boolean protectedBlock = old>=2 && (!stablePass || obstacleViews.get(id)==CORROBORATED);
-        boolean conflicts = (change<0 && protectedBlock) || (change>0 && old<0);
+        boolean conflicts = !singleStationVote && ((change<0 && old>=2) || (change>0 && old<0));
         if (change>0) noteHit(id,ox,oy);
         if (conflicts) {
             byte sign = (byte)Integer.signum(change);
@@ -320,7 +337,7 @@ final class Grid {
         int hit = cell(ox + c * mm, oy + s * mm);
         clearRay(ox,oy,c,s,mm,hit,false,stablePass,mm<=NEAR_MM ? -2 : -1);
         if (hit >= 0 && hit != cellAt(x,y))
-            vote(hit, mm<=NEAR_MM ? 3 : mm<=SonarWalls.WIDE_ECHO_RANGE ? 2 : 1, ox, oy, false);
+            vote(hit, mm<=NEAR_MM ? 3 : mm<=SonarWalls.WIDE_ECHO_RANGE ? 2 : 1, ox, oy, stablePass && mm<=SINGLE_STATION_MM);
     }
 
     private void clearRay(double ox,double oy,double c,double s,int mm,int hit,boolean provisional,boolean stablePass,int weight) {
@@ -328,8 +345,13 @@ final class Grid {
         for(int d=0;d<mm;d+=CELL/3){
             int id=cell(ox+c*d,oy+s*d);
             if(id<0 || id==last || id==hit)continue;
-            if(provisional && evidence[id]>0)break;
-            vote(id, weight, ox, oy, stablePass);
+            // An oblique pass through part of a coarse tile cannot erase a fresh close endpoint there.
+            if (id==liveCloseCells[0] || id==liveCloseCells[1] || id==liveCloseCells[2]) continue;
+            boolean local=stablePass && closeCell(id,ox,oy);
+            if(provisional && evidence[id]>0 && !local)break;
+            boolean suspectPass=stablePass && !provisional && mm<=SonarWalls.WIDE_ECHO_RANGE &&
+                obstacleViews.get(id)!=CORROBORATED;
+            vote(id, weight, ox, oy, local || suspectPass);
             last=id;
         }
     }
