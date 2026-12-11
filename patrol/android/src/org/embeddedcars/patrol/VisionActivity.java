@@ -55,7 +55,7 @@ import javax.microedition.khronos.opengles.GL10;
 public final class VisionActivity extends Activity {
     private static final String TAG = "PatrolVision";
     private static final int CAMERA_REQUEST = 1;
-    private static final int ORIGIN_CELL = Grid.cell(0, 0);
+    private static final int ORIGIN_CELL = Grid.referenceCell(0, 0);
     private static final float[] START_PROBES = {0, 0, .055f, 0, -.055f, 0, 0, .055f, 0, -.055f};
     private static final int MAX_PROBES = 64 + START_PROBES.length / 2;
     private static final float[] TEXTURE_CORNERS = {0, 0, 1, 0, 0, 1};
@@ -120,7 +120,7 @@ public final class VisionActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         baseMap = getIntent().getByteArrayExtra(BASE_MAP);
-        if (baseMap != null && baseMap.length != Grid.N * Grid.N) {
+        if (baseMap != null && baseMap.length != Grid.REFERENCE_N * Grid.REFERENCE_N) {
             finish();
             return;
         }
@@ -159,7 +159,7 @@ public final class VisionActivity extends Activity {
         cameraView.addView(marks);
         page.addView(cameraView, new LinearLayout.LayoutParams(-1, 0, 3));
         map = new MapView(this);
-        map.grid = new Grid();
+        map.grid = Grid.referenceGrid();
         map.grid.visionReference = true;
         map.showOrigin = baseMap != null;
         map.pilot = new Pilot();
@@ -395,7 +395,7 @@ public final class VisionActivity extends Activity {
     }
 
     private static boolean canNavigate(byte[] cells) {
-        return cells != null && Grid.visualStartReady(cells, Grid.cell(0, 0));
+        return cells != null && Grid.visualStartReady(cells, Grid.referenceCell(0, 0),Grid.REFERENCE_N);
     }
 
     private final class MarkOverlay extends View {

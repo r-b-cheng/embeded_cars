@@ -5,10 +5,13 @@ import java.util.HashMap;
 
 /** Finite sonar wall segments in the live map's coordinate system (mm). */
 final class SonarWalls {
+    private final Grid grid;
+    SonarWalls(Grid grid) { this.grid=grid; }
+
     private static final int MAX_STEP = 240, MIN_BASELINE = 75;
-    private static final int RANGE_MARGIN = Grid.CELL;
-    // A 15-degree half-cone spans over four grid cells across at this range.
-    static final double WIDE_ECHO_RANGE = 2*Grid.CELL / Math.sin(Math.toRadians(15));
+    private static final int RANGE_MARGIN = 200;
+    // Beyond this range a 15-degree half-cone is about 80 cm wide.
+    static final double WIDE_ECHO_RANGE = 400.0 / Math.sin(Math.toRadians(15));
     private final ArrayDeque<Hit> recent = new ArrayDeque<>();
     private final HashMap<Integer, Tile> tiles = new HashMap<>();
     private final HashMap<Integer, Hit> farCandidates = new HashMap<>();
@@ -71,14 +74,14 @@ final class SonarWalls {
     // A wall requires three collinear endpoints, observed from three separate
     // viewpoints. No pair of consecutive supports may span a doorway-sized gap.
     void observe(Hit h) {
-        if (h.range > 2000 || Grid.cell(h.x,h.y)<0) return;
+        if (h.range > 2000 || grid.cellAt(h.x,h.y)<0) return;
         for (Hit a : recent)
             if (!h.independent(a) && Math.hypot(h.x-a.x,h.y-a.y)<50) return;
         Segment best = null;
         for (Hit a : recent) {
             if (!h.independent(a)) continue;
             double span = Math.hypot(h.x-a.x,h.y-a.y);
-            if (span < Grid.CELL || span > 2*MAX_STEP || (best!=null && span<=best.length)) continue;
+            if (span < 200 || span > 2*MAX_STEP || (best!=null && span<=best.length)) continue;
             Segment candidate = new Segment(a,h);
             if (Math.abs(candidate.incidence(a))<.55 || Math.abs(candidate.incidence(h))<.55) continue;
             for (Hit b : recent) {
@@ -100,7 +103,7 @@ final class SonarWalls {
         int steps=(int)Math.ceil(wall.length/40);
         for (int i=0;i<=steps;i++) {
             double u=wall.length*i/steps;
-            int id=Grid.cell(wall.x+wall.tx*u,wall.y+wall.ty*u);
+            int id=grid.cellAt(wall.x+wall.tx*u,wall.y+wall.ty*u);
             if (id<0) continue;
             Tile t=tiles.get(id);
             if (t==null) { t=new Tile(); tiles.put(id,t); }
@@ -112,7 +115,7 @@ final class SonarWalls {
 
     void clearTraversedTile(int id) {
         tiles.remove(id);
-        recent.removeIf(p -> Grid.cell(p.x,p.y)==id);
+        recent.removeIf(p -> grid.cellAt(p.x,p.y)==id);
         farCandidates.remove(id);
     }
 
@@ -121,7 +124,7 @@ final class SonarWalls {
         double best=Double.POSITIVE_INFINITY;
         for(Segment seg:tile.byDirection) if(seg!=null) {
             double d=seg.intersection(h);
-            if(d>0 && d<best && Grid.cell(h.ox+d*h.c,h.oy+d*h.s)==id) {
+            if(d>0 && d<best && grid.cellAt(h.ox+d*h.c,h.oy+d*h.s)==id) {
                 nearest=seg; best=d;
             }
         }
@@ -134,16 +137,16 @@ final class SonarWalls {
     Treatment classify(Hit h, boolean stablePass) {
         if(h.range<=0)return Treatment.HOLD;
         // Traverse every intersected cell, including short clips at a cell corner.
-        double stepX=Grid.CELL/Math.abs(h.c), stepY=Grid.CELL/Math.abs(h.s);
-        double edgeX=(Math.round(h.ox/Grid.CELL)+Math.copySign(.5,h.c))*Grid.CELL;
-        double edgeY=(Math.round(h.oy/Grid.CELL)+Math.copySign(.5,h.s))*Grid.CELL;
+        double stepX=grid.cellMm/Math.abs(h.c), stepY=grid.cellMm/Math.abs(h.s);
+        double edgeX=grid.centerX+(Math.round((h.ox-grid.centerX)/grid.cellMm)+Math.copySign(.5,h.c))*grid.cellMm;
+        double edgeY=grid.centerY+(Math.round((h.oy-grid.centerY)/grid.cellMm)+Math.copySign(.5,h.s))*grid.cellMm;
         double nextX=h.c==0?Double.POSITIVE_INFINITY:(edgeX-h.ox)/h.c;
         double nextY=h.s==0?Double.POSITIVE_INFINITY:(edgeY-h.oy)/h.s;
         double start=0;
         while(start<h.range){
             double end=Math.min(h.range,Math.min(nextX,nextY));
             double mid=(start+end)*.5;
-            int id=Grid.cell(h.ox+mid*h.c,h.oy+mid*h.s);
+            int id=grid.cellAt(h.ox+mid*h.c,h.oy+mid*h.s);
             start=end;
             if(nextX<=end)nextX+=stepX;
             if(nextY<=end)nextY+=stepY;
@@ -155,8 +158,8 @@ final class SonarWalls {
             if(Math.abs(extra)<80) { t.firstThrough=t.secondThrough=null; }
             if(extra<=RANGE_MARGIN)continue;
             // Close, repeated through-echoes can reopen this tile at one station.
-            if (!stablePass || !Grid.closeCell(id,h.ox,h.oy)) {
-                if(t.firstThrough==null || Math.hypot(h.x-t.firstThrough.x,h.y-t.firstThrough.y)>Grid.CELL) {
+            if (!stablePass || !grid.closeCell(id,h.ox,h.oy)) {
+                if(t.firstThrough==null || Math.hypot(h.x-t.firstThrough.x,h.y-t.firstThrough.y)>200) {
                     t.firstThrough=h; t.secondThrough=null; return Treatment.HOLD;
                 }
                 if(!h.independent(t.firstThrough))return Treatment.HOLD;
@@ -165,11 +168,11 @@ final class SonarWalls {
             }
             for(int k=0;k<t.byDirection.length;k++) if(t.byDirection[k]==seg)t.byDirection[k]=null;
             t.firstThrough=t.secondThrough=null;
-            recent.removeIf(p->Grid.cell(p.x,p.y)==id);
+            recent.removeIf(p->grid.cellAt(p.x,p.y)==id);
         }
         // Sparse far echoes may belong to a different reflector in the ultrasonic fan.
         if(h.range>WIDE_ECHO_RANGE) {
-            int id=Grid.cell(h.x,h.y);
+            int id=grid.cellAt(h.x,h.y);
             if(id<0)return Treatment.FREE_PREFIX;
             Hit prior=farCandidates.get(id);
             if(!farCandidates.containsKey(id)){farCandidates.put(id,h);return Treatment.FREE_PREFIX;}
@@ -185,8 +188,9 @@ final class SonarWalls {
         if(h.range<180 || h.range>2000)return null;
         Segment best=null;
         double bestError=100; // Sub-cell correction only.
-        for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
-            int id=Grid.cell(h.x+i*Grid.CELL,h.y+j*Grid.CELL);
+        int radius=(int)Math.ceil(200.0/grid.cellMm);
+        for(int i=-radius;i<=radius;i++)for(int j=-radius;j<=radius;j++){
+            int id=grid.cellAt(h.x+i*grid.cellMm,h.y+j*grid.cellMm);
             Tile t=tiles.get(id);
             if(t==null || t.firstThrough!=null)continue;
             Segment seg=intersectionInTile(t,id,h);

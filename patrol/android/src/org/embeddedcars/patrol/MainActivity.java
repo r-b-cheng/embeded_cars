@@ -1452,23 +1452,19 @@ public final class MainActivity extends Activity {
         final double x = grid.x, y = grid.y, heading = grid.heading;
         final AtomicFile destination = file;
         java.util.Map<Integer,Grid.Witness> views = new java.util.HashMap<>(grid.obstacleViews);
-        mapWrites.execute(() -> saveMap(destination,x,y,heading,evidence,views));
+        final int cx=grid.centerX, cy=grid.centerY;
+        mapWrites.execute(() -> saveMap(destination,x,y,heading,evidence,views,cx,cy));
     }
     static boolean saveMap(AtomicFile file,double x,double y,double heading,byte[] evidence) {
-        return saveMap(file,x,y,heading,evidence,null);
+        return saveMap(file,x,y,heading,evidence,null,0,0);
     }
     private static boolean saveMap(AtomicFile file,double x,double y,double heading,byte[] evidence,
-                                   java.util.Map<Integer,Grid.Witness> views) {
+                                   java.util.Map<Integer,Grid.Witness> views,int cx,int cy) {
         FileOutputStream fos = null;
         try {
             fos = file.startWrite();
             DataOutputStream out = new DataOutputStream(fos);
-            out.writeInt(Grid.N);
-            out.writeDouble(x);
-            out.writeDouble(y);
-            out.writeDouble(heading);
-            out.write(evidence);
-            if (views!=null) Grid.writeWitnesses(out,views);
+            Grid.writeSaved(out,x,y,heading,evidence,views,cx,cy);
             out.flush();
             file.finishWrite(fos);
             return true;
@@ -1492,21 +1488,18 @@ public final class MainActivity extends Activity {
     }
 
     static Grid readMap(AtomicFile source) throws IOException {
+        return readMap(source,true);
+    }
+
+    private static Grid readMap(AtomicFile source,boolean vision) throws IOException {
         try (DataInputStream in = new DataInputStream(source.openRead())) {
-            if (in.readInt() != Grid.N) throw new IOException("Map grid size mismatch");
-            Grid loaded = new Grid();
-            loaded.x = in.readDouble();
-            loaded.y = in.readDouble();
-            loaded.heading = in.readDouble();
-            in.readFully(loaded.evidence);
-            loaded.readWitnesses(in);
-            return loaded;
+            return Grid.readSaved(in,vision);
         }
     }
 
     boolean loadMap(AtomicFile source, boolean vision) {
         try {
-            Grid loaded = readMap(source);
+            Grid loaded = readMap(source,vision);
             loaded.visionReference = vision;
             if (vision) loaded.fix = "视觉地图 · 里程定位";
             grid = loaded;

@@ -9,7 +9,6 @@ final class Pilot {
     private static final int FRONT_DETOUR_MM = 480, DETOUR_SIDE_GAP_MM = 75, DETOUR_FORWARD_MARGIN_MM = 125;
     private static final int STRAIGHT_LOOKAHEAD_MM = 800;
     private static final int MANUAL_ARRIVAL_MM = 55, MANUAL_DRIVE_RADIUS_MM = 100;
-    private static final int[] DIRECTIONS = {Grid.N, 1, -Grid.N, -1};
     enum Mode { IDLE, ROUTE, SURVEY, EXPLORE }
     Mode mode = Mode.IDLE;
     final ArrayList<Integer> goals = new ArrayList<>(), path = new ArrayList<>();
@@ -431,7 +430,8 @@ final class Pilot {
             return route;
         }
         // Each arrival direction has different clearance requirements at the next corner.
-        int first = g.evidence.length * DIRECTIONS.length;
+        int[] directions={g.size,1,-g.size,-1};
+        int first = g.evidence.length * directions.length;
         int[] parent = new int[first + 1], queue = new int[first + 1];
         Arrays.fill(parent, -1);
         int head = 0, tail = 1;
@@ -439,20 +439,20 @@ final class Pilot {
         while (head < tail) {
             int state = queue[head++];
             boolean initial = state == first;
-            int cell = initial ? start : state / DIRECTIONS.length;
+            int cell = initial ? start : state / directions.length;
             if (cell == target) {
-                for (int step = state; step != first; step = parent[step]) route.add(step / DIRECTIONS.length);
+                for (int step = state; step != first; step = parent[step]) route.add(step / directions.length);
                 Collections.reverse(route);
                 break;
             }
             double x = initial ? g.x : g.worldX(cell), y = initial ? g.y : g.worldY(cell);
-            for (int dir = 0; dir < DIRECTIONS.length; dir++) {
-                int next = cell + DIRECTIONS[dir];
-                if (!g.passable(next) || Math.abs(next % Grid.N - cell % Grid.N) > 1) continue;
-                int candidate = next * DIRECTIONS.length + dir;
+            for (int dir = 0; dir < directions.length; dir++) {
+                int next = cell + directions[dir];
+                if (!g.passable(next) || Math.abs(next % g.size - cell % g.size) > 1) continue;
+                int candidate = next * directions.length + dir;
                 if (parent[candidate] >= 0) continue;
                 double angle = Math.toDegrees(Math.atan2(g.worldY(next) - y, g.worldX(next) - x));
-                boolean turn = initial ? Math.abs(Grid.wrap(angle - g.heading)) > 17 : state % DIRECTIONS.length != dir;
+                boolean turn = initial ? Math.abs(Grid.wrap(angle - g.heading)) > 17 : state % directions.length != dir;
                 if (turn && !g.clearFootprint(x, y, turnRadius)) continue;
                 if (!manualApproach(g, x, y, next)) continue;
                 queue[tail++] = candidate;

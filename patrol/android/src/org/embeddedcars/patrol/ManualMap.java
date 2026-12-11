@@ -27,8 +27,8 @@ final class ManualMap {
         JSONObject root = new JSONObject(new String(data, StandardCharsets.UTF_8));
         if (!Integer.valueOf(1).equals(root.get("version"))) throw new JSONException("Unknown map version");
         int size = number(root.get("cell_mm"), 100, 10000);
-        int rows = number(root.get("rows"), 1, Grid.MID);
-        int columns = number(root.get("columns"), 1, Grid.MID);
+        int rows = number(root.get("rows"), 1, Grid.REFERENCE_N/2);
+        int columns = number(root.get("columns"), 1, Grid.REFERENCE_N/2);
         JSONObject start = root.getJSONObject("start");
         int row = number(start.get("row"), 1, rows);
         int column = number(start.get("column"), 1, columns);

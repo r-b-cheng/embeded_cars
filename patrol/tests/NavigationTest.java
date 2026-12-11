@@ -57,9 +57,9 @@ public final class NavigationTest {
         for(int i=-3;i<=3;i++)crossing.accept(frame(0,120*i,0,10+i,1000,-1,-1));
         int predicted=Grid.cell(400,0);
         crossing.evidence[predicted]=8;
-        crossing.accept(frame(305,0,0,20,750,-1,-1));
-        assert Grid.cell(crossing.x,crossing.y)==Grid.cell(200,0);
-        assert crossing.visited[Grid.cell(200,0)] && !crossing.visited[predicted];
+        crossing.accept(frame(355,0,0,20,700,-1,-1));
+        assert Grid.cell(crossing.x,crossing.y)==Grid.cell(300,0);
+        assert crossing.visited[Grid.cell(300,0)] && !crossing.visited[predicted];
         assert crossing.evidence[predicted]>=2;
 
         // A second independent landmark can constrain the orthogonal direction.
@@ -108,11 +108,11 @@ public final class NavigationTest {
         f.applied = "S";
         f.boardMs = 1000;
         grid.accept(f, true, false);
-        assert grid.cellMm == 200;
+        assert grid.cellMm == 100;
         assert grid.evidence[Grid.cell(600, 0)] < 0 && !grid.visited[Grid.cell(600, 0)];
         assert grid.evidence[Grid.cell(1000, 0)] >= 2;
         assert grid.evidence[Grid.cell(400, 200)] < 0;
-        assert grid.evidence[Grid.cell(600, 400)] >= 2;
+        assert grid.evidence[Grid.cell(700, 500)] >= 2;
         assert grid.evidence[Grid.cell(600, -400)] == 0;
         f.rays[0].mm = 600;
         f.boardMs = 4000;
@@ -170,7 +170,7 @@ public final class NavigationTest {
         for(int i=0;i<8;i++)g.accept(parkedFront(4400+200*i,730));
         assert g.evidence[single]<0 && g.evidence[oldMapBlock]<0;
         assert g.evidence[confirmed]==c && c>=2;
-        assert g.evidence[Grid.cell(800,0)]>=2;
+        assert g.evidence[Grid.cell(730,0)]>=2;
 
         ByteArrayOutputStream bytes=new ByteArrayOutputStream();
         Grid.writeWitnesses(new DataOutputStream(bytes),g.obstacleViews);
@@ -197,7 +197,7 @@ public final class NavigationTest {
     static void singleStationNearCells() {
         for (int mm:new int[]{199,250,251}) {
             Grid grid=new Grid();
-            int target=Grid.cell(200,0);
+            int target=Grid.cell(mm,0);
             grid.evidence[target]=-8;
             Frame first=parkedFront(1000,mm);
             for(int i=0;i<12;i++) grid.accept(first);
@@ -248,14 +248,59 @@ public final class NavigationTest {
         assert wall.evidence[id]<0 : "close stationary scans reopen the landmark tile";
     }
 
+    static void fineGridMigrationAndJitter() throws IOException {
+        Grid old=Grid.referenceGrid();
+        int wall=old.cellAt(-400,600), boundary=old.cellAt(20000,-20000);
+        old.evidence[wall]=8;
+        old.evidence[boundary]=-6;
+        old.obstacleViews.put(wall,new Grid.Witness(100,200));
+        ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+        DataOutputStream out=new DataOutputStream(bytes);
+        out.writeInt(201); out.writeDouble(247); out.writeDouble(-318); out.writeDouble(37);
+        out.write(old.evidence);
+        Grid.writeWitnesses(out,old.obstacleViews);
+        byte[] legacy=bytes.toByteArray();
+        Grid fine=Grid.readSaved(new DataInputStream(new ByteArrayInputStream(legacy)),false);
+        assert fine.cellMm==100 && fine.x==247 && fine.y==-318 && fine.heading==37;
+        for(int dx:new int[]{-50,50}) for(int dy:new int[]{-50,50}) {
+            int child=fine.cellAt(-400+dx,600+dy);
+            assert fine.evidence[child]==8 && fine.obstacleViews.get(child).x==100;
+            assert fine.worldX(child)==-400+dx && fine.worldY(child)==600+dy;
+            assert fine.evidence[fine.cellAt(20000+dx,-20000+dy)]==-6;
+        }
+        assert fine.evidence[fine.cellAt(-400,700)]==0;
+        bytes.reset();
+        Grid.writeSaved(out,fine.x,fine.y,fine.heading,fine.evidence,fine.obstacleViews,fine.centerX,fine.centerY);
+        Grid restored=Grid.readSaved(new DataInputStream(new ByteArrayInputStream(bytes.toByteArray())),false);
+        assert Arrays.equals(fine.evidence,restored.evidence) && restored.centerX==-50 && restored.centerY==-50;
+        assert restored.obstacleViews.size()==4 && restored.restarted().cellAt(20000,-20000)==fine.cellAt(20000,-20000);
+        Grid vision=Grid.readSaved(new DataInputStream(new ByteArrayInputStream(legacy)),true);
+        assert vision.size==201 && vision.cellMm==200 && Arrays.equals(old.evidence,vision.evidence);
+        for(int x:new int[]{-20000,0,20000}) assert fine.cellAt(x,x)>=0;
+
+        Grid g=new Grid();
+        int first=g.cellAt(149,0), adjacent=g.cellAt(151,0);
+        assert first!=adjacent;
+        g.evidence[first]=g.evidence[adjacent]=-8;
+        for(int i=0;i<16;i++) {
+            g.accept(parkedFront(1000+i*400,i%2==0 ? 149 : 151));
+            assert g.evidence[adjacent]<0 : "jitter over a tile boundary must not paint a second wall";
+            if(i>=6) assert g.evidence[first]>=2 : "edge jitter must not reset close-range confirmation";
+        }
+        for(int i=0;i<10;i++) g.accept(parkedFront(8000+i*400,175));
+        assert g.evidence[adjacent]>=2 && g.evidence[first]<0 : "a real displacement must move the endpoint";
+        for(int i=0;i<16;i++)fine.accept(parkedFront(1000+i*400,i%2==0 ? 199 : 201));
+        assert fine.evidence[fine.cellAt(199,0)]>=2 && fine.evidence[fine.cellAt(201,0)]<2;
+    }
+
     static void closeWallAtStop() {
         Grid grid=new Grid();
-        Frame f=frame(0,0,0,3000,50,-1,-1);
+        Frame f=frame(0,0,0,3000,49,-1,-1);
         f.full=f.sonarEnabled=f.sonarStopOnly=true;
         f.state=2; f.applied="S"; f.boardMs=3000;
         grid.accept(f,true,false);
         int here=Grid.cell(0,0);
-        assert grid.nearReturns[0]!=null && grid.nearReturns[0].x==50;
+        assert grid.nearReturns[0]!=null && grid.nearReturns[0].x==49;
         assert grid.evidence[here]<0 && grid.evidence[Grid.cell(200,0)]==0;
         f.rays[1].mm=1000;
         f.rays[1].stamp=++f.boardMs;
@@ -269,12 +314,12 @@ public final class NavigationTest {
         Grid g = new Grid();
         int origin = Grid.cell(0, 0), goal = Grid.cell(2000, 0);
         assert g.plan(origin, goal, false, false).isEmpty();
-        for (int x = -400; x <= 2400; x += 200)
-            for (int y = -1000; y <= 1000; y += 200) g.evidence[Grid.cell(x, y)] = -5;
+        for (int x = -400; x <= 2400; x += Grid.CELL)
+            for (int y = -1000; y <= 1000; y += Grid.CELL) g.evidence[Grid.cell(x, y)] = -5;
         g.evidence[Grid.cell(1000, 0)] = 8;
         List<Integer> route = g.plan(origin, goal, false, false);
         assert !route.isEmpty() && route.get(route.size() - 1) == goal;
-        assert route.stream().anyMatch(p -> Math.abs(Grid.yOf(p)) >= 400);
+        assert route.stream().anyMatch(p -> Math.abs(g.worldY(p)) >= 300);
         for (int id : route) assert g.clear(id);
         int frontier = g.plan(origin, -1, true, false).get(0);
         assert g.clear(frontier);
@@ -423,9 +468,9 @@ public final class NavigationTest {
         p.start(Pilot.Mode.EXPLORE, g, 1);
         assert p.step(g, f, 10) == 'S'; // Unknown ground.
         g.accept(f);
-        assert g.plan(Grid.cell(0,0), -1, true, false).equals(Collections.singletonList(Grid.cell(200,0)));
+        assert g.plan(Grid.cell(0,0), -1, true, false).equals(Collections.singletonList(Grid.cell(100,0)));
         assert p.step(g, f, 20) == 'F';
-        assert p.wireCommand(g, 'F').equals("G 200 0");
+        assert p.wireCommand(g, 'F').equals("G 100 0");
         p.path.clear();
         g.evidence[Grid.cell(200, 200)] = 5;
         assert p.step(g, f, 30) == 'S'; // Obstacle adjacent to the proposed cell.
@@ -573,7 +618,7 @@ public final class NavigationTest {
     static void visualMapping() {
         VisionGrid survey = new VisionGrid();
         VisionGrid.Basis facing = new VisionGrid.Basis(2, .1f, 3, 2, 2);
-        int origin = Grid.cell(0, 0), ahead = Grid.cell(200, 0), left = Grid.cell(200, 200);
+        int origin = Grid.referenceCell(0, 0), ahead = Grid.referenceCell(200, 0), left = Grid.referenceCell(200, 200);
         assert facing.cell(1.8f, 2.8f) == left;
         for (int i = 0; i < 2; ++i) {
             survey.observe(facing, 2, .10f, 3, 255);
@@ -585,7 +630,7 @@ public final class NavigationTest {
         }
         byte[] cells = survey.snapshot();
         assert cells[origin] < 0 && cells[ahead] < 0 && cells[left] < 0;
-        assert cells[Grid.cell(200, -400)] == 0;
+        assert cells[Grid.referenceCell(200, -400)] == 0;
         survey.observe(facing, 1.8f, .22f, 2.8f, 255);
         survey.observe(facing, 1.8f, .22f, 2.8f, 255);
         survey.finishFrame();
@@ -628,8 +673,8 @@ public final class NavigationTest {
         }
         byte[] tentative = preview.snapshot();
         assert tentative[origin] == Grid.VISUAL_PREVIEW && tentative[ahead] == Grid.VISUAL_PREVIEW;
-        assert !Grid.visualStartReady(tentative, origin);
-        Grid draft = new Grid();
+        assert !Grid.visualStartReady(tentative, origin,Grid.REFERENCE_N);
+        Grid draft = Grid.referenceGrid();
         draft.visionReference = true;
         System.arraycopy(tentative, 0, draft.evidence, 0, tentative.length);
         assert !draft.passable(ahead) && draft.plan(origin, ahead, false, false).isEmpty();
@@ -638,7 +683,7 @@ public final class NavigationTest {
         draftPilot.start(Pilot.Mode.ROUTE, draft, 5);
         assert draftPilot.mode == Pilot.Mode.IDLE;
 
-        Grid g = new Grid();
+        Grid g = Grid.referenceGrid();
         g.visionReference = true;
         System.arraycopy(survey.snapshot(), 0, g.evidence, 0, g.evidence.length);
         g.accept(frame(1000, 500, 90, 1, 200, 1600, 1600));
@@ -647,19 +692,19 @@ public final class NavigationTest {
         assert g.waypoint(ahead).equals("G 1000 700");
         assert g.plan(origin, ahead, false, false, false).equals(Collections.singletonList(ahead));
         assert !g.clearTurn(200);
-        assert !g.passable(Grid.cell(400, 0));
+        assert !g.passable(Grid.referenceCell(400, 0));
 
         Pilot p = new Pilot();
-        p.goals.add(Grid.cell(800, 0));
+        p.goals.add(Grid.referenceCell(800, 0));
         p.start(Pilot.Mode.ROUTE, g, 10);
         assert p.step(g, frame(1000, 500, 90, 2, 2000, 2000, 2000), 20) == 'S';
         assert p.mode == Pilot.Mode.IDLE;
     }
 
     static void supplementVisualMap() {
-        int origin = Grid.cell(0, 0), ahead = Grid.cell(200, 0);
-        int left = Grid.cell(0, 200), far = Grid.cell(800, 0), blocked = Grid.cell(0, -200);
-        byte[] old = new byte[Grid.N * Grid.N];
+        int origin = Grid.referenceCell(0, 0), ahead = Grid.referenceCell(200, 0);
+        int left = Grid.referenceCell(0, 200), far = Grid.referenceCell(800, 0), blocked = Grid.referenceCell(0, -200);
+        byte[] old = new byte[Grid.REFERENCE_N * Grid.REFERENCE_N];
         old[origin] = 8;
         old[ahead] = -8;
         old[far] = Grid.VISUAL_PREVIEW;
@@ -690,7 +735,7 @@ public final class NavigationTest {
         }
         byte[] updated = supplement.snapshot();
         assert updated[left] < 0 && updated[ahead] == -8 && updated[far] == Grid.VISUAL_PREVIEW;
-        assert updated[blocked] >= 2 && Grid.visualStartReady(updated, origin);
+        assert updated[blocked] >= 2 && Grid.visualStartReady(updated, origin,Grid.REFERENCE_N);
         assert old[origin] == 8;
         supplement.observe(basis, .20f, .18f, 0, 255);
         supplement.finishFrame(.36f, 0);
@@ -702,13 +747,13 @@ public final class NavigationTest {
 
     static void validateDepthAgainstGround() {
         VisionGrid.Basis shortHeading = new VisionGrid.Basis(0, 0, 0, .25f, 0);
-        assert shortHeading.cell(.2f, 0) == Grid.cell(200, 0);
+        assert shortHeading.cell(.2f, 0) == Grid.referenceCell(200, 0);
         assert !VisionGrid.depthAgreesWithFloor(12, 8, 32392, 0);
         assert !VisionGrid.depthAgreesWithFloor(12, 0, 1, 4883);
         assert VisionGrid.depthAgreesWithFloor(12, 300, 30, 0);
         assert VisionGrid.depthAgreesWithFloor(0, 0, 100, 0);
         VisionGrid.Basis basis = new VisionGrid.Basis(0, 0, 0, 1, 0);
-        int origin = Grid.cell(0, 0), ahead = Grid.cell(200, 0);
+        int origin = Grid.referenceCell(0, 0), ahead = Grid.referenceCell(200, 0);
         VisionGrid survey = new VisionGrid();
         for (int i = 0; i < 4; i++) {
             survey.observePlane(basis, 0, 0, true, 0, 0);
@@ -719,12 +764,12 @@ public final class NavigationTest {
         for (int i = 0; i < 3; ++i) survey.observePlane(basis, .2f, 0, true, .15f * i, 0);
         assert survey.snapshot()[ahead] < 0;
         assert survey.confirmationViews(origin) == 1;
-        assert !Grid.visualStartReady(survey.snapshot(), origin);
+        assert !Grid.visualStartReady(survey.snapshot(), origin,Grid.REFERENCE_N);
         survey.observePlane(basis, 0, 0, true, .15f, 0);
         assert survey.snapshot()[origin] == Grid.VISUAL_PREVIEW;
         survey.observePlane(basis, 0, 0, true, .3f, 0);
         assert survey.snapshot()[origin] < 0;
-        assert Grid.visualStartReady(survey.snapshot(), origin);
+        assert Grid.visualStartReady(survey.snapshot(), origin,Grid.REFERENCE_N);
         survey.observe(basis, 0, .2f, 0, 255);
         survey.finishFrame(.30f, 0);
         assert survey.snapshot()[origin] == 0;
@@ -769,7 +814,7 @@ public final class NavigationTest {
 
         VisionGrid local = new VisionGrid();
         VisionGrid.Basis basis = new VisionGrid.Basis(0, 0, 0, 1, 0);
-        int origin = Grid.cell(0, 0);
+        int origin = Grid.referenceCell(0, 0);
         for (int view = 0; view < 3; ++view) {
             boolean confirmed = DepthAlignment.localFloorMatch(840, 855, 190, 1, .75f, 8, false);
             local.observePlane(basis, 0, 0, confirmed, view * .14f, 0);
@@ -823,6 +868,7 @@ public final class NavigationTest {
         closeWallAtStop();
         stationaryCorridor();
         singleStationNearCells();
+        fineGridMigrationAndJitter();
         stableWallAndTraversedCell();
         assert Frame.continuesUptime(13500, 15560, 2000);
         assert Frame.continuesUptime(0xffffff00L, 244, 500);

@@ -11,12 +11,14 @@ import java.util.Collections;
 
 /** World x = initial forward, y = initial left, all distances in mm. */
 final class Grid {
-    static final int N = 201, CELL = 200, MID = N / 2;
+    static final int N = 403, CELL = 100;
+    static final int REFERENCE_N = 201, REFERENCE_CELL = 200;
+    final int size, mid;
     static final byte VISUAL_PREVIEW = 1;
-    final byte[] evidence = new byte[N * N];
-    private final byte[] contrarySign = new byte[N * N];
-    private final float[] contraryX = new float[N * N], contraryY = new float[N * N];
-    final boolean[] visited = new boolean[N * N];
+    final byte[] evidence;
+    private final byte[] contrarySign;
+    private final float[] contraryX, contraryY;
+    final boolean[] visited;
     private static final int INDEPENDENT_MM = 120;
     static final int SINGLE_STATION_MM = 250;
     private static final int NEAR_MM = 1000;
@@ -29,6 +31,9 @@ final class Grid {
     final HashMap<Integer,Witness> obstacleViews = new HashMap<>();
     private final SonarWalls.Hit[] seriesStart = new SonarWalls.Hit[3];
     private final int[] seriesLength = new int[3];
+    // Keep a stationary reflector in its previous tile across up to 1 cm of edge jitter.
+    private static final int ENDPOINT_HYSTERESIS_MM = 10;
+    private final int[] endpointCells = {-1,-1,-1};
     private final int[] liveCloseCells = {-1,-1,-1};
     final SonarWalls.Hit[] nearReturns = new SonarWalls.Hit[3];
     private int previousCarCell = -1;
@@ -38,18 +43,34 @@ final class Grid {
     String fix = "轮速推算";
     private double keyX, keyY;
     private boolean anchored;
-    private final SonarWalls walls = new SonarWalls();
+    private final SonarWalls walls = new SonarWalls(this);
     boolean visionReference;
     final int cellMm, centerX, centerY;
     final int manualRows, manualColumns, startRow, startColumn;
     private final boolean[] manualBlocks;
 
     Grid() {
-        this(CELL, 0, 0, 0, 0, 0, 0, null);
+        this(N, CELL, 0, 0, 0, 0, 0, 0, null);
     }
 
     Grid(int cellMm, int rows, int columns, int startRow, int startColumn,
             int forwardOffset, int rightOffset, boolean[] blocks) {
+        this(REFERENCE_N,cellMm,rows,columns,startRow,startColumn,forwardOffset,rightOffset,blocks);
+    }
+
+    static Grid referenceGrid() {
+        return new Grid(REFERENCE_CELL,0,0,0,0,0,0,null);
+    }
+
+    private Grid(int size,int cellMm,int rows,int columns,int startRow,int startColumn,
+                 int forwardOffset,int rightOffset,boolean[] blocks) {
+        this.size=size;
+        mid=size/2;
+        evidence=new byte[size*size];
+        contrarySign=new byte[evidence.length];
+        contraryX=new float[evidence.length];
+        contraryY=new float[evidence.length];
+        visited=new boolean[evidence.length];
         this.cellMm = cellMm;
         manualRows = rows;
         manualColumns = columns;
@@ -71,7 +92,7 @@ final class Grid {
     boolean hasAnchor() { return anchored; }
 
     Grid restarted() {
-        Grid next = new Grid(cellMm, manualRows, manualColumns, startRow, startColumn,
+        Grid next = new Grid(size,cellMm, manualRows, manualColumns, startRow, startColumn,
             -centerX, centerY, manualBlocks);
         if (!manual()) {
             System.arraycopy(evidence, 0, next.evidence, 0, evidence.length);
@@ -106,26 +127,63 @@ final class Grid {
         }
     }
 
-    int tile(int row, int col) { return (MID + row - startRow) * N + MID + startColumn - col; }
-    int rowOf(int id) { return id / N - MID + startRow; }
-    int columnOf(int id) { return MID + startColumn - id % N; }
+    // 20 cm maps are centred on multiples of 200 mm. Shifting the new lattice
+    // half a fine tile places four 10 cm tile centres exactly inside each old tile.
+    private Grid refinePatrol() {
+        Grid fine=new Grid(N,CELL,0,0,0,0,50,-50,null);
+        fine.x=x; fine.y=y; fine.heading=heading;
+        for(int id=0;id<evidence.length;id++) {
+            Witness witness=obstacleViews.get(id);
+            if(evidence[id]==0 && witness==null) continue;
+            int first=fine.cellAt(worldX(id)-50,worldY(id)-50);
+            for(int a=0;a<2;a++) for(int b=0;b<2;b++) {
+                int child=first+a*fine.size+b;
+                fine.evidence[child]=evidence[id];
+                if(witness!=null) fine.obstacleViews.put(child,witness);
+            }
+        }
+        return fine;
+    }
 
-    static int cell(double x, double y) {
-        return index(x / CELL, y / CELL);
+    static void writeSaved(DataOutputStream out,double x,double y,double heading,byte[] cells,
+                           Map<Integer,Witness> views,int cx,int cy) throws IOException {
+        int width=views==null ? REFERENCE_N : N;
+        if(cells.length!=width*width) throw new IOException("Map grid size mismatch");
+        out.writeInt(width);
+        if (width==N) { out.writeInt(cx); out.writeInt(cy); }
+        out.writeDouble(x); out.writeDouble(y); out.writeDouble(heading);
+        out.write(cells);
+        if (views!=null) writeWitnesses(out,views);
     }
-    private static int index(double x, double y) {
-        int a = MID + (int) Math.round(x), b = MID + (int) Math.round(y);
-        return a < 0 || b < 0 || a >= N || b >= N ? -1 : a * N + b;
+
+    static Grid readSaved(DataInputStream in,boolean vision) throws IOException {
+        int width=in.readInt();
+        Grid grid;
+        if(width==REFERENCE_N) grid=referenceGrid();
+        else if(width==N && !vision) {
+            int cx=in.readInt(), cy=in.readInt();
+            if ((cx!=0 || cy!=0) && (cx!=-50 || cy!=-50)) throw new IOException("Invalid patrol grid origin");
+            grid=new Grid(N,CELL,0,0,0,0,-cx,cy,null);
+        } else throw new IOException("Map grid size mismatch");
+        grid.x=in.readDouble(); grid.y=in.readDouble(); grid.heading=in.readDouble();
+        in.readFully(grid.evidence);
+        grid.readWitnesses(in);
+        return width==REFERENCE_N && !vision ? grid.refinePatrol() : grid;
     }
-    int cellAt(double x, double y) { return index((x - centerX) / cellMm, (y - centerY) / cellMm); }
-    int worldX(int id) { return centerX + (id / N - MID) * cellMm; }
-    int worldY(int id) { return centerY + (id % N - MID) * cellMm; }
-    static int xOf(int id) {
-        return (id / N - MID) * CELL;
+
+    int tile(int row,int col) { return (mid+row-startRow)*size+mid+startColumn-col; }
+    int rowOf(int id) { return id/size-mid+startRow; }
+    int columnOf(int id) { return mid+startColumn-id%size; }
+
+    static int cell(double x,double y) { return index(N,x/CELL,y/CELL); }
+    static int referenceCell(double x,double y) { return index(REFERENCE_N,x/REFERENCE_CELL,y/REFERENCE_CELL); }
+    private static int index(int size,double x,double y) {
+        int a=size/2+(int)Math.round(x), b=size/2+(int)Math.round(y);
+        return a<0 || b<0 || a>=size || b>=size ? -1 : a*size+b;
     }
-    static int yOf(int id) {
-        return (id % N - MID) * CELL;
-    }
+    int cellAt(double x,double y) { return index(size,(x-centerX)/cellMm,(y-centerY)/cellMm); }
+    int worldX(int id) { return centerX+(id/size-mid)*cellMm; }
+    int worldY(int id) { return centerY+(id%size-mid)*cellMm; }
     static double wrap(double d) {
         return Math.IEEEremainder(d, 360);
     }
@@ -163,6 +221,7 @@ final class Grid {
         if (!stationaryScan) {
             Arrays.fill(seriesLength,0);
             Arrays.fill(liveCloseCells,-1);
+            Arrays.fill(endpointCells,-1);
         }
         if (!mapping) {
             Arrays.fill(nearReturns, null);
@@ -192,6 +251,7 @@ final class Grid {
                 nearReturns[i]=null;
                 seriesLength[i]=0;
                 liveCloseCells[i]=-1;
+                endpointCells[i]=-1;
                 continue;
             }
             if(r.stamp==seen[i])continue;
@@ -200,13 +260,16 @@ final class Grid {
             nearReturns[i]=null;
             liveCloseCells[i]=-1;
             SonarWalls.Hit h=new SonarWalls.Hit(tx(r.x,r.y),ty(r.x,r.y),Math.toRadians(r.angle)+rotation,r.mm);
-            if (stationaryScan) stablePass[i]=repeatScan(i,h,interval);
+            int previous=endpointCells[i];
+            int endpoint=endpointFor(h,stationaryScan && interval<=1500 ? previous : -1);
+            if (stationaryScan) stablePass[i]=repeatScan(i,h,interval,previous!=endpoint);
             SonarWalls.Treatment treatment=walls.classify(h,stablePass[i]);
             if (treatment==SonarWalls.Treatment.HIT) {
                 hits[i]=h;
-                if (stablePass[i] && h.range<=SINGLE_STATION_MM) liveCloseCells[i]=cell(h.x,h.y);
+                endpointCells[i]=endpoint;
+                if (stablePass[i] && h.range<=SINGLE_STATION_MM) liveCloseCells[i]=endpoint;
             } else if(treatment==SonarWalls.Treatment.FREE_PREFIX) {
-                clearRay(h.ox,h.oy,h.c,h.s,Math.min(r.mm-CELL,5*CELL),-1,true,stablePass[i],-1);
+                clearRay(h.ox,h.oy,h.c,h.s,Math.min(r.mm-200,1000),-1,true,stablePass[i],-1);
             } else if (stablePass[i]) {
                 // A disputed distant wall cannot invalidate the verified close prefix.
                 clearRay(h.ox,h.oy,h.c,h.s,SINGLE_STATION_MM,-1,true,true,-1);
@@ -226,7 +289,10 @@ final class Grid {
             SonarWalls.Hit h=hits[i];
             if(dx!=beforeX || dy!=beforeY)
                 h=new SonarWalls.Hit(tx(r.x,r.y),ty(r.x,r.y),a,r.mm);
-            ray(h.ox,h.oy,a,r.mm,stablePass[i]);
+            int endpoint=endpointFor(h,endpointCells[i]);
+            endpointCells[i]=endpoint;
+            if (liveCloseCells[i]>=0) liveCloseCells[i]=endpoint;
+            ray(h.ox,h.oy,a,r.mm,stablePass[i],endpoint);
             if (r.mm<=SINGLE_STATION_MM && cellAt(h.x,h.y)==cellAt(x,y))
                 nearReturns[i]=h;
             walls.observe(h);
@@ -234,12 +300,19 @@ final class Grid {
         markCarCell();
     }
 
-    private boolean repeatScan(int sector,SonarWalls.Hit hit,long interval) {
+    private int endpointFor(SonarWalls.Hit hit,int previous) {
+        double limit=cellMm/2.0+ENDPOINT_HYSTERESIS_MM;
+        if (previous>=0 && Math.abs(hit.x-worldX(previous))<=limit &&
+            Math.abs(hit.y-worldY(previous))<=limit) return previous;
+        return cellAt(hit.x,hit.y);
+    }
+
+    private boolean repeatScan(int sector,SonarWalls.Hit hit,long interval,boolean changedTile) {
         SonarWalls.Hit start=seriesStart[sector];
         if (seriesLength[sector]==0 || interval>1500 || Math.hypot(hit.ox-start.ox,hit.oy-start.oy)>20 ||
             Math.abs(hit.range-start.range)>50 || hit.c*start.c+hit.s*start.s<Math.cos(Math.toRadians(3)) ||
             (hit.range<=SINGLE_STATION_MM)!=(start.range<=SINGLE_STATION_MM) ||
-            (hit.range<=SINGLE_STATION_MM && cell(hit.x,hit.y)!=cell(start.x,start.y))) {
+            (hit.range<=SINGLE_STATION_MM && changedTile)) {
             seriesStart[sector]=hit;
             seriesLength[sector]=0;
         }
@@ -247,8 +320,8 @@ final class Grid {
         return seriesLength[sector]>=3;
     }
 
-    static boolean closeCell(int id,double ox,double oy) {
-        return id>=0 && Math.hypot(xOf(id)-ox,yOf(id)-oy)<=SINGLE_STATION_MM;
+    boolean closeCell(int id,double ox,double oy) {
+        return id>=0 && Math.hypot(worldX(id)-ox,worldY(id)-oy)<=SINGLE_STATION_MM;
     }
 
     private void markCarCell() {
@@ -294,7 +367,7 @@ final class Grid {
     void confirmedObstacle(Frame.Ray r) {
         if (fixed()) return;
         double a = Math.toRadians(r.angle) + rotation;
-        int hit = cell(tx(r.x, r.y) + r.mm * Math.cos(a), ty(r.x, r.y) + r.mm * Math.sin(a));
+        int hit = cellAt(tx(r.x, r.y) + r.mm * Math.cos(a), ty(r.x, r.y) + r.mm * Math.sin(a));
         if (hit >= 0 && hit != cellAt(x,y) && evidence[hit] < 5)
             vote(hit, 5, tx(r.x,r.y), ty(r.x,r.y), false);
     }
@@ -330,11 +403,12 @@ final class Grid {
         return true;
     }
 
-    void ray(double ox, double oy, double a, int mm) { ray(ox,oy,a,mm,false); }
+    void ray(double ox,double oy,double a,int mm) {
+        ray(ox,oy,a,mm,false,cellAt(ox+mm*Math.cos(a),oy+mm*Math.sin(a)));
+    }
 
-    private void ray(double ox, double oy, double a, int mm, boolean stablePass) {
+    private void ray(double ox,double oy,double a,int mm,boolean stablePass,int hit) {
         double c = Math.cos(a), s = Math.sin(a);
-        int hit = cell(ox + c * mm, oy + s * mm);
         clearRay(ox,oy,c,s,mm,hit,false,stablePass,mm<=NEAR_MM ? -2 : -1);
         if (hit >= 0 && hit != cellAt(x,y))
             vote(hit, mm<=NEAR_MM ? 3 : mm<=SonarWalls.WIDE_ECHO_RANGE ? 2 : 1, ox, oy, stablePass && mm<=SINGLE_STATION_MM);
@@ -343,7 +417,7 @@ final class Grid {
     private void clearRay(double ox,double oy,double c,double s,int mm,int hit,boolean provisional,boolean stablePass,int weight) {
         int last=-1;
         for(int d=0;d<mm;d+=CELL/3){
-            int id=cell(ox+c*d,oy+s*d);
+            int id=cellAt(ox+c*d,oy+s*d);
             if(id<0 || id==last || id==hit)continue;
             // An oblique pass through part of a coarse tile cannot erase a fresh close endpoint there.
             if (id==liveCloseCells[0] || id==liveCloseCells[1] || id==liveCloseCells[2]) continue;
@@ -390,14 +464,14 @@ final class Grid {
         ArrayList<Integer> result = new ArrayList<>();
         if (start < 0 || (!frontier && goal < 0))
             return result;
-        int[] parent = new int[N * N], queue = new int[N * N];
+        int[] parent = new int[size * size], queue = new int[size * size];
         Arrays.fill(parent, -1);
         int head = 0, tail = 1, found = -1;
         queue[0] = start;
         parent[start] = start;
-        int[] depth = frontier ? new int[N * N] : null;
+        int[] depth = frontier ? new int[size * size] : null;
         double bestGain = 0;
-        int[] offsets = {N, 1, -1, -N};
+        int[] offsets = {size, 1, -1, -size};
         while (head < tail) {
             int cur = queue[head++];
             if (!frontier && cur == goal) { found = cur; break; }
@@ -408,7 +482,7 @@ final class Grid {
             }
             for (int off : offsets) {
                 int next = cur + off;
-                if (next < 0 || next >= parent.length || Math.abs(next % N - cur % N) > 1
+                if (next < 0 || next >= parent.length || Math.abs(next % size - cur % size) > 1
                     || parent[next] >= 0 || (!survey && evidence[next] >= 0) || !(wide ? clear(next) : passable(next)))
                     continue;
                 parent[next] = cur;
@@ -422,15 +496,15 @@ final class Grid {
     }
 
     boolean visualStartReady() {
-        return visualStartReady(evidence, cellAt(x, y));
+        return visualStartReady(evidence, cellAt(x, y),size);
     }
 
-    static boolean visualStartReady(byte[] cells, int start) {
+    static boolean visualStartReady(byte[] cells, int start,int size) {
         if (start < 0 || start >= cells.length || cells[start] >= 0) return false;
-        return (start >= N && cells[start - N] < 0)
-            || (start + N < cells.length && cells[start + N] < 0)
-            || (start % N > 0 && cells[start - 1] < 0)
-            || (start % N < N - 1 && cells[start + 1] < 0);
+        return (start >= size && cells[start - size] < 0)
+            || (start + size < cells.length && cells[start + size] < 0)
+            || (start % size > 0 && cells[start - 1] < 0)
+            || (start % size < size - 1 && cells[start + 1] < 0);
     }
 
     int temporaryBlock = -1;
@@ -442,20 +516,21 @@ final class Grid {
     boolean clear(int id) {
         if (!passable(id))
             return false;
-        int row = id / N, col = id % N;
-        if (row < 1 || col < 1 || row >= N - 1 || col >= N - 1)
+        int row = id / size, col = id % size;
+        int rings = size==N ? 2 : 1;
+        if (row < rings || col < rings || row >= size-rings || col >= size-rings)
             return false;
-        for (int a = -1; a <= 1; a++)
-            for (int b = -1; b <= 1; b++)
-                if (evidence[id + a * N + b] >= 2)
+        for (int a = -rings; a <= rings; a++)
+            for (int b = -rings; b <= rings; b++)
+                if (evidence[id + a * size + b] >= 2)
                     return false;
         return true;
     }
     private int frontierGain(int id) {
-        int row=id/N, col=id%N, gain=0;
-        for (int y=Math.max(0,row-1);y<=Math.min(N-1,row+1);y++) {
-            for (int x=Math.max(0,col-1);x<=Math.min(N-1,col+1);x++) {
-                int e=evidence[y*N+x];
+        int row=id/size, col=id%size, gain=0;
+        for (int y=Math.max(0,row-1);y<=Math.min(size-1,row+1);y++) {
+            for (int x=Math.max(0,col-1);x<=Math.min(size-1,col+1);x++) {
+                int e=evidence[y*size+x];
                 if (e==0) gain+=2;
                 else if (e==1) gain++;
             }
