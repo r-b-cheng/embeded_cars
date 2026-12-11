@@ -1243,8 +1243,8 @@ public final class MainActivity extends Activity {
                         confirmPeripheral(action, before, f);
                     acceptPose(f, now);
                     if (hybrid != null && hybrid.open) {
-                        if (needsMapOrigin) hybrid.end();
-                        else if (accepted.startsWith("K ") && !localActive() &&
+                        // Hybrid sessions anchor to the board pose at creation, independently of the patrol map.
+                        if (accepted.startsWith("K ") && !localActive() &&
                                  pilot.mode == Pilot.Mode.IDLE && smart.mode == SmartPilot.Mode.OFF &&
                                  !boardRouteRunning() && boardRoute.isEmpty()) hybrid.observe(f, now);
                     }
@@ -1391,7 +1391,7 @@ public final class MainActivity extends Activity {
         reverseDistance.setEnabled(allowReverse);
         peripheralControl.setEnabled(online && last != null && last.peripherals);
         info.setText((online ? "在线" : "离线") + "  ·  " + pilot.status + "  ·  " + grid.fix
-            + (online && needsMapOrigin && !boardRouteRunning() ? "  ·  待确认地图起点" : ""));
+            + (online && needsMapOrigin && !boardRouteRunning() ? "  ·  待确认巡逻图起点" : ""));
         String text = grid.manual() ? "白格 可选　深色 障碍　箭头 小车朝向"
             : grid.visionReference ? "白色 已确认　浅黄 预览　灰色 未知　深色 障碍"
             : "灰色 未知　白色 可通行　深色 障碍";

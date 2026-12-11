@@ -23,15 +23,44 @@ import org.embeddedcars.sonarmapping.Mapping;
 final class HybridPanel {
     static final int EXPORT=10;
     private HybridPanel(){}
-    static boolean ready(MainActivity a){
+    private static String readinessIssue(MainActivity a) {
         Frame f=a.last;
-        return a.online && f!=null && f.full && f.peripherals && f.imuReady &&
-            f.parked() && f.sonarEnabled && f.servoMode==0 &&
-            "K ".equals(a.wirePrefix) && !a.needsMapOrigin && a.diagnosticAngle==null &&
-            a.task==null && a.pendingPeripheral==null && a.manual=='S' &&
-            a.pilot.mode==Pilot.Mode.IDLE && a.smart.mode==SmartPilot.Mode.OFF &&
-            !a.boardRouteRunning() && a.boardRoute.isEmpty() && !a.boardRouteStop &&
-            !a.localActive();
+        if (!a.online || f==null) return "请回到主屏连接小车，等状态显示「在线」。";
+        if (!f.full || !f.peripherals || !"K ".equals(a.wirePrefix))
+            return "当前车端未提供 K 协议的完整建图遥测。";
+        if (a.mappingBusy() || a.pilot.mode!=Pilot.Mode.IDLE || a.task!=null ||
+            a.manual!='S' || a.boardRouteRunning() || !a.boardRoute.isEmpty())
+            return "请先结束当前运动任务，点「停车」并等车端显示「待命」。";
+        if (a.smart.mode!=SmartPilot.Mode.OFF) return "请在「智能」中关闭智能控制。";
+        if (a.boardRouteStop || a.pendingPeripheral!=null) return "正在等待车端确认指令，请稍后重试。";
+        if (!f.imuReady) return "IMU 尚未就绪，请保持车身静止。";
+        if (!f.parked()) return "请点「停车」，等车端显示「待命」。当前状态：" + Frame.STATES[f.state];
+        if (a.diagnosticAngle!=null || !f.sonarEnabled || f.servoMode!=0)
+            return "请在「外设」中选择「自动扫描」，勾选「开启超声测距」并点「应用」。";
+        return null;
+    }
+
+    private static void startManualDialog(MainActivity a) {
+        String instructions = "当前车位将作为新图原点，车头为正 X 方向。";
+        if (a.hybrid!=null) instructions += " 开始后会替换此前的混合地图。";
+        final String prompt = instructions;
+        String initialIssue=readinessIssue(a);
+        AlertDialog dialog=new AlertDialog.Builder(a).setTitle("开始新会话")
+            .setMessage(initialIssue==null ? prompt : prompt+"\n\n"+initialIssue)
+            .setNegativeButton("取消",null).setPositiveButton("开始",null).create();
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String issue=readinessIssue(a);
+            if (issue!=null) {
+                dialog.setMessage(prompt+"\n\n"+issue);
+                return;
+            }
+            a.hybrid=newSession(a);
+            a.note("HYBRID","start manual mapping session");
+            a.pilot.status="人工建图已开启 · 停稳约 4 秒采样";
+            a.render();
+            dialog.dismiss();
+        });
     }
     static void message(MainActivity a,String text){Toast.makeText(a,text,Toast.LENGTH_LONG).show();}
     private static HybridSonar newSession(MainActivity a) {
@@ -69,7 +98,8 @@ final class HybridPanel {
             .setMessage(prompt).setView(form).setNegativeButton("取消",null).setPositiveButton("记录本点",null).create();
         d.show();
         d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-            if(!ready(a)||a.mappingBusy()) {message(a,"请先连接、停稳、确认地图起点并开启自动扫描");return;}
+            String issue=readinessIssue(a);
+            if(issue!=null) {message(a,issue);return;}
             if(newCalibration && !left.isChecked() && !right.isChecked()) {message(a,"请选择墙所在的一侧");return;}
             try {
                 double metres=Double.parseDouble(distance.getText().toString().trim())/100.0;
@@ -90,26 +120,20 @@ final class HybridPanel {
         String[] items={"开始新的人工建图会话","在当前位置自主补图并返回","查看共享概率地图","停止自主任务（保留地图）","结束会话并导出 CSV",h!=null&&h.open&&h.calibrating()?"记录靠墙参考点（"+h.wall.count+"/3）":"起点靠墙校准"};
         new AlertDialog.Builder(a).setTitle(title).setItems(items,(d,n)->{
             if(n==0){
-                if(a.mappingBusy()||!ready(a)){message(a,"请连接、停稳并开启自动扫描，确认 IMU 和地图起点");return;}
-                new AlertDialog.Builder(a).setTitle("开始新会话")
-                    .setMessage("以当前车位为原点、车头为正 X 方向建立 5 cm 概率地图。此前混合会话将被替换。保持现有人工控制方式，停车等待采样。")
-                    .setNegativeButton("取消",null).setPositiveButton("开始",(x,y)->{
-                        if(!ready(a))return;
-                        a.hybrid=newSession(a);
-                        a.note("HYBRID","start manual mapping session");
-                        message(a,"人工建图已开启；手动移动后停车约 4 秒");
-                    }).show();
+                startManualDialog(a);
             } else if(n==5){
                 wallDialog(a,h==null||!h.open||!h.calibrating());
             } else if(n==1){
                 if(h!=null && h.open && h.calibrating()){message(a,"请先完成三个靠墙参考点");return;}
-                if(a.hybrid==null||!a.hybrid.open||a.mappingBusy()||!ready(a)){
-                    message(a,"先开启人工建图会话并停稳");return;
-                }
+                if(h==null||!h.open){message(a,"请先开启人工建图会话");return;}
+                String issue=readinessIssue(a);
+                if(issue!=null){message(a,issue);return;}
                 new AlertDialog.Builder(a).setTitle("局部自主补图")
                     .setMessage("确认当前车身中心周围 40 cm 净空（包括车尾），平整地面、保持目视监护。中心活动半径 50 cm，120 秒总预算，优先观测未知区域和待核实障碍，沿用主分支 5 cm 近障保护。缺失回波跳过，不单独终止任务。返程受阻时可能需人工取回。")
                     .setNegativeButton("取消",null).setPositiveButton("确认并开始",(x,y)->{
-                        if(!ready(a)||a.mappingBusy()||a.hybrid==null||!a.hybrid.open)return;
+                        String currentIssue=readinessIssue(a);
+                        if(currentIssue!=null){message(a,currentIssue);return;}
+                        if(a.hybrid!=h||!h.open){message(a,"请重新开启人工建图会话");return;}
                         a.halt("准备局部补图");a.hybrid.start(a.last,SystemClock.elapsedRealtime(),a.taskId,a.activePwm());
                         a.pilot.status=a.hybrid.status;a.note("HYBRID","start local mission");a.render();
                     }).show();
