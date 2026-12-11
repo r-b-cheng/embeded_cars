@@ -918,6 +918,52 @@ static void measured_motion(void) {
     assert(c.state == OUTPUT_FAULT && !c.left && !c.right);
 }
 
+static void parked_encoder_chatter(void) {
+    Car c = {.command='D', .imu_ready=true, .left=53, .right=55};
+    c.imu_stamp=100;
+    car_feedback(&c,1,1,0,100);
+    c.left=c.right=0;
+    c.imu_stamp=300;
+    car_feedback(&c,3,3,0,300);
+    assert(c.center_mm > 30); // both wheels coasted after power cut
+    uint32_t right=3;
+    for (uint32_t t=400;t<=1600;t+=100) {
+        c.imu_stamp=t;
+        car_feedback(&c,3,++right,0,t);
+    }
+    assert(c.odometry_parked);
+    double mm=c.center_mm, wheel_mm=c.wheels[1].mm;
+    uint32_t last_motion=c.last_encoder_motion;
+    for (uint32_t t=1700;t<=6000;t+=100) {
+        c.imu_stamp=t;
+        car_feedback(&c,3,++right,0,t);
+    }
+    assert(c.center_mm==mm && c.wheels[1].mm==wheel_mm && c.center_speed==0);
+    assert(c.last_encoder_motion==last_motion && c.wheels[1].pulses==right);
+    assert(c.wheels[1].rpm10>0); // preserve raw channel diagnostics
+    c.imu_stamp=6100;
+    car_feedback(&c,4,++right,0,6100);
+    assert(!c.odometry_parked && c.center_mm > mm); // unpowered bilateral movement
+    for (uint32_t t=6200;t<=7500;t+=100) {
+        c.imu_stamp=t;
+        car_feedback(&c,4,right,0,t);
+    }
+    assert(c.odometry_parked);
+    c.imu_stamp=7510;
+    car_feedback(&c,4,++right,2.0,7510);
+    assert(!c.odometry_parked); // measured body rotation clears the hold
+    for (uint32_t t=7600;t<=8500;t+=100) {
+        c.imu_stamp=t;
+        car_feedback(&c,4,right,0,t);
+    }
+    assert(c.odometry_parked);
+    c.left=c.right=55;
+    c.imu_stamp=8510;
+    mm=c.center_mm;
+    car_feedback(&c,4,++right,0,8510);
+    assert(!c.odometry_parked && c.center_mm > mm); // no lost first powered edge
+}
+
 static void dual_wheels(void) {
     Car c = {.command='S', .imu_ready=true, .left=30, .right=30};
     car_feedback(&c, 10, 20, 0, 1000);
@@ -1107,6 +1153,7 @@ int main(void) {
     at_server();
     persistence();
     measured_motion();
+    parked_encoder_chatter();
     dual_wheels();
     puts("C motion interlocks and ESP-AT transcript passed");
 }

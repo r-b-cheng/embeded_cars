@@ -36,6 +36,9 @@
 #define TURN_MOVING_DUTY 50
 #define TURN_QUIET_RATE 4.0
 #define TURN_QUIET_MS 120u
+#define PARKED_CONFIRM_MS 750u
+#define ROLLING_EDGE_WINDOW_MS 250u
+#define PARKED_YAW_BAND_DEG 1.5
 #define DISTANCE_QUIET_MS 120u
 #define DISTANCE_STOP_LEAD_SECONDS 0.065
 #define DISTANCE_STOP_MAX_LEAD_MM 18.0
@@ -166,6 +169,35 @@ void car_measure(Car *car, int sector, int mm, uint32_t now) {
     car_measure_echo(car, sector, mm, 0, now);
 }
 
+/* Independent of the raw encoder speed: a single optical channel can oscillate
+   at a slot boundary while the servo scans. Both wheels rolling together still
+   count as coast or a push, even with motor power removed. */
+static bool parked_odometry(Car *car, const uint32_t counts[WHEELS], double yaw, uint32_t now) {
+    for (unsigned i = 0; i < WHEELS; ++i) {
+        WheelReading *wheel = &car->wheels[i];
+        if (counts[i] != wheel->pulses) {
+            wheel->last_edge_at = now;
+            wheel->recent_edge = true;
+        } else if (now - wheel->last_edge_at > ROLLING_EDGE_WINDOW_MS) {
+            wheel->recent_edge = false;
+        }
+    }
+    if (car->left || car->right || !car->imu_ready || now - car->imu_stamp > 100u ||
+        (car->wheels[0].recent_edge && car->wheels[1].recent_edge)) {
+        car->odometry_quiet = car->odometry_parked = false;
+    } else if (!car->odometry_quiet || fabs(yaw - car->odometry_quiet_yaw) > PARKED_YAW_BAND_DEG) {
+        car->odometry_quiet_since = now;
+        car->odometry_quiet_yaw = yaw;
+        car->odometry_quiet = true;
+        car->odometry_parked = false;
+    } else if (now - car->odometry_quiet_since >= PARKED_CONFIRM_MS) {
+        car->odometry_parked = true;
+        car->odometry_quiet_since = now;
+        car->odometry_quiet_yaw = yaw;
+    }
+    return car->odometry_parked;
+}
+
 void car_feedback(Car *car, uint32_t left_edges, uint32_t right_edges,
                   double delta_yaw_deg, uint32_t now) {
     const uint32_t counts[] = {left_edges, right_edges};
@@ -179,15 +211,16 @@ void car_feedback(Car *car, uint32_t left_edges, uint32_t right_edges,
     double delta[WHEELS];
     int observed_sign[WHEELS];
     car->feedback = true;
+    const bool parked = parked_odometry(car, counts, car->yaw_deg + delta_yaw_deg, now);
     for (unsigned i = 0; i < WHEELS; ++i) {
         WheelReading *w = &car->wheels[i];
         uint32_t edges = counts[i] - w->pulses;
-        delta[i] = edges * rolling_mm_per_rev[i] / ppr[i];
+        delta[i] = parked ? 0.0 : edges * rolling_mm_per_rev[i] / ppr[i];
         w->mm += delta[i];
         w->pulses = counts[i];
         if (edges) {
             w->silent_ms = 0;
-            car->last_encoder_motion = now;
+            if (!parked) car->last_encoder_motion = now;
         }
         observed_sign[i] = w->sign;
         if (duty[i]) {
