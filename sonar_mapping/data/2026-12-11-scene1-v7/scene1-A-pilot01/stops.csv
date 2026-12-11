@@ -1,0 +1,5 @@
+point,target_cm,board_ms,x_mm,y_mm,heading_deg,center_travel_from_start_cm,front_last_mm,left_last_mm,right_last_mm
+0,0,1154393,936,23,1,0.0,-1,598,1772
+1,30,1187843,1238,38,0,30.2,-1,665,1474
+2,60,1215203,1546,36,0,61.0,1156,594,1169
+3,90,1248893,1848,42,1,91.2,857,574,869

@@ -1,0 +1,15 @@
+{
+  "point": "P2",
+  "method": "C",
+  "app_terminal_status": "转向空间不足 · 地图保留",
+  "returned_autonomously": false,
+  "map_keyframes_before": 2,
+  "map_keyframes_observed_after_stop": 8,
+  "observation_positions_reported": 2,
+  "app_estimated_distance_to_start_cm": 11.5,
+  "app_estimated_absolute_heading_difference_deg": 176.0,
+  "external_pose_observation": {
+    "heading_relative_to_route": "车头向后方",
+    "axle_offset_cm": null
+  }
+}

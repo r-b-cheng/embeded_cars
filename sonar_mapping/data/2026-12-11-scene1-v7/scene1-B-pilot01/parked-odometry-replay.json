@@ -1,0 +1,10 @@
+{
+  "input": "drive.tsv",
+  "mode": "sampled stationary K S telemetry; integer board heading deltas",
+  "frames": 1773,
+  "seconds": 267.56,
+  "first_lock_ms_after_start": 890,
+  "original_reported_delta_mm": 4477,
+  "new_replay_delta_mm": 0.0,
+  "new_after_lock_delta_mm": 0.0
+}

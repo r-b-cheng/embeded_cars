@@ -1,0 +1,53 @@
+{
+  "phase": "pilot",
+  "scene": 1,
+  "method": "B",
+  "run": 1,
+  "status": "partial",
+  "operator_observation": "P3待命期间，现场确认车身与右轮均静止。",
+  "confirmed_sampling_counts": {
+    "S": 1,
+    "P1_before_after": [
+      2,
+      4
+    ],
+    "P2_before_after": [
+      5,
+      7
+    ],
+    "P3_arrival": 8
+  },
+  "algorithm": "V7",
+  "source": "d74342f",
+  "pwm_limit_percent": 60,
+  "floor_marks_cm": [
+    30,
+    60,
+    90
+  ],
+  "segment_command_cm": 29,
+  "turn_plan_deg": [
+    15,
+    -30,
+    15
+  ],
+  "P3_turns_issued": 0,
+  "telemetry_rows": 4180,
+  "map_seen_cells": 747,
+  "map_cells": 25600,
+  "feedback_faults": [
+    {
+      "command": "K A 11 15 60 0",
+      "board_ms": 1688199,
+      "fault": 3,
+      "imu_ready": 1
+    }
+  ],
+  "idle_after_last_drive": {
+    "seconds": 267.56,
+    "left_pulses_added": 0,
+    "right_pulses_added": 859,
+    "reported_center_mm_added": 4477
+  },
+  "timing_note": "P1现场操作等待、P2反馈故障诊断与P3停车复查均计入日志；不作为完整三点补扫耗时或物理轮程。"
+}

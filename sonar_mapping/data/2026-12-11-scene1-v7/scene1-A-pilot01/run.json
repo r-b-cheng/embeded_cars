@@ -1,0 +1,23 @@
+{
+  "scene": 1,
+  "method": "A",
+  "phase": "pilot",
+  "run": 1,
+  "algorithm": "V7",
+  "source": "d74342f",
+  "floor_marks_cm": [
+    30,
+    60,
+    90
+  ],
+  "command_per_leg_cm": 29,
+  "pwm_limit_percent": 60,
+  "operator_reported_initial_alignment": true,
+  "operator_reported_clearance": true,
+  "extra_rescans": 0,
+  "telemetry_frames": 919,
+  "map_cells": 25600,
+  "seen_cells": 619,
+  "physical_endpoint_measurement_cm": null,
+  "operator_endpoint_feedback": "操作者确认与 A 趟统计结果一致，未另报尺量数值。"
+}
