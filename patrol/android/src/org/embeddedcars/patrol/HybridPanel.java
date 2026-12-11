@@ -59,9 +59,8 @@ final class HybridPanel {
             a.hybrid=newSession(a);
             a.note("HYBRID","start manual mapping session");
             a.pilot.status="人工建图已开启 · 停稳约 4 秒采样";
-            a.render();
             dialog.dismiss();
-            show(a);
+            a.displayMap(true);
         });
     }
     static void message(MainActivity a,String text){Toast.makeText(a,text,Toast.LENGTH_LONG).show();}
@@ -110,6 +109,7 @@ final class HybridPanel {
                 if(h==null||!h.open||(!newCalibration && h!=a.hybrid)) {message(a,"请重新开始靠墙校准");return;}
                 h.requestReference(a.last,metres);
                 a.hybrid=h;
+                a.displayMap(true);
                 d.dismiss();
                 message(a,h.status);
             } catch(NumberFormatException ex){distance.setError("请输入厘米数，例如 30.5");}
@@ -119,7 +119,7 @@ final class HybridPanel {
     static void dialog(MainActivity a){
         HybridSonar h=a.hybrid;
         String title=h==null?"混合建图 · 新建会话":h.summary();
-        String[] items={"开始新的人工建图会话","在当前位置自主补图并返回","查看共享概率地图","停止自主任务（保留地图）","结束会话并导出 CSV",h!=null&&h.open&&h.calibrating()?"记录靠墙参考点（"+h.wall.count+"/3）":"起点靠墙校准"};
+        String[] items={"开始新的人工建图会话","在当前位置自主补图并返回","查看共享概率地图","停止自主任务（保留地图）","结束会话并导出 CSV",h!=null&&h.open&&h.calibrating()?"记录靠墙参考点（"+h.wall.count+"/3）":"起点靠墙校准","查看建图预览"};
         new AlertDialog.Builder(a).setTitle(title).setItems(items,(d,n)->{
             if(n==0){
                 startManualDialog(a);
@@ -139,6 +139,8 @@ final class HybridPanel {
                         a.halt("准备局部补图");a.hybrid.start(a.last,SystemClock.elapsedRealtime(),a.taskId,a.activePwm());
                         a.pilot.status=a.hybrid.status;a.note("HYBRID","start local mission");a.render();
                     }).show();
+            } else if(n==6) {
+                a.displayMap(true);
             } else if(n==2) show(a);
             else if(n==3){if(a.hybridActive()){a.boardRouteStop=true;a.halt("用户停止自主补图");}}
             else if(n==4){
