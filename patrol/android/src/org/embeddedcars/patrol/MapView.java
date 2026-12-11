@@ -4,7 +4,7 @@ import android.content.Context;
 import android.graphics.*;
 import android.view.*;
 
-class MapView extends View {
+final class MapView extends View {
     interface Tap {
         void add(int id);
     }

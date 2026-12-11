@@ -30,8 +30,6 @@ public final class MainActivity extends Activity {
     boolean hybridActive() { return hybrid != null && hybrid.running; }
     boolean mappingBusy() { return localActive() || hybridActive(); }
     MapView map;
-    HybridPreview preview;
-    TextView title;
     TextView info, ranges;
     VoiceInput voiceInput;
     AlertDialog voiceDialog;
@@ -96,7 +94,7 @@ public final class MainActivity extends Activity {
         });
         setContentView(page);
         LinearLayout head = row(page);
-        title = new TextView(this);
+        TextView title = new TextView(this);
         title.setText("巡逻地图");
         title.setTextSize(23);
         title.setTextColor(0xff173e42);
@@ -117,9 +115,6 @@ public final class MainActivity extends Activity {
         map.grid = grid;
         map.pilot = pilot;
         page.addView(map, new LinearLayout.LayoutParams(-1, 0, 1));
-        preview = new HybridPreview(this);
-        preview.setVisibility(View.GONE);
-        page.addView(preview, new LinearLayout.LayoutParams(-1, 0, 1));
         map.tap = id -> {
             if (!mappingBusy() && !boardRouteRunning() && boardRoute.isEmpty() && pilot.mode == Pilot.Mode.IDLE && pilot.goals.size() < 48) {
                 if (grid.manual() && grid.evidence[id] >= 0) {
@@ -173,7 +168,6 @@ public final class MainActivity extends Activity {
             render();
         });
         button(actions, "回到车位", () -> {
-            if (preview.getVisibility()==View.VISIBLE) { preview.centerOnCar(); return; }
             map.panX += (map.getWidth() / 2f - map.sx(grid.y));
             map.panY += (map.getHeight() / 2f - map.sy(grid.x));
             map.invalidate();
@@ -367,7 +361,6 @@ public final class MainActivity extends Activity {
     }
 
     void resetMap(boolean reuse) {
-        displayMap(false);
         taskId = taskId % 65535 + 1; // A new survey starts a fresh straight-line reference.
         if (hybrid != null && hybrid.open) hybrid.end();
         if (!reuse) {
@@ -621,22 +614,10 @@ public final class MainActivity extends Activity {
             .setPositiveButton("关闭",null).show();
     }
 
-    void displayMap(boolean showPreview) {
-        if (preview==null) return;
-        preview.display(showPreview ? hybrid : null);
-        preview.setVisibility(showPreview ? View.VISIBLE : View.GONE);
-        map.setVisibility(showPreview ? View.GONE : View.VISIBLE);
-        title.setText(showPreview ? "建图预览" : "巡逻地图");
-        render();
-    }
-
     void mapDialog() {
         if (mappingBusy() || boardRouteRunning()) return;
         java.util.ArrayList<String> names = new java.util.ArrayList<>();
         java.util.ArrayList<Runnable> actions = new java.util.ArrayList<>();
-        boolean showingPreview=preview.getVisibility()==View.VISIBLE;
-        names.add(showingPreview ? "显示巡逻地图" : "查看建图预览");
-        actions.add(() -> displayMap(!showingPreview));
         names.add("局部超声地图");
         actions.add(this::showLocalSonar);
         if (online) {
@@ -703,7 +684,6 @@ public final class MainActivity extends Activity {
     }
 
     void setManualMap(Grid loaded) {
-        displayMap(false);
         grid = loaded;
         observedRouteId = 0;
         needsMapOrigin = true;
@@ -859,7 +839,6 @@ public final class MainActivity extends Activity {
             return;
         }
         if (boardRouteRunning() || !boardRoute.isEmpty()) return;
-        displayMap(false);
         if (needsMapOrigin) {
             confirmOriginDialog();
             return;
@@ -1404,7 +1383,6 @@ public final class MainActivity extends Activity {
         if (info == null)
             return;
         map.setKeepScreenOn(pilot.mode == Pilot.Mode.EXPLORE || hybridActive());
-        preview.setKeepScreenOn(hybridActive());
         link.setText(online ? "断开" : connecting ? "连接设置" : "连接");
         pwmControl.setEnabled(online && last != null && motionProfiles());
         pwmControl.setText("PWM " + activePwm() + "%");
@@ -1412,15 +1390,9 @@ public final class MainActivity extends Activity {
         reverseHold.setEnabled(allowReverse);
         reverseDistance.setEnabled(allowReverse);
         peripheralControl.setEnabled(online && last != null && last.peripherals);
-        boolean showingPreview=preview.getVisibility()==View.VISIBLE;
-        String mapStatus = grid.fix + (online && needsMapOrigin && !boardRouteRunning() ? "  ·  待确认巡逻图起点" : "");
-        if (showingPreview) {
-            mapStatus = hybrid==null ? "尚未开始建图"
-                : (hybrid.open ? "采集中" : "采集已结束") + " · " + hybrid.map.views() + " 帧";
-            mapStatus += "\n深色 障碍　白色 空闲　灰色 未知　蓝圈 起点";
-        }
-        info.setText((online ? "在线" : "离线") + "  ·  " + pilot.status + "  ·  " + mapStatus);
-        String text = showingPreview ? "等待车端遥测" : grid.manual() ? "白格 可选　深色 障碍　箭头 小车朝向"
+        info.setText((online ? "在线" : "离线") + "  ·  " + pilot.status + "  ·  " + grid.fix
+            + (online && needsMapOrigin && !boardRouteRunning() ? "  ·  待确认巡逻图起点" : ""));
+        String text = grid.manual() ? "白格 可选　深色 障碍　箭头 小车朝向"
             : grid.visionReference ? "白色 已确认　浅黄 预览　灰色 未知　深色 障碍"
             : "灰色 未知　白色 可通行　深色 障碍";
         if (last != null) {
@@ -1467,7 +1439,7 @@ public final class MainActivity extends Activity {
             }
                 catch (org.json.JSONException e) { details.setText("遥测字段无效"); }
         }
-        if (showingPreview) preview.invalidate(); else map.invalidate();
+        map.invalidate();
     }
     String distance(int i) {
         int mm = last.rays[i].mm;
@@ -1529,7 +1501,6 @@ public final class MainActivity extends Activity {
             Grid loaded = readMap(source);
             loaded.visionReference = vision;
             if (vision) loaded.fix = "视觉地图 · 里程定位";
-            displayMap(false);
             grid = loaded;
             needsMapOrigin = true;
             anchorBoardMs = -1;

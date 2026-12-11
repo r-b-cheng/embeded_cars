@@ -117,7 +117,9 @@ final class Grid {
             for (int i=0;i<3;i++) { seen[i]=f.rays[i].stamp; matched[i]=f.rays[i].stamp; }
             return;
         }
-        if (fixed() || (f.sonarStopOnly && !mapNearStop)) {
+        // Parked automatic scans contain the same timestamped rays in near-stop mode.
+        boolean parkedScan = f.sonarEnabled && f.servoMode == 0 && f.parked();
+        if (fixed() || (f.sonarStopOnly && !mapNearStop && !parkedScan)) {
             markCarCell();
             if (visionReference) fix = "视觉地图 · 里程定位";
             else if (!manual()) fix = "轮速推算";

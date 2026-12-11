@@ -101,6 +101,26 @@ public final class NavigationTest {
         distant.accept(frame(120,0,0,3,2280,-1,-1));
         assert distant.evidence[Grid.cell(2400,0)]>0;
     }
+    static void parkedNearStopScan() {
+        Grid grid = new Grid();
+        Frame f = frame(0, 0, 0, 1000, 1000, 800, -1);
+        f.full = f.peripherals = f.sonarEnabled = f.sonarStopOnly = true;
+        f.applied = "S";
+        f.boardMs = 1000;
+        grid.accept(f, true, false);
+        assert grid.cellMm == 200;
+        assert grid.evidence[Grid.cell(600, 0)] < 0 && !grid.visited[Grid.cell(600, 0)];
+        assert grid.evidence[Grid.cell(1000, 0)] >= 2;
+        assert grid.evidence[Grid.cell(400, 200)] < 0;
+        assert grid.evidence[Grid.cell(600, 400)] >= 2;
+        assert grid.evidence[Grid.cell(600, -400)] == 0;
+        f.rays[0].mm = 600;
+        f.boardMs = 4000;
+        f.rays[0].stamp++;
+        grid.accept(f, true, false);
+        assert grid.evidence[Grid.cell(600, 0)] < 0 : "stale echo changed the free corridor";
+    }
+
     static void stableWallAndTraversedCell() {
         Grid g=new Grid();
         int wall=Grid.cell(1000,0);
@@ -669,6 +689,7 @@ public final class NavigationTest {
             return;
         }
         mapping();
+        parkedNearStopScan();
         stableWallAndTraversedCell();
         assert Frame.continuesUptime(13500, 15560, 2000);
         assert Frame.continuesUptime(0xffffff00L, 244, 500);
