@@ -55,7 +55,7 @@ final class MapView extends View {
                 int id = a * grid.size + b, value = grid.evidence[id];
                 float x = sx(grid.worldY(id)), y = sy(grid.worldX(id));
                 if (grid.visionReference && value == Grid.VISUAL_PREVIEW) p.setColor(0xffe5d7a7);
-                else p.setColor(value >= 2 ? 0xff23424d : value < 0 ? 0xfffafcf8 : 0xffdbe4e4);
+                else p.setColor(grid.occupied(id) ? 0xff23424d : grid.free(id) ? 0xfffafcf8 : 0xffdbe4e4);
                 c.drawRect(x - h, y - h, x + h, y + h, p);
                 if (grid.manual()) {
                     p.setStyle(Paint.Style.STROKE);

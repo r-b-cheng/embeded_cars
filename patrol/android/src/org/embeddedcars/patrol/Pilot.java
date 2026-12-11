@@ -193,7 +193,7 @@ final class Pilot {
                     stop("绕行方向的前方净空不足");
                     return 'S';
                 }
-                if (g.evidence[next] >= 0) {
+                if (!g.free(next)) {
                     status = "停车确认绕行方向的空地";
                     return 'S';
                 }
@@ -268,7 +268,7 @@ final class Pilot {
         }
         while (!path.isEmpty() && distanceTo(g, path.get(0)) < 85) path.remove(0);
         for (int id : path) {
-            if (!g.clear(id) || g.evidence[id] >= 0) { path.clear(); break; }
+            if (!g.clear(id) || !g.free(id)) { path.clear(); break; }
         }
         if (path.isEmpty()) path.addAll(g.plan(here, -1, true, false));
         if (!path.isEmpty() && front) {
@@ -286,7 +286,7 @@ final class Pilot {
         path.clear(); // F or L/R below are direct commands, never the preceding waypoint.
         double h = Math.toRadians(g.heading);
         int next = g.cellAt(g.x + g.cellMm * Math.cos(h), g.y + g.cellMm * Math.sin(h));
-        if (ahead > g.cellMm + BODY_HALF_WIDTH_MM && g.clear(next) && g.evidence[next] < 0 && g.clearApproach(next)) {
+        if (ahead > g.cellMm + BODY_HALF_WIDTH_MM && g.clear(next) && g.free(next) && g.clearApproach(next)) {
             status = front ? "自主探索 · 沿前方有效测距前进" : "自主探索 · 复用最近前向测距";
             return 'F';
         }
@@ -400,7 +400,7 @@ final class Pilot {
     static ArrayList<Integer> boardPath(Grid grid, ArrayList<Integer> goals) {
         ArrayList<Integer> route = new ArrayList<>();
         Grid pose = grid.restarted();
-        if (!pose.manual()) pose.visionReference = true;
+        pose.routeOnKnownGround = true;
         pose.x = grid.x;
         pose.y = grid.y;
         pose.heading = grid.heading;
@@ -500,7 +500,7 @@ final class Pilot {
         if (!currentRay(f, 0) || currentRay(f, 1) == currentRay(f, 2)) return -1;
         double heading = Math.toRadians(g.heading);
         int next = g.cellAt(g.x + g.cellMm * Math.cos(heading), g.y + g.cellMm * Math.sin(heading));
-        if (!g.clear(next) || g.visited[next] || g.evidence[next] >= 0 || !g.clearApproach(next)) return -1;
+        if (!g.clear(next) || g.visited[next] || !g.free(next) || !g.clearApproach(next)) return -1;
         double dx = g.worldX(next) - g.x, dy = g.worldY(next) - g.y;
         double turn = Grid.wrap(Math.toDegrees(Math.atan2(dy, dx)) - g.heading);
         if (Math.abs(turn) > 17 || frontGap(f) <= Math.hypot(dx, dy) + TURN_CLEAR_RADIUS_MM + BODY_HALF_WIDTH_MM)

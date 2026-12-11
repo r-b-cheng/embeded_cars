@@ -10,8 +10,6 @@ final class SonarWalls {
 
     private static final int MAX_STEP = 240, MIN_BASELINE = 75;
     private static final int RANGE_MARGIN = 200;
-    // Beyond this range a 15-degree half-cone is about 80 cm wide.
-    static final double WIDE_ECHO_RANGE = 400.0 / Math.sin(Math.toRadians(15));
     private final ArrayDeque<Hit> recent = new ArrayDeque<>();
     private final HashMap<Integer, Tile> tiles = new HashMap<>();
     private final HashMap<Integer, Hit> farCandidates = new HashMap<>();
@@ -171,7 +169,7 @@ final class SonarWalls {
             recent.removeIf(p->grid.cellAt(p.x,p.y)==id);
         }
         // Sparse far echoes may belong to a different reflector in the ultrasonic fan.
-        if(h.range>WIDE_ECHO_RANGE) {
+        if(h.range>grid.rules.get(MapRules.Option.MID)) {
             int id=grid.cellAt(h.x,h.y);
             if(id<0)return Treatment.FREE_PREFIX;
             Hit prior=farCandidates.get(id);

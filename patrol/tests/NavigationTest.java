@@ -270,7 +270,7 @@ public final class NavigationTest {
         }
         assert fine.evidence[fine.cellAt(-400,700)]==0;
         bytes.reset();
-        Grid.writeSaved(out,fine.x,fine.y,fine.heading,fine.evidence,fine.obstacleViews,fine.centerX,fine.centerY);
+        Grid.writeSaved(out,fine.x,fine.y,fine.heading,fine.evidence,fine.obstacleViews,fine.centerX,fine.centerY,fine.cellMm);
         Grid restored=Grid.readSaved(new DataInputStream(new ByteArrayInputStream(bytes.toByteArray())),false);
         assert Arrays.equals(fine.evidence,restored.evidence) && restored.centerX==-50 && restored.centerY==-50;
         assert restored.obstacleViews.size()==4 && restored.restarted().cellAt(20000,-20000)==fine.cellAt(20000,-20000);
@@ -291,6 +291,68 @@ public final class NavigationTest {
         assert g.evidence[adjacent]>=2 && g.evidence[first]<0 : "a real displacement must move the endpoint";
         for(int i=0;i<16;i++)fine.accept(parkedFront(1000+i*400,i%2==0 ? 199 : 201));
         assert fine.evidence[fine.cellAt(199,0)]>=2 && fine.evidence[fine.cellAt(201,0)]<2;
+    }
+
+    static void configurablePatrolMap() throws IOException {
+        EnumMap<MapRules.Option,Integer> opts=new EnumMap<>(MapRules.Option.class);
+        opts.put(MapRules.Option.CELL,5);
+        opts.put(MapRules.Option.SINGLE,320);
+        opts.put(MapRules.Option.COUNT,2);
+        opts.put(MapRules.Option.SPREAD,12);
+        opts.put(MapRules.Option.EDGE,0);
+        opts.put(MapRules.Option.BLOCK,4);
+        opts.put(MapRules.Option.FREE,3);
+        opts.put(MapRules.Option.NEAR,350);
+        opts.put(MapRules.Option.MID,800);
+        opts.put(MapRules.Option.HIT_NEAR,5);
+        opts.put(MapRules.Option.HIT_MID,3);
+        opts.put(MapRules.Option.HIT_FAR,2);
+        opts.put(MapRules.Option.PASS_NEAR,4);
+        opts.put(MapRules.Option.PASS_MID,2);
+        opts.put(MapRules.Option.PASS_FAR,1);
+        opts.put(MapRules.Option.FREE_CAP,6);
+        MapRules rules=new MapRules(opts);
+        Grid five=Grid.patrol(rules);
+        assert five.cellMm==50 && five.size*five.cellMm>=40200;
+        int target=five.cellAt(300,0), aisle=five.cellAt(150,0);
+        five.evidence[target]=-5;
+        five.accept(parkedFront(500,300));
+        assert five.evidence[target]==-5 && five.evidence[aisle]==-4 && five.free(aisle);
+        five.accept(parkedFront(900,300));
+        assert five.evidence[target]==0 && five.evidence[aisle]==-6;
+        five.accept(parkedFront(1300,300));
+        assert five.occupied(target) && !five.passable(target);
+        assert rules.hitWeight(351)==3 && rules.passWeight(351)==2;
+        assert rules.hitWeight(801)==2 && rules.passWeight(801)==1;
+        five.evidence[aisle]=-2;
+        assert !five.free(aisle);
+        five.x=125;five.y=-170;five.heading=37;five.dx=100;five.rotation=.25;
+        opts.put(MapRules.Option.CELL,20);
+        Grid coarse=five.configured(new MapRules(opts));
+        assert coarse.cellMm==200 && coarse.hasAnchor() && coarse.dx==100 && coarse.rotation==.25;
+        assert coarse.x==125 && coarse.y==-170 && coarse.heading==37;
+        assert coarse.occupied(coarse.cellAt(300,0)) && coarse.size*coarse.cellMm>=40200;
+        Grid fine=coarse.configured(rules);
+        assert fine.occupied(fine.cellAt(300,0)) && fine.rules==rules;
+        for(Grid g:new Grid[]{five,coarse,fine,new Grid()}) {
+            ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+            Grid.writeSaved(new DataOutputStream(bytes),g.x,g.y,g.heading,g.evidence,g.obstacleViews,g.centerX,g.centerY,g.cellMm);
+            Grid saved=Grid.readSaved(new DataInputStream(new ByteArrayInputStream(bytes.toByteArray())),false);
+            assert saved.size==g.size && saved.cellMm==g.cellMm && saved.centerX==g.centerX && saved.centerY==g.centerY;
+            assert Arrays.equals(g.evidence,saved.evidence);
+        }
+        ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+        DataOutputStream out=new DataOutputStream(bytes);
+        out.writeInt(403);out.writeInt(-50);out.writeInt(-50); // 0.54 header, followed by the unchanged payload.
+        out.writeDouble(250);out.writeDouble(-150);out.writeDouble(90);
+        byte[] cells=new byte[403*403];cells[201*403+201]=8;out.write(cells);
+        Grid upgraded=Grid.readSaved(new DataInputStream(new ByteArrayInputStream(bytes.toByteArray())),false);
+        assert upgraded.x==250 && upgraded.evidence[upgraded.cellAt(-50,-50)]==8;
+        Grid originalSize=upgraded.configured(new MapRules(opts));
+        assert originalSize.worldX(originalSize.cellAt(0,0))==0 && originalSize.occupied(originalSize.cellAt(0,0));
+        opts.put(MapRules.Option.MID,100);
+        try { new MapRules(opts); throw new AssertionError("invalid range"); }
+        catch(IllegalArgumentException expected) { /* rejected before changing the grid */ }
     }
 
     static void closeWallAtStop() {
@@ -869,6 +931,7 @@ public final class NavigationTest {
         stationaryCorridor();
         singleStationNearCells();
         fineGridMigrationAndJitter();
+        configurablePatrolMap();
         stableWallAndTraversedCell();
         assert Frame.continuesUptime(13500, 15560, 2000);
         assert Frame.continuesUptime(0xffffff00L, 244, 500);

@@ -21,6 +21,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
+    MapRules mapRules=MapRules.DEFAULT;
     Grid grid = new Grid();
     Pilot pilot = new Pilot();
     ActiveSonar localSonar;
@@ -84,6 +85,8 @@ public final class MainActivity extends Activity {
         motionPwm = getPreferences(0).getInt("motion_pwm", 60);
         log = new DriveLog(getFilesDir());
         smart = new SmartPilot(this);
+        mapRules=MapSettingsDialog.load(getPreferences(0));
+        grid=Grid.patrol(mapRules);
         load();
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(1);
@@ -367,7 +370,7 @@ public final class MainActivity extends Activity {
             pilot.goals.clear();
             getPreferences(0).edit().remove("manual_map_active").apply();
         }
-        grid = reuse ? grid.restarted() : new Grid();
+        grid = reuse ? grid.restarted() : Grid.patrol(mapRules);
         needsMapOrigin = false;
         anchorBoardMs = -1;
         observedRouteId = 0;
@@ -614,10 +617,36 @@ public final class MainActivity extends Activity {
             .setPositiveButton("关闭",null).show();
     }
 
+    boolean applyMapRules(MapRules next) {
+        boolean resizing=!grid.fixed() && grid.cellMm!=next.cellMm();
+        if (resizing && (pilot.mode!=Pilot.Mode.IDLE || boardRouteRunning() || !boardRoute.isEmpty() || mappingBusy())) {
+            Toast.makeText(this,"请结束当前导航或自主任务后再切换格距",Toast.LENGTH_LONG).show();
+            return false;
+        }
+        Grid previous=grid;
+        grid=grid.configured(next);
+        if (resizing) {
+            for (int i=0;i<pilot.goals.size();i++) {
+                int id=pilot.goals.get(i);
+                pilot.goals.set(i,grid.cellAt(previous.worldX(id),previous.worldY(id)));
+            }
+            pilot.path.clear();
+            map.grid=grid;
+        }
+        mapRules=next;
+        MapSettingsDialog.store(getPreferences(0),next);
+        save();
+        note("MAP_SETTINGS","cell_mm="+next.cellMm()+" "+next.valuesForLog());
+        render();
+        return true;
+    }
+
     void mapDialog() {
         if (mappingBusy() || boardRouteRunning()) return;
         java.util.ArrayList<String> names = new java.util.ArrayList<>();
         java.util.ArrayList<Runnable> actions = new java.util.ArrayList<>();
+        names.add("建图设置");
+        actions.add(() -> MapSettingsDialog.show(this));
         names.add("局部超声地图");
         actions.add(this::showLocalSonar);
         if (online) {
@@ -1452,19 +1481,19 @@ public final class MainActivity extends Activity {
         final double x = grid.x, y = grid.y, heading = grid.heading;
         final AtomicFile destination = file;
         java.util.Map<Integer,Grid.Witness> views = new java.util.HashMap<>(grid.obstacleViews);
-        final int cx=grid.centerX, cy=grid.centerY;
-        mapWrites.execute(() -> saveMap(destination,x,y,heading,evidence,views,cx,cy));
+        final int cx=grid.centerX, cy=grid.centerY, mm=grid.cellMm;
+        mapWrites.execute(() -> saveMap(destination,x,y,heading,evidence,views,cx,cy,mm));
     }
     static boolean saveMap(AtomicFile file,double x,double y,double heading,byte[] evidence) {
-        return saveMap(file,x,y,heading,evidence,null,0,0);
+        return saveMap(file,x,y,heading,evidence,null,0,0,Grid.REFERENCE_CELL);
     }
     private static boolean saveMap(AtomicFile file,double x,double y,double heading,byte[] evidence,
-                                   java.util.Map<Integer,Grid.Witness> views,int cx,int cy) {
+                                   java.util.Map<Integer,Grid.Witness> views,int cx,int cy,int mm) {
         FileOutputStream fos = null;
         try {
             fos = file.startWrite();
             DataOutputStream out = new DataOutputStream(fos);
-            Grid.writeSaved(out,x,y,heading,evidence,views,cx,cy);
+            Grid.writeSaved(out,x,y,heading,evidence,views,cx,cy,mm);
             out.flush();
             file.finishWrite(fos);
             return true;
@@ -1502,7 +1531,7 @@ public final class MainActivity extends Activity {
             Grid loaded = readMap(source,vision);
             loaded.visionReference = vision;
             if (vision) loaded.fix = "视觉地图 · 里程定位";
-            grid = loaded;
+            grid = vision ? loaded : loaded.configured(mapRules);
             needsMapOrigin = true;
             anchorBoardMs = -1;
             observedRouteId = 0;
