@@ -35,9 +35,9 @@ public final class NavigationTest {
         staggered.rays[0].stamp = 3;
         int before = g.evidence[Grid.cell(800, 0)];
         g.accept(staggered);
-        assert g.evidence[Grid.cell(800, 0)] == before + 3;
+        assert g.evidence[Grid.cell(800, 0)] == before : "one endpoint cannot flip a white cell";
         g.accept(staggered);
-        assert g.evidence[Grid.cell(800, 0)] == before + 3;
+        assert g.evidence[Grid.cell(800, 0)] == before : "one endpoint cannot flip a white cell";
         g = new Grid();
         g.accept(frame(0, 0, 0, 2, -1, -1, -1));
         // A black raster alone is insufficient to establish a sub-cell landmark.
@@ -136,7 +136,62 @@ public final class NavigationTest {
         assert g.evidence[wall]==-1;
         g.accept(frame(1400,0,0,30,-1,-1,-1),false);
         g.ray(0,0,0,1000);
-        assert g.evidence[wall]>=2 : "a later sonar hit can revise a traversal-only cell";
+        assert g.evidence[wall]<0;
+        g.ray(200,0,0,800);
+        assert g.evidence[wall]>=2 : "two locations can revise a traversal-only cell";
+    }
+
+    static Frame parkedFront(long stamp,int range) {
+        Frame f=frame(0,0,0,stamp,range,-1,-1);
+        f.full=f.peripherals=f.sonarEnabled=f.sonarStopOnly=true;
+        f.applied="S"; f.boardMs=stamp;
+        return f;
+    }
+
+    static void stationaryCorridor() throws IOException {
+        Grid g=new Grid();
+        int single=Grid.cell(200,0), oldMapBlock=Grid.cell(400,0), confirmed=Grid.cell(600,0);
+        g.ray(200,300,-Math.PI/2,300);
+        g.ray(600,300,-Math.PI/2,300);
+        g.ray(600,500,-Math.PI/2,500);
+        g.evidence[oldMapBlock]=9; // Original saved maps have no witness trailer.
+        int s=g.evidence[single], c=g.evidence[confirmed];
+        Frame repeat=parkedFront(1000,730);
+        for(int i=0;i<10;i++)g.accept(repeat);
+        assert g.evidence[single]==s && g.evidence[oldMapBlock]==9;
+        g.accept(parkedFront(1200,730));
+        g.accept(parkedFront(1400,-1)); // Missing, inconsistent and stale scans break a run.
+        g.accept(parkedFront(1600,1000));
+        g.accept(parkedFront(1800,730));
+        Frame stale=parkedFront(2000,730); stale.boardMs+=1900; g.accept(stale);
+        g.accept(parkedFront(4000,730));
+        g.accept(parkedFront(4200,725));
+        assert g.evidence[oldMapBlock]==9;
+        for(int i=0;i<8;i++)g.accept(parkedFront(4400+200*i,730));
+        assert g.evidence[single]<0 && g.evidence[oldMapBlock]<0;
+        assert g.evidence[confirmed]==c && c>=2;
+        assert g.evidence[Grid.cell(800,0)]>=2;
+
+        ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+        Grid.writeWitnesses(new DataOutputStream(bytes),g.obstacleViews);
+        Grid loaded=new Grid();
+        System.arraycopy(g.evidence,0,loaded.evidence,0,g.evidence.length);
+        loaded.readWitnesses(new DataInputStream(new ByteArrayInputStream(bytes.toByteArray())));
+        Grid restarted=loaded.restarted();
+        for(int i=0;i<12;i++)restarted.accept(parkedFront(9000+200*i,730));
+        assert restarted.evidence[confirmed]==c;
+        new Grid().readWitnesses(new DataInputStream(new ByteArrayInputStream(new byte[0])));
+
+        Grid near=new Grid(), mid=new Grid(), far=new Grid();
+        near.ray(0,0,0,800); mid.ray(0,0,0,1200); far.ray(0,0,0,1800);
+        assert near.evidence[Grid.cell(800,0)]>mid.evidence[Grid.cell(1200,0)];
+        assert mid.evidence[Grid.cell(1200,0)]>far.evidence[Grid.cell(1800,0)];
+        assert near.evidence[Grid.cell(400,0)]<mid.evidence[Grid.cell(400,0)];
+        int white=Grid.cell(400,0);
+        for(int i=0;i<20;i++)near.accept(parkedFront(1000+200*i,400));
+        assert near.evidence[white]<0;
+        near.ray(150,0,0,250); near.ray(150,0,0,250);
+        assert near.evidence[white]>=2;
     }
 
     static void closeWallAtStop() {
@@ -712,6 +767,7 @@ public final class NavigationTest {
         mapping();
         parkedNearStopScan();
         closeWallAtStop();
+        stationaryCorridor();
         stableWallAndTraversedCell();
         assert Frame.continuesUptime(13500, 15560, 2000);
         assert Frame.continuesUptime(0xffffff00L, 244, 500);

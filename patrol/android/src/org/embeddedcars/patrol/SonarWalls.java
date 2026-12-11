@@ -8,7 +8,7 @@ final class SonarWalls {
     private static final int MAX_STEP = 240, MIN_BASELINE = 75;
     private static final int RANGE_MARGIN = Grid.CELL;
     // A 15-degree half-cone spans over four grid cells across at this range.
-    private static final double WIDE_ECHO_RANGE = 2*Grid.CELL / Math.sin(Math.toRadians(15));
+    static final double WIDE_ECHO_RANGE = 2*Grid.CELL / Math.sin(Math.toRadians(15));
     private final ArrayDeque<Hit> recent = new ArrayDeque<>();
     private final HashMap<Integer, Tile> tiles = new HashMap<>();
     private final HashMap<Integer, Hit> farCandidates = new HashMap<>();

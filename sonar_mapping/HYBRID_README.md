@@ -13,7 +13,7 @@ Mode C 直接使用 MCU 已融合的 x/y/航向，复用 Mapping.Grid 的概率�
 bash patrol/android/build.sh
 ```
 
-此分支的 [0.51-patrol-grid-V8 安装包](../patrol/dist/patrol-debug.apk) 同时包含「混合图」、原遥控和红金彩蛋入口。以上构建命令会在同一路径生成同包名 APK。使用原签名覆盖安装可保留现有数据。开发分支的 CI 另有独立包名的 patrol-hybrid-debug 测试包。
+此分支的 [0.52-patrol-grid-V8 安装包](../patrol/dist/patrol-debug.apk) 同时包含「混合图」、原遥控和红金彩蛋入口。以上构建命令会在同一路径生成同包名 APK。使用原签名覆盖安装可保留现有数据。开发分支的 CI 另有独立包名的 patrol-hybrid-debug 测试包。
 不需要为本功能重新烧录已有匹配 K 协议和融合里程计固件。
 
 ## 使用
